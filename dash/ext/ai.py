@@ -1,9 +1,9 @@
 """AI provider: a Settings section that picks the agent for all AI actions.
 Claude: the logged-in account. Other agents use a local OpenAI-compatible model server at http://127.0.0.1:<port>/v1,
-always as model `local-model`. An engine from `[ai.engines]` serves it (llama-server, vllm, your own script, ...): the
-section picks the engine and its fields (model, context, sampling, extra flags), starts and stops it, with its output in
-a terminal inside the section; a change restarts it. Agent tabs started here get the server as their provider, with the
-model's name and context (opencode: OPENCODE_CONFIG_CONTENT; pi: templates/pi-dashboard.ts). Needs `terminals` and `settings`."""
+always as model `local-model`. The server is a command and its arguments (presets per os in `[ai]`): the section edits,
+starts and stops it, with its output in a terminal inside the section; a change restarts it. Agent tabs started here get
+the server as their provider, with the context from the arguments (opencode: OPENCODE_CONFIG_CONTENT; pi:
+templates/pi-dashboard.ts). Needs `terminals` and `settings`."""
 
 import json
 import os
@@ -22,62 +22,36 @@ from dash.ext import terminals
 CONF = conf(__name__)
 OS = "macos" if sys.platform == "darwin" else "linux"
 PORT = int(CONF.get("port", 9932))
-MODEL_ID = "local-model"  # the id agents ask for; an engine serves the model under it ({id})
-ENGINES: dict[str, dict] = CONF.get("engines", {})  # name -> {cmd, fields, about}
-MODELS: list[dict] = CONF.get(OS, [])  # presets: engine and its fields
-# Field -> label and hint in the form; a field not listed here shows its name.
-LABELS = {
-    "model": ("Model", "Hugging Face repo or path, already downloaded"),
-    "draft": ("Draft model", "speculative decoding; empty = none"),
-    "ctx": ("Context (tokens)", "also the agents' context window"),
-    "temp": ("Temperature", ""),
-    "top_p": ("Top P", ""),
-    "top_k": ("Top K", ""),
-    "args": ("Extra flags", "added last, so they override the engine's defaults"),
-}
-FIELD = re.compile(r"\{(\w+)\}")
-BUILTIN = {"port", "id"}  # placeholders that are not fields
+MODEL_ID = "local-model"  # the id agents ask for; the arguments must serve the model under it
+MODELS: list[dict] = CONF.get(OS, [])  # presets: {cmd, args}
+CTX = re.compile(r"(?:^|\s)(?:-c|--ctx-size|--max-model-len)[\s=](\d+)")  # the context, passed on to the agents
 # The server is one per machine, so its settings are too (state.json is per workspace).
 SETTINGS_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "ai.json"
 TAG = "ai:server"
 ACCOUNT_AGENTS = ("claude",)  # agents with their own cloud account; the rest use the local server
 PI_EXT = TOOLS / "templates" / "pi-dashboard.ts"
+PI_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 
-def fields(engine: str) -> list[str]:
-    """Fields an engine takes: its `fields`, else the {placeholders} in its command; model first."""
-    e = ENGINES.get(engine, {})
-    found = e.get("fields") or [f for a in e.get("cmd", []) for f in FIELD.findall(a)]
-    return list(dict.fromkeys(["model", *(f for f in found if f not in BUILTIN)]))
+def installed(cmd: str) -> bool:
+    """True if the program is on PATH (or its path is executable)."""
+    return bool(cmd.strip() and shutil.which(os.path.expanduser(cmd.strip())))
 
 
-def installed(engine: str) -> bool:
-    """True if the engine's program is on PATH (or its path is executable)."""
-    cmd = ENGINES.get(engine, {}).get("cmd") or [""]
-    exe = shlex.split(cmd[0])[0] if cmd[0].strip() else ""
-    return bool(exe and shutil.which(os.path.expanduser(exe)))
-
-
-def command(s: dict) -> list[str]:
-    """The engine's command for settings s: an argument with a blank field is left out; {args} splits into flags."""
-    vals = {**s, "port": str(PORT), "id": MODEL_ID}
-    out: list[str] = []
-    for a in ENGINES[s["engine"]]["cmd"]:
-        if any(not vals.get(n, "").strip() for n in FIELD.findall(a)):
-            continue
-        out += shlex.split(FIELD.sub(lambda m: vals[m[1]] if m[1] == "args" else shlex.quote(vals[m[1]]), a))
-    return [os.path.expanduser(out[0]), *out[1:]]
+def ctx(s: dict) -> int | None:
+    """The context size in the arguments (-c, --ctx-size, --max-model-len), if any."""
+    m = CTX.search(s.get("args", ""))
+    return int(m[1]) if m else None
 
 
 def settings() -> dict:
-    """Saved server settings over the first preset: the engine and its fields."""
+    """Saved server settings over the first preset: {cmd, args}."""
     try:
         saved = json.loads(SETTINGS_FILE.read_text())
     except (OSError, ValueError):
         saved = {}
-    s = {k: str(v) for k, v in ({**(MODELS[0] if MODELS else {}), **saved}).items()}
-    s["engine"] = s.get("engine") if s.get("engine") in ENGINES else next(iter(ENGINES), "")
-    return s
+    base = MODELS[0] if MODELS else {}
+    return {k: str(saved.get(k, base.get(k, ""))) for k in ("cmd", "args")}
 
 
 def server_term() -> terminals.Term | None:
@@ -125,9 +99,7 @@ def status(q: dict) -> dict:
     return d | {
         "state": st, "served": served, "term": t and t.id, "elsewhere": st in ("up", "loading") and not (t and t.code is None),
         "settings": settings(), "presets": MODELS, "url": f"http://127.0.0.1:{PORT}/v1", "os": OS,
-        "engines": [{"name": n, "about": e.get("about", ""), "ok": installed(n),
-                     "fields": [{"k": k, "label": LABELS.get(k, (k, ""))[0], "hint": LABELS.get(k, (k, ""))[1]} for k in fields(n)]}
-                    for n, e in ENGINES.items()],
+        "ok": installed(settings()["cmd"]),
     }
 
 
@@ -147,29 +119,26 @@ def stop() -> dict:
 def start_server() -> dict:
     """Start (or restart) the server with the saved settings in a terminal tagged ai:server."""
     s = settings()
-    if not s["engine"]:
-        return toast("err", "No engine", "add one to [ai.engines] in the dashboard config")
-    if not installed(s["engine"]):
-        return toast("err", f"{s['engine']} is not installed", ENGINES[s["engine"]]["cmd"][0])
-    if not s.get("model"):
-        return toast("err", "No model", f"set one in Settings → AI provider, or add presets to [ai] {OS} in the dashboard config")
+    if not s["cmd"]:
+        return toast("err", "No command", f"set one in Settings → AI provider, or add presets to [ai] {OS} in the dashboard config")
+    if not installed(s["cmd"]):
+        return toast("err", f"{s['cmd']} is not installed")
+    try:
+        args = shlex.split(s["args"])
+    except ValueError as e:
+        return toast("err", "Bad arguments", str(e))
     stop()
     if probe()[0] != "down":
         return toast("err", f"Port {PORT} is in use", "a server started outside this dashboard runs there: stop it first")
-    # Every field is also an env var, for scripts (ctx -> CTX). /usr/bin/env: ~/.local/bin/env is uv's shell snippet.
-    env = [f"{k.upper()}={s.get(k, '')}" for k in fields(s["engine"])] + [f"PORT={PORT}"]
-    terminals.spawn("local model", ROOT, ["/usr/bin/env", *env, *command(s)], name="local model", tag=TAG)
-    return toast("info", f"Starting {s['model']}", f"{s['engine']}, served as {MODEL_ID} on port {PORT}")
+    terminals.spawn("local model", ROOT, [os.path.expanduser(s["cmd"]), *args], name="local model", tag=TAG)
+    return toast("info", f"Starting {s['cmd']}", f"agents ask for {MODEL_ID} on port {PORT}")
 
 
 def save(q: dict) -> dict:
-    """Save the engine and its fields (blank = the engine's default); restart the server if this dashboard runs it."""
-    e = str(q.get("engine", ""))
-    if e not in ENGINES:
-        return toast("err", f"Unknown engine: {e}")
-    s = {"engine": e} | {k: str(q.get(k, "")).strip() for k in fields(e)}
-    if not s["model"] or any("\n" in v or len(v) > 500 for v in s.values()):
-        return toast("err", "Model is required; values are one line each")
+    """Save the command and its arguments; restart the server if this dashboard runs it."""
+    s = {k: str(q.get(k, "")).strip() for k in ("cmd", "args")}
+    if not s["cmd"] or any("\n" in v or len(v) > 2000 for v in s.values()):
+        return toast("err", "Command is required; values are one line each")
     SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     SETTINGS_FILE.write_text(json.dumps(s, indent=2) + "\n")
     t = server_term()
@@ -194,19 +163,21 @@ def reset() -> dict:
 
 
 def agent_cmd(name: str, cmd: list[str]) -> list[str]:
-    """Give a local agent's tab the server as its provider, with the model's name and context from the settings."""
+    """Give a local agent's tab the server as its provider: context from the arguments, then [pi]/[opencode] `model`."""
     if name not in ("opencode", "pi"):
         return cmd
-    s = settings()
-    ctx = int(s["ctx"]) if s.get("ctx", "").isdigit() else None
-    url, label = f"http://127.0.0.1:{PORT}/v1", s.get("model") or MODEL_ID
+    n = ctx(settings())
+    url, label = f"http://127.0.0.1:{PORT}/v1", MODEL_ID
     if name == "opencode":  # provider "local": opencode configs often allow only listed providers (enabled_providers)
-        model = {"name": label} | ({"limit": {"context": ctx, "output": min(ctx, 32768)}} if ctx else {})
-        cfg = {"model": f"local/{MODEL_ID}", "provider": {"local": {
+        oc = conf("opencode")
+        model = {"name": label} | ({"limit": {"context": n, "output": min(n, 32768)}} if n else {}) | oc.get("model", {})
+        cfg = oc.get("config", {}) | {"model": f"local/{MODEL_ID}", "provider": {"local": {
             "npm": "@ai-sdk/openai-compatible", "name": "local", "options": {"baseURL": url}, "models": {MODEL_ID: model}}}}
         # --standalone: the shared background service would not see this tab's env
         return ["/usr/bin/env", f"OPENCODE_CONFIG_CONTENT={json.dumps(cfg)}", cmd[0], "--standalone", *cmd[1:]]
-    m = {"url": url, "id": MODEL_ID, "name": label, "ctx": ctx}
+    pc = conf("pi")
+    model = ({"thinkingLevelMap": {k: k if k in pc["thinking"] else None for k in PI_LEVELS}} if "thinking" in pc else {})
+    m = {"url": url, "id": MODEL_ID, "name": label, "ctx": n, "model": model | pc.get("model", {})}
     return ["/usr/bin/env", f"DASHBOARD_AI={json.dumps(m)}", cmd[0], "-e", str(PI_EXT), "--model", f"dashboard/{MODEL_ID}", *cmd[1:]]
 
 
@@ -271,29 +242,20 @@ function aiAct(path, body) {
 }
 const AI_ST = {up: ['on', 'running'], loading: ['mid', 'loading'], starting: ['mid', 'starting'], exited: ['bad', 'exited'], down: ['', 'stopped']};
 function aiForm(d) {  // built once per server settings change, so typing is not lost to the poll
-  const live = d.term && !d.elsewhere && d.state !== 'exited', key = JSON.stringify([d.settings, d.engines, live]);
+  const live = d.term && !d.elsewhere && d.state !== 'exited', key = JSON.stringify([d.settings, live]);
   if (aiD === key || document.activeElement?.matches('#aiform input, #aiform select')) return;
   aiD = key;
-  const presets = d.presets.map((p, i) => `<option value=${i}>${esc(p.model)}${p.draft ? ' + ' + esc(p.draft.split('/').pop()) : ''}${p.engine ? ' · ' + esc(p.engine) : ''}</option>`).join('');
-  const engines = d.engines.map(e => `<option value="${esc(e.name)}"${e.ok ? '' : ' disabled'}>${esc(e.name)}${e.about ? ' · ' + esc(e.about) : ''}${e.ok ? '' : ' (not installed)'}</option>`).join('');
+  const presets = d.presets.map((p, i) => `<option value=${i}>${esc(p.cmd + ' ' + (p.args || ''))}</option>`).join('');
   $('#aiform').innerHTML = (presets ? `<label class=wide>Preset<select data-preset><option value="">choose to fill the fields…</option>${presets}</select></label>` : '')
-    + `<label class=wide>Engine<select name=engine>${engines}</select></label><div id=aiflds style="display:contents"></div>`
+    + `<label class=wide>Command<input name=cmd value="${esc(d.settings.cmd)}" placeholder="llama-server"></label>`
+    + `<label class=wide title="serve the model as local-model at ${esc(d.url)}">Arguments`
+    + `<input name=args value="${esc(d.settings.args)}" placeholder="-hf repo:quant --alias local-model --port 9932 -c 65536"></label>`
     + `<div class=row><button class=btn data-save>Save${live ? ' and restart' : ''}</button>`
     + `<button class=btn data-reset title="back to the first preset">Reset</button></div>`;
-  const f = $('#aiform'), vals = {...d.settings};
-  const draw = () => {  // the fields of the engine picked; values typed for another engine are kept
-    for (const i of f.querySelectorAll('#aiflds input')) vals[i.name] = i.value;
-    const e = d.engines.find(x => x.name === f.elements.engine.value);
-    $('#aiflds').innerHTML = (e ? e.fields : []).map(x => `<label class="${x.k === 'model' || x.k === 'args' ? 'wide' : ''}" title="${esc(x.hint)}">${esc(x.label)}`
-      + `<input name=${x.k} value="${esc(vals[x.k] || '')}" placeholder="engine default"></label>`).join('');
-  };
-  f.elements.engine.value = d.settings.engine; draw();
-  f.elements.engine.onchange = draw;
+  const f = $('#aiform');
   f.querySelector('[data-preset]')?.addEventListener('change', e => {
     const p = d.presets[e.target.value]; if (!p) return;
-    Object.assign(vals, {draft: ''}, p);
-    if (p.engine) f.elements.engine.value = p.engine;
-    $('#aiflds').innerHTML = ''; draw();  // emptied first, so draw keeps the preset's values
+    f.elements.cmd.value = p.cmd || ''; f.elements.args.value = p.args || '';
   });
   f.querySelector('[data-save]').onclick = () => aiAct('/ai/settings', Object.fromEntries(new FormData(f)));
   f.querySelector('[data-reset]').onclick = () => aiAct('/ai/reset');
@@ -320,11 +282,11 @@ function aiLoad() {
     const run = d.state !== 'down' && d.state !== 'exited', [lvl, txt] = AI_ST[d.state];
     $('#aidot').className = 'aidot ' + lvl;
     $('#aistate').textContent = txt + (d.elsewhere ? ' (outside this dashboard)' : '');
-    const eng = d.engines.find(e => e.name === d.settings.engine);
-    $('#aiurl').textContent = eng?.ok ? `${eng.name} · ${d.url} · model local-model` + (d.served.length ? ` (serves ${d.served.join(', ')})` : '')
-      : eng ? `${eng.name} is not installed` : 'no engine: add one to [ai.engines] in the config';
+    const cmd = d.settings.cmd;
+    $('#aiurl').textContent = d.ok ? `${cmd} · ${d.url} · model local-model` + (d.served.length ? ` (serves ${d.served.join(', ')})` : '')
+      : cmd ? `${cmd} is not installed` : 'no command: set one below';
     $('#aistart').textContent = run && !d.elsewhere ? 'Restart' : 'Start';
-    $('#aistart').disabled = !eng?.ok || d.elsewhere;
+    $('#aistart').disabled = !d.ok || d.elsewhere;
     $('#aistop').disabled = !run || d.elsewhere;
     aiForm(d);
   }).catch(() => {});
