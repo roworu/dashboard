@@ -49,15 +49,12 @@ thinking = ["low", "high", "xhigh"]  # reasoning efforts the server takes; pi of
 
 [ai]
 port = 9932  # where the local model server listens (OpenAI-compatible); agents ask for model `local-model` there
-# Presets the AI tab offers on each os, first = default: a command and its arguments. Serve the model as
-# `local-model` on the port above; -c / --ctx-size / --max-model-len also sets the agents' context window.
-macos = [
-  {cmd = "llama-server", args = "-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --alias local-model --host 127.0.0.1 --port 9932 -np 1 -c 131072 -ctk q8_0 -ctv q8_0 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0"},
-]
-linux = [
-  {cmd = "llama-server", args = "-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL --offline --no-mmproj --alias local-model --host 127.0.0.1 --port 9932 -np 1 -c 65536 -ctk q8_0 -ctv q8_0 -fit off -ngl 99 --cpu-moe --moe-cache-mib 1536 --moe-cache-cpu-share 0.75 -b 2048 -ub 2048 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0"},
-  {cmd = "vllm", args = "serve Qwen/Qwen4-35B-A3B --served-model-name local-model --host 127.0.0.1 --port 9932 --max-model-len 65536"},
-]
+# Presets the AI tab offers on each os, first = default: a command and its arguments (a leading ~ is expanded).
+# Serve the model as `local-model` on the port above; -c / --ctx-size / --max-model-len also sets the agents' context
+# window. Set yours in ~/.config/dashboard/config.toml, e.g.
+# linux = [{cmd = "llama-server", args = "-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --alias local-model --host 127.0.0.1 --port 9932 -c 65536"}]
+macos = []
+linux = []
 
 [vscode]
 label = ""  # container label to find this workspace's editors; default: dashboard-<workspace folder>

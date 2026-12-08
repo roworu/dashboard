@@ -124,7 +124,7 @@ def start_server() -> dict:
     if not installed(s["cmd"]):
         return toast("err", f"{s['cmd']} is not installed")
     try:
-        args = shlex.split(s["args"])
+        args = [os.path.expanduser(a) for a in shlex.split(s["args"])]
     except ValueError as e:
         return toast("err", "Bad arguments", str(e))
     stop()

@@ -12,7 +12,7 @@ git clone <this repository> dashboard && cd dashboard
 ./run.sh [--check] dir [port]     # one workspace on its own
 ```
 
-Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`; a running
+Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`, or click the version (commit) next to the workspace name in the header; a running
 dashboard restarts itself on the new code.
 
 Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / opencode / pi (agent tabs), gh (PR panel), git
@@ -81,7 +81,8 @@ hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
 The first section of the Settings tab. Picks the agent for all AI actions (switching to Claude stops this dashboard's model server). With Claude it shows the logged-in account
 (`claude auth status`). Other agents use a local OpenAI-compatible model server, one per
 machine on port 9932, served as model `local-model`. The server is a command and its arguments, two boxes in the form;
-presets per os are `[ai] macos` / `linux` (`{cmd, args}`), and saving restarts the server. A `-c`, `--ctx-size` or
+presets per os are `[ai] macos` / `linux` (`{cmd, args}`, none by default: set them in `~/.config/dashboard/config.toml`),
+and saving restarts the server. A `-c`, `--ctx-size` or
 `--max-model-len` in the arguments also sets the agents' context window. Agent tabs started from the
 dashboard get the server as their provider, with the context window: opencode through
 `OPENCODE_CONFIG_CONTENT` and `--standalone` (provider `local`; the shared background service would not see it), pi through `templates/pi-dashboard.ts` (provider `dashboard`). Their own

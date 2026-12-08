@@ -527,6 +527,22 @@ def reload_server() -> dict:
     return toast("info", "Restarting dashboard…", "Terminals are kept. The page reloads when it is back.")
 
 
+def version() -> str:
+    """The code's git commit and date, e.g. "9014dfc 2026-12-08"; empty outside a git clone."""
+    code, out = run(["git", "log", "-1", "--format=%h %cs"], TOOLS, timeout=5)
+    return out.strip() if code == 0 else ""
+
+
+def update() -> dict:
+    """Pull the code (fast-forward only); watch_self() then restarts on it."""
+    old = version()
+    code, out = run(["git", "pull", "--ff-only", "--quiet"], TOOLS, timeout=60)
+    if code:
+        return toast("err", "Update failed", out[-1000:])
+    new = version()
+    return toast("info", "Up to date", new) if new == old else toast("info", "Updated", f"{old} → {new}. The page reloads when it is back.")
+
+
 def watch_self() -> None:
     """Restart when a code file changes and stays unchanged for 2 s (e.g. after Claude edits it)."""
     last = build()
@@ -620,7 +636,7 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
-            routes = {**hub.POST, **POST, "/reload": lambda q: reload_server()}
+            routes = {**hub.POST, **POST, "/reload": lambda q: reload_server(), "/update": lambda q: update()}
             if self.path not in routes:
                 self.send_error(404)
                 return

@@ -19,6 +19,7 @@ header .meta{color:#64748b}.grow{flex:1}
 .hdot{width:9px;height:9px;border-radius:50%;background:#64748b;box-shadow:0 0 0 3px #64748b33}
 .health.ok .hdot{background:#22c55e;box-shadow:0 0 0 3px #22c55e33}.health.warn .hdot{background:#f59e0b;box-shadow:0 0 0 3px #f59e0b33}.health.bad .hdot{background:#ef4444;box-shadow:0 0 0 3px #ef444433}
 #wsname{font:600 13px system-ui,sans-serif;color:#e2e8f0;background:none;border:0;border-radius:6px;padding:4px 8px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wsname:hover{background:#1e293b}
+#dver{font:11px ui-monospace,monospace;color:#64748b;background:none;border:0;border-radius:6px;padding:4px 6px;cursor:pointer;white-space:nowrap}#dver:hover{background:#1e293b;color:#e2e8f0}
 #tabmenu .wsrow{display:flex;align-items:center;gap:2px}#tabmenu .wsrow .wsgo{flex:1;min-width:0;display:flex;align-items:center;gap:8px}#tabmenu .wsgo .nm{display:flex;flex-direction:column;min-width:0}#tabmenu .wsgo .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tabmenu .wsgo.cur b::after{content:' · this one';font-weight:400;color:#64748b}#tabmenu .wsrow .ix{padding:6px 8px;color:#64748b}#tabmenu .wdot{width:7px;height:7px;border-radius:50%;background:#cbd5e1;flex:none}#tabmenu .wdot.on{background:#22c55e}#tabmenu .wsopen{display:flex;gap:6px;padding:6px 8px}#tabmenu .wsopen input{flex:1;font:inherit;font-size:13px;padding:4px 8px;border:1px solid #e2e8f0;border-radius:6px;background:inherit;color:inherit;min-width:220px}
 .hcount{font-size:11px;font-weight:600;color:#fff;background:#ef4444;border-radius:999px;padding:0 6px;line-height:16px}.hcount:empty{display:none}
 #tabs{position:fixed;left:0;top:var(--hh);bottom:0;width:var(--tw,220px);display:flex;flex-direction:column;align-items:stretch;gap:2px;overflow:auto;background:#0f172a;border-right:1px solid #1e293b;padding:10px 8px;scrollbar-width:thin}
@@ -63,7 +64,7 @@ body.white .hbtn{background:var(--surface);color:var(--n700);border-color:var(--
 body.white .hbtn.pri{background:#4f46e5;border-color:#4f46e5;color:#fff}body.white .hbtn.pri:hover{background:#6366f1}
 body.white .hbtn.ghost{background:none;border-color:transparent;color:var(--n500)}body.white .hbtn.ghost:hover{background:var(--n100);color:var(--n900)}
 body.white .hsep{background:var(--n200)}body.white .hform input{background:var(--surface);border-color:var(--n200);color:var(--n900)}
-body.white #wsname{color:var(--n900)}body.white :is(#wsname,.health):hover{background:var(--n100)}body.white .kbd{border-color:var(--n300);color:var(--n500)}
+body.white #wsname{color:var(--n900)}body.white :is(#wsname,#dver,.health):hover{background:var(--n100)}body.white .kbd{border-color:var(--n300);color:var(--n500)}
 body.tabsmini #hleft{width:auto}
 body.tabsmini #tabs{padding:10px 6px;overflow-x:hidden}
 body.tabsmini #tabs .tab{font-size:0;justify-content:center;padding:0;gap:0;position:relative}
@@ -1116,7 +1117,8 @@ def shell_html(base: str = "") -> str:
         + "".join(f"<link rel=stylesheet href={base}/vendor/{a}>" for a in assets if a.endswith(".css"))
         + f"<style>{css}</style></head><body>"
         "<header><div id=hleft>" + hbtn("panel", "Fold", "fold the tab bar to icons, or unfold it (drag its edge narrow to fold too)", "id=tabfold onclick='foldTabs()'", "ghost") + "<button id=health class=health onclick='goHealth()' title='loading…'><span class=hdot></span><span class=hcount></span></button>"
-        f"<button id=wsname onclick='wsMenu(event)' title='{core.esc(str(core.ROOT))}: switch, open or stop dashboards'>{core.esc(core.NAME)}</button></div>"
+        f"<button id=wsname onclick='wsMenu(event)' title='{core.esc(str(core.ROOT))}: switch, open or stop dashboards'>{core.esc(core.NAME)}</button>"
+        f"<button id=dver onclick=\"post('/update').then(handle)\" title='dashboard version: click to pull updates'>{core.esc(core.version())}</button></div>"
         f"<nav id=tabs>{nav}</nav><span class=grow></span>"
         + "".join(f() for f in core.hook("header"))
         + "<span class=grow></span>"
