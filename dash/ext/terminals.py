@@ -1,6 +1,6 @@
 """Terminals: coding agent and shell tabs. Each runs in tmux (a plain PTY if tmux is missing), is shown with xterm.js,
 keeps working over restarts, and shows the agent's state (working, asks you, idle) in its tab.
-The agents themselves (claude, opencode, pi) are extensions that define core.Agent; buttons start core.agent()."""
+The agents themselves (claude, pi) are extensions that define core.Agent; buttons start core.agent()."""
 
 import base64
 import fcntl
@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dash.core import AGENTS, COND, ROOT, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, target, toast
+from dash.core import AGENTS, COND, ROOT, RULES, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, target, toast
 
 CONF = conf(__name__)
 TERM_BUFFER = 2_000_000  # bytes of output kept per terminal (plain-PTY tabs from before tmux)
@@ -191,6 +191,8 @@ def start_agent(kind: str, name: str, extra: str, which: str = "") -> dict:
     cwd = t.cwd or ROOT
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
     cmd = [*ag.cmd(title, prompt), *t.args]
+    if RULES.exists():
+        cmd[1:1] = [a.replace("{}", str(RULES)) for a in ag.rules]
     for f in hook("agent_cmd"):  # e.g. ai: the local model server as the agent's provider
         cmd = f(ag.name, cmd)
     tid = spawn(title, cwd, cmd, ag.name)

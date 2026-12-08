@@ -15,4 +15,5 @@ AGENT = Agent(
     icon="M5 7h14M9 7v11M15 7v8a3 3 0 0 0 3 3",
     color="#22d3ee",
     resume=("--continue",),
+    rules=("--append-system-prompt", "{}"),
 )

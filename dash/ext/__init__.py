@@ -9,7 +9,7 @@ Python (server):
                             options["fresh"] asks to skip caches; Source.board puts it on a default board
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
-  AGENT                     core.Agent: a coding agent for terminal tabs (claude, opencode, pi); buttons use core.agent()
+  AGENT                     core.Agent: a coding agent for terminal tabs (claude, pi); buttons use core.agent()
   linkify(html) -> html     extra links in rendered text (Jira keys)
   agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: the local model as its provider)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict

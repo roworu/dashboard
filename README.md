@@ -15,7 +15,7 @@ git clone <this repository> dashboard && cd dashboard
 Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`, or click the version (commit) next to the workspace name in the header; a running
 dashboard restarts itself on the new code.
 
-Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / opencode / pi (agent tabs), gh (PR panel), git
+Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / pi (agent tabs), gh (PR panel), git
 (repos panel), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
 Hack Nerd Font Mono) into `assets/fonts/` with curl.
 
@@ -41,7 +41,7 @@ port; the hub forwards its page to it and starts it on the first visit. Each wor
 a dashboard there also ends its tabs (agents, shells, the local model server) and VS Code containers; Ctrl+C keeps them. `DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
 `run.sh dir [port]` still runs one workspace on its own port, without the hub.
 
-`run.sh` checks python, tmux, the agents (claude, opencode, pi), gh login, git, a running docker/podman, the fonts,
+`run.sh` checks python, tmux, the agents (claude, pi), gh login, git, a running docker/podman, the fonts,
 the workspace config and the port, then starts `dashboard.py`. `--check` only checks. The page restarts itself when
 the code or a config file changes, and tabs survive restarts (tmux).
 
@@ -57,9 +57,11 @@ Later wins; tables merge, lists are replaced:
 its own in `repos/<repo>/`, shown apart on the board; all three are symlinks into one shared store, `[work] store`, default `~/Notes/dashboard/<workspace>/`; a folder that does not exist yet is created there and linked; move existing ones by hand), `icons/`
 (favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page). Workspace specifics belong there, never in this repository.
 
-On start, a workspace that is not a git repo and has neither `AGENTS.md` nor `CLAUDE.md` gets both: `AGENTS.md` from
-`templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos, tasks and the knowledge base,
-the dashboard config), `CLAUDE.md` = `@AGENTS.md`. They are the workspace's own after that and are never overwritten.
+On start, a workspace that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
+`.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,
+tasks and the knowledge base, the dashboard config). It is the workspace's own after that and is never overwritten. It stays
+out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
+`--append-system-prompt`); agents started outside the dashboard do not see it.
 
 ## Boards
 
@@ -73,7 +75,7 @@ vendored for the grid).
 ## Extensions
 
 Each feature is one file in `dash/ext/` (Python, CSS and JS together), enabled by the `extensions` list. Agents are
-extensions too (`claude`, `opencode`, `pi`): each defines a `core.Agent`, and Settings → AI provider picks the one every AI button uses. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
+extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI provider picks the one every AI button uses. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
 hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
 
 ## AI provider
@@ -84,11 +86,10 @@ machine on port 9932, served as model `local-model`. The server is a command and
 presets per os are `[ai] macos` / `linux` (`{cmd, args}`, none by default: set them in `~/.config/dashboard/config.toml`),
 and saving restarts the server. A `-c`, `--ctx-size` or
 `--max-model-len` in the arguments also sets the agents' context window. Agent tabs started from the
-dashboard get the server as their provider, with the context window: opencode through
-`OPENCODE_CONFIG_CONTENT` and `--standalone` (provider `local`; the shared background service would not see it), pi through `templates/pi-dashboard.ts` (provider `dashboard`). Their own
-config files are not changed; a tab picks up new settings when it starts. `[pi]` and `[opencode]` in the config add
-to that: `args` (flags of every tab), `model` (merged into the model entry), pi's `thinking` (the reasoning efforts the
-server takes; pi hides the rest) and opencode's `config` (merged into the top of its config).
+dashboard get the server as their provider, with the context window: pi through `templates/pi-dashboard.ts` (provider
+`dashboard`). Its own config files are not changed; a tab picks up new settings when it starts. `[pi]` in the config adds
+to that: `args` (flags of every tab), `model` (merged into pi's model definition) and `thinking` (the reasoning efforts the
+server takes; pi hides the rest).
 Settings are machine-wide, in `~/.local/state/dashboard/ai.json`. The server runs in a hidden tmux tab of the dashboard
 that started it, with its output in the section; other dashboards only see that it runs.
 

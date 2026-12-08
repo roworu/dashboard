@@ -41,7 +41,7 @@ else
 fi
 command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || warn "tmux missing: tabs end when the server restarts"
 agents=0
-for a in claude opencode pi; do
+for a in claude pi; do
   if command -v "$a" >/dev/null; then ok "agent $a"; agents=$((agents + 1)); else warn "agent $a not installed"; fi
 done
 [ "$agents" -gt 0 ] || warn "no coding agent installed: only shell tabs"

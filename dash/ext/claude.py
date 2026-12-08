@@ -20,6 +20,7 @@ AGENT = Agent(
     commands=("claude",),
     busy=CONF.get("busy", r"^\S \S+… \(\d|esc to interrupt"),
     ask=CONF.get("ask", r"Do you want to|^\s*❯ 1\. "),
+    rules=("--append-system-prompt-file", "{}"),
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",

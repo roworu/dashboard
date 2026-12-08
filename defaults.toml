@@ -3,7 +3,7 @@
 
 # name = "My project"  # page title; default: the workspace folder name
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "jira", "links", "claude", "opencode", "pi", "terminals", "vscode", "ssh", "ai", "settings"]
+extensions = ["work", "repos", "github", "jira", "links", "claude", "pi", "terminals", "vscode", "ssh", "ai", "settings"]
 agent = "claude"  # default agent until one is picked in the page (AI tab; saved in .dashboard/state.json)
 
 [work]
@@ -33,12 +33,6 @@ session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
 
 [claude]
 # args = []  # extra arguments for every agent tab; busy / ask = regexes on its screen (each agent table takes these)
-
-[opencode]
-# args = ["--auto"]
-# Tabs on the local model server (Settings → AI provider) get these over the dashboard's own:
-# model = {}   # merged into the model entry, e.g. {options = {reasoningEffort = "high"}} (top keys replace)
-# config = {}  # merged into the top of the opencode config, e.g. {small_model = "local/local-model"}
 
 [pi]
 # busy = "..."  # not known yet: pi tabs show no working/asking state until set

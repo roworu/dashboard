@@ -32,6 +32,7 @@ _args = sys.argv[1:]
 PORT = int(next((a for a in _args if a.isdigit()), 8765))
 ROOT = Path(next((a for a in _args if not a.isdigit()), ".")).expanduser().resolve()  # the workspace
 WS_DIR = ROOT / ".dashboard"  # workspace overrides: config.toml, icons/, state.json
+RULES = WS_DIR / "AGENTS.md"  # workspace rules: agent tabs get them in their system prompt (not in the folder)
 CONFIGS = [  # later wins
     TOOLS / "defaults.toml",
     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "dashboard" / "config.toml",
@@ -281,7 +282,7 @@ def target(kind: str, name: str) -> Target:
     return TARGETS[kind](name)
 
 
-# ---- coding agents (Claude Code, opencode, pi, ...): each is an extension with AGENT = Agent(...) ----
+# ---- coding agents (Claude Code, pi, ...): each is an extension with AGENT = Agent(...) ----
 
 
 @dataclass
@@ -296,6 +297,7 @@ class Agent:
     icon: str = ""  # svg path for its tabs and buttons
     color: str = ""  # its icon color
     resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)
+    rules: tuple[str, ...] = ()  # args that add the RULES file to its system prompt; "{}" = the file
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order

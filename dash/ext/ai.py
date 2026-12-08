@@ -2,8 +2,7 @@
 Claude: the logged-in account. Other agents use a local OpenAI-compatible model server at http://127.0.0.1:<port>/v1,
 always as model `local-model`. The server is a command and its arguments (presets per os in `[ai]`): the section edits,
 starts and stops it, with its output in a terminal inside the section; a change restarts it. Agent tabs started here get
-the server as their provider, with the context from the arguments (opencode: OPENCODE_CONFIG_CONTENT; pi:
-templates/pi-dashboard.ts). Needs `terminals` and `settings`."""
+the server as their provider, with the context from the arguments (pi: templates/pi-dashboard.ts). Needs `terminals` and `settings`."""
 
 import json
 import os
@@ -163,18 +162,11 @@ def reset() -> dict:
 
 
 def agent_cmd(name: str, cmd: list[str]) -> list[str]:
-    """Give a local agent's tab the server as its provider: context from the arguments, then [pi]/[opencode] `model`."""
-    if name not in ("opencode", "pi"):
+    """Give a pi tab the server as its provider: context from the arguments, then [pi] `model`."""
+    if name != "pi":
         return cmd
     n = ctx(settings())
     url, label = f"http://127.0.0.1:{PORT}/v1", MODEL_ID
-    if name == "opencode":  # provider "local": opencode configs often allow only listed providers (enabled_providers)
-        oc = conf("opencode")
-        model = {"name": label} | ({"limit": {"context": n, "output": min(n, 32768)}} if n else {}) | oc.get("model", {})
-        cfg = oc.get("config", {}) | {"model": f"local/{MODEL_ID}", "provider": {"local": {
-            "npm": "@ai-sdk/openai-compatible", "name": "local", "options": {"baseURL": url}, "models": {MODEL_ID: model}}}}
-        # --standalone: the shared background service would not see this tab's env
-        return ["/usr/bin/env", f"OPENCODE_CONFIG_CONTENT={json.dumps(cfg)}", cmd[0], "--standalone", *cmd[1:]]
     pc = conf("pi")
     model = ({"thinkingLevelMap": {k: k if k in pc["thinking"] else None for k in PI_LEVELS}} if "thinking" in pc else {})
     m = {"url": url, "id": MODEL_ID, "name": label, "ctx": n, "model": model | pc.get("model", {})}
