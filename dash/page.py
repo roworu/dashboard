@@ -1118,7 +1118,7 @@ def shell_html(base: str = "") -> str:
         + f"<style>{css}</style></head><body>"
         "<header><div id=hleft>" + hbtn("panel", "Fold", "fold the tab bar to icons, or unfold it (drag its edge narrow to fold too)", "id=tabfold onclick='foldTabs()'", "ghost") + "<button id=health class=health onclick='goHealth()' title='loading…'><span class=hdot></span><span class=hcount></span></button>"
         f"<button id=wsname onclick='wsMenu(event)' title='{core.esc(str(core.ROOT))}: switch, open or stop dashboards'>{core.esc(core.NAME)}</button>"
-        f"<button id=dver onclick=\"post('/update').then(handle)\" title='dashboard version: click to pull updates'>{core.esc(core.version())}</button></div>"
+        "</div>"
         f"<nav id=tabs>{nav}</nav><span class=grow></span>"
         + "".join(f() for f in core.hook("header"))
         + "<span class=grow></span>"
@@ -1126,6 +1126,7 @@ def shell_html(base: str = "") -> str:
         + hbtn("layout", "Board", "add panels; new, rename, reset or delete boards", "id=boardbtn onclick='boardMenu(event)'", "ghost")
         + hbtn("refresh", "Refresh", "refresh every panel, skipping caches", "id=refbtn onclick='refreshAll()'", "ghost")
         + hbtn("help", "Help", "keys and help", "onclick='showHelp()'", "ghost")
+        + f"<button id=dver onclick=\"post('/update').then(handle)\" title='dashboard version: click to pull updates'>{core.esc(core.version())}</button>"
         + "</header><div id=toasts></div><div id=tabmenu hidden></div><div id=vgrip title='drag to resize'></div>"
         + "".join(f"<main id={b['id']} class=board{' hidden' if i else ''}><div class=grid-stack></div></main>" for i, b in enumerate(bl))
         + "".join(f"<main id={p['id']} hidden>{p['html']}</main>" for p in pages)
