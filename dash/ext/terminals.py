@@ -42,6 +42,7 @@ class Term:
     tty: str = ""  # PTY slave path = tmux client name
     status: str = ""  # agent state read from the tmux screen: busy, ask, idle
     shells: int = 0  # tool commands the agent runs (Agent.shells); idle with shells > 0 is shown as waiting, not idle
+    subagents: int = 0  # subagents it runs (Agent.subagents); counted like shells
     size: tuple[int, int] = (0, 0)  # cols, rows last set by a page; all pages draw at this size
     owner: str = ""  # page in use (last resize); only its automatic terminal replies reach the PTY
     cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
@@ -314,21 +315,22 @@ def status_loop() -> None:
         for t in due:
             t.checked = time.time()
             cmd, path, pid = panes.get(t.session, (t.cmd, t.path, ""))
-            ag, st, n = AGENTS.get(t.agent), "", 0
+            ag, st, n, sub = AGENTS.get(t.agent), "", 0, 0
             if ag and cmd in ag.commands:  # the agent is in front, not a shell or another program
                 code, screen = tmux("capture-pane", "-p", "-t", t.session)
                 ask, busy = ag.ask and re.search(ag.ask, screen, re.M), ag.busy and re.search(ag.busy, screen, re.M)
                 st = "" if code else "ask" if ask else "busy" if busy else "idle"
                 n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in kids.get(pid, []))
+                sub = len(re.findall(ag.subagents, screen, re.M)) if ag.subagents and not code else 0
                 if st == "idle" and t.status == "busy":
                     t.idle_since = t.idle_since or t.checked
                     if t.checked - t.idle_since < IDLE_HOLD:
                         st, t.checked = "busy", t.checked - 1.5  # keep busy; check again in 0.5 s
                 else:
                     t.idle_since = 0.0
-            if (st, cmd, path, n) != (t.status, t.cmd, t.path, t.shells):
+            if (st, cmd, path, n, sub) != (t.status, t.cmd, t.path, t.shells, t.subagents):
                 with COND:
-                    t.status, t.cmd, t.path, t.shells = st, cmd, path, n
+                    t.status, t.cmd, t.path, t.shells, t.subagents = st, cmd, path, n, sub
                     bump()
         time.sleep(0.25)
 
@@ -342,9 +344,9 @@ def term_events(
         if t.id not in sent:
             msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "tmux": bool(t.session), "agent": t.agent, "tag": t.tag}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
-        if status.get(t.id) != (t.status, t.cmd, t.path, t.shells, t.name):
-            msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "name": t.name}))
-            status[t.id] = (t.status, t.cmd, t.path, t.shells, t.name)
+        if status.get(t.id) != (t.status, t.cmd, t.path, t.shells, t.subagents, t.name):
+            msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "subagents": t.subagents, "name": t.name}))
+            status[t.id] = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name)
         if t.size[0] and sizes.get(t.id) != t.size:
             msgs.append(("size", {"id": t.id, "cols": t.size[0], "rows": t.size[1]}))
             sizes[t.id] = t.size
@@ -666,7 +668,7 @@ hooks.tabmenu.push(id => terms[id] ? [['rename', 'Rename…', () => {
 function tabInfo(t) {
   // A tab is a shell tab unless its agent's process is in front: label = command, line 2 = folder, no status.
   const ag = AGENTS[t.agent], shell = !ag || (!!t.cmd && !ag.commands.includes(t.cmd)), st = t.done ? 'exited' : t.ask ? 'asks you' : t.bell ? 'needs you' : t.busy ? 'working'
-    : t.shells ? `waiting on ${t.shells} shell${t.shells > 1 ? 's' : ''}` : 'idle';
+    : t.shells || t.subagents ? 'waiting on ' + [[t.subagents, 'agent'], [t.shells, 'shell']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? 's' : ''}`).join(', ') : 'idle';
   t.tab.classList.toggle('shell', shell);
   const kind = t.tag ? t.tag.split(':')[0] : shell ? 'shell' : t.agent;  // the agent's own icon and color; t.badge (set by extensions, e.g. PR) marks the tab
   if (t.tab.dataset.kind !== kind) {
@@ -674,10 +676,10 @@ function tabInfo(t) {
     t.tab.querySelector('.ticon').style.color = shell ? '' : ag.color || '';
   }
   t.tab.querySelector('.tbadge').textContent = t.badge || '';
-  t.tab.classList.toggle('busy', !t.done && !shell && (t.busy || t.shells > 0));
+  t.tab.classList.toggle('busy', !t.done && !shell && (t.busy || t.shells > 0 || t.subagents > 0));
   t.tab.classList.toggle('bell', !t.done && (t.bell || t.ask));
   t.tab.querySelector('.tl').textContent = tabLabel(t);
-  t.tab.querySelector('.sub').textContent = t.done ? 'exited' : t.tag ? t.tag.replace(':', ' · ') : shell ? t.path : t.project + ' · ' + st;
+  t.tab.querySelector('.sub').textContent = t.done ? 'exited' : t.tag ? t.tag.replace(':', ' · ') : shell ? t.path : st;
   t.tab.title = (ag ? ag.label + ' · ' : '') + t.cwd + (t.topic ? '\n' + t.topic : '');
   updateHealth();
 }
@@ -713,9 +715,9 @@ function addTerm(m) {
   let selTimer;  // copy once the selection settles, not on every mouse move of a drag
   term.onSelectionChange(() => { clearTimeout(selTimer); selTimer = setTimeout(() => { if (term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {}); }, 150); });
   const t = {term, fit, el, title: m.title, done: false,
-             cwd: m.cwd, project: m.cwd.split('/').pop(), topic: '', busy: false, bell: false, agent: m.agent || '', tag: m.tag || '', name: '', pend: '', sending: false};
+             cwd: m.cwd, topic: '', busy: false, bell: false, agent: m.agent || '', tag: m.tag || '', name: '', pend: '', sending: false};
   term.onTitleChange(s => { t.topic = s.replace(/^[\u2800-\u28ff✳✢✶✻✽·*]\s*/, ''); tabInfo(t); });
-  term.onBell(() => { if (active !== String(m.id) && !t.busy && !t.shells) { t.bell = true; tabInfo(t); } });  // while it works, the status change reports the finish
+  term.onBell(() => { if (active !== String(m.id) && !t.busy && !t.shells && !t.subagents) { t.bell = true; tabInfo(t); } });  // while it works, the status change reports the finish
   // One POST at a time, in order; what comes in meanwhile goes out together in the next one. A mouse drag sends a report
   // per move: one POST each queued up behind the browser's connection limit and froze the tab until they drained.
   const flush = () => { const d = t.pend; t.pend = ''; t.sending = true;
@@ -757,12 +759,12 @@ addEventListener('focus', () => { const t = terms[active]; if (t) claim(t, activ
 es.addEventListener('status', e => {
   const m = JSON.parse(e.data), t = terms[m.id];
   if (!t) return;
-  const away = active !== String(m.id) || document.hidden, done = m.st === 'idle' && !m.shells;  // idle with shells running still waits
+  const away = active !== String(m.id) || document.hidden, done = m.st === 'idle' && !m.shells && !m.subagents;  // idle with shells or subagents running still waits
   if (t.busy && done && active !== String(m.id)) t.bell = true;  // finished while you looked elsewhere
   if (away && m.st === 'ask' && !t.ask) notify(m.id, 'asks you');
   else if (away && t.busy && done) notify(m.id, 'finished');
   if (m.st === 'busy' || m.st === 'ask') t.bell = false;  // back at work, or the ask state shows it
-  t.busy = m.st === 'busy'; t.ask = m.st === 'ask'; t.shells = m.shells || 0; t.cmd = m.cmd; t.path = m.path; t.name = m.name || ''; tabInfo(t);
+  t.busy = m.st === 'busy'; t.ask = m.st === 'ask'; t.shells = m.shells || 0; t.subagents = m.subagents || 0; t.cmd = m.cmd; t.path = m.path; t.name = m.name || ''; tabInfo(t);
 });
 // In-page popup, one per tab; hides 5 s after the page is visible, or on click, close or tab shown. Click opens the tab.
 function notify(id, what) {

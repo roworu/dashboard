@@ -33,6 +33,7 @@ session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
 
 [claude]
 # args = []  # extra arguments for every agent tab; busy / ask = regexes on its screen (each agent table takes these)
+# subagents = "..."  # regex on its screen; each matching line is a running subagent (the tab shows "waiting on N agents")
 
 [pi]
 # busy = "..."  # not known yet: pi tabs show no working/asking state until set

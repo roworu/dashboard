@@ -294,6 +294,7 @@ class Agent:
     busy: str = ""  # regex on the screen while it works ("" = unknown)
     ask: str = ""  # regex on the screen while it waits for you
     shells: str = ""  # regex on the command line of its child processes that run tool commands (background shells, monitors)
+    subagents: str = ""  # regex on the screen; each matching line is a subagent it runs
     icon: str = ""  # svg path for its tabs and buttons
     color: str = ""  # its icon color
     resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)

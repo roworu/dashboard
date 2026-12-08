@@ -32,8 +32,8 @@ header .meta{color:#64748b}.grow{flex:1}
 .tab.active{background:#1e293b;color:#fff;box-shadow:inset 0 0 0 1px #334155}.tab .x{opacity:.5;padding:0 2px;border-radius:4px}.tab .x:hover{opacity:1;color:#f87171}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#22c55e}.tab.done .dot{background:#9ca3af}
 .tab.busy .dot{background:none;border:2px solid #f59e0b;border-top-color:transparent;animation:spin .8s linear infinite}.tab.bell .dot{background:#3b82f6}
-@keyframes spin{to{transform:rotate(360deg)}}.tab .tt{display:flex;flex-direction:column;line-height:1.1;text-align:left}
-.tab .sub{font-size:10px;opacity:.7}
+@keyframes spin{to{transform:rotate(360deg)}}.tab .tt{display:flex;flex-direction:column;line-height:1.3;text-align:left}
+.tab .sub{font-size:11px;opacity:.7}
 .ticon{display:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .tab.shell .dot{display:none}.tab .ticon{display:block;width:16px;height:16px}
 .tic{position:relative;flex:none;display:flex}.tic .dot{position:absolute;right:-3px;bottom:-3px;box-shadow:0 0 0 2px #0f172a}
