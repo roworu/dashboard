@@ -1,0 +1,54 @@
+# Dashboard defaults. Override any key in ~/.config/dashboard/config.toml (personal)
+# or <workspace>/.dashboard/config.toml (that workspace); later files win, tables merge, lists are replaced.
+
+# name = "My project"  # page title; default: the workspace folder name
+# Extensions to load, in this order (block and button order). Agents are extensions too.
+extensions = ["work", "repos", "github", "jira", "links", "claude", "opencode", "pi", "terminals", "vscode", "ssh", "ai", "settings"]
+agent = "claude"  # default agent until one is picked in the page (AI tab; saved in .dashboard/state.json)
+
+[work]
+task_dir = ".dashboard/tasks"  # each has open/ and done/
+doc_dir = ".dashboard/docs"  # knowledge base: wiki pages (markdown, [[links]]) and files; each repo: <repo_dir>/<repo>/<doc_dir name>
+repo_dir = ".dashboard/repos"  # each repo's own tasks and knowledge base: <repo_dir>/<repo>/<task_dir name>, <doc_dir name>
+link_dirs = ["docs"]  # links to a moved file are fixed here, in the root and in the item folders
+
+[repos]
+dir = "repos"  # git repos are the folders in here; if it does not exist, the workspace folders
+fetch_every = 120  # seconds between background `git fetch` runs
+
+[github]
+org = ""  # limit the PR block to one org; empty = PRs anywhere
+user = ""  # expected gh login; warn when gh uses another account
+
+[jira]
+site = ""  # e.g. "https://example.atlassian.net"; empty = no Jira block content, no key links
+project = ""  # issue key prefix, e.g. "ABC"
+env_file = ".secrets/jira.env"  # JIRA_EMAIL and JIRA_API_TOKEN, relative to the workspace, mode 600
+scan_dirs = [".dashboard/tasks/open", ".dashboard/docs", ".dashboard/repos/*/tasks/open", ".dashboard/repos/*/docs"]  # issue keys mentioned here are listed (globs)
+
+[terminals]
+tmux_socket = ""  # default: dashboard-<workspace folder>
+session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
+
+[claude]
+# args = []  # extra arguments for every agent tab; busy / ask = regexes on its screen (each agent table takes these)
+
+[opencode]
+# args = ["--auto"]
+
+[pi]
+# busy = "..."  # not known yet: pi tabs show no working/asking state until set
+
+[ai]
+port = 9932  # where the runner's server listens (OpenAI-compatible); agents use model `local-model` there
+runner = "~/.local/bin/_run_code_server"  # script that starts the model server on `port`; gets the fields below as env vars (MODEL, DRAFT, CTX, TEMP, TOP_P, TOP_K, ARGS)
+# Presets the AI tab offers on each os, first = default. Keys are its fields (model, draft, ctx, temp, top_p, top_k, args).
+macos = [{model = "unsloth/Qwen4-35B-A3B-MLX-4bit", draft = "RadixArk/Qwen4-35B-A3B-Dflash2"}]
+linux = [{model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL"}, {model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"}]
+
+[vscode]
+label = ""  # container label to find this workspace's editors; default: dashboard-<workspace folder>
+volume = "dashboard-vscode"  # editor home: settings and extensions
+
+[links]
+items = []  # {icon = "github.ico", name = "...", url = "...", note = "..."}; icons from .dashboard/icons/ or vendor/icons/

@@ -1,0 +1,85 @@
+# dashboard
+
+A local web dashboard for one workspace at a time: coding agent and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
+Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), Jira, links, VS Code tabs in containers, ssh tabs (hosts from `~/.ssh/config`, which are online), and an AI provider setting (the agent for all AI actions; the Claude account, or a local model server's settings, start/stop and output).
+Python 3.11+ standard library only; xterm.js and gridstack.js are vendored. Runs on macOS and Linux.
+
+## Install and run
+
+```bash
+git clone <this repository> dashboard && cd dashboard
+./run.sh                          # the hub on port 8765: known workspaces, open a folder, stop or remove one
+./run.sh [--check] dir [port]     # one workspace on its own
+```
+
+Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`; a running
+dashboard restarts itself on the new code.
+
+Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / opencode / pi (agent tabs), gh (PR panel), git
+(repos panel), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
+Hack Nerd Font Mono) into `assets/fonts/` with curl.
+
+The server prints its URL, then one `tmux -L <socket> attach -t <tab>` line per tab (and one per new tab), so tabs stay
+reachable from any terminal when the page fails (detach with Ctrl+b d). Ctrl+C stops the server; the tabs keep running
+in tmux and come back on the next start.
+
+Tabs are grouped in the bar: pinned first, then one section per type (Agents, Shells, SSH, Code; with icons), then
+your own groups, each in its own color. Click a section label to fold it (a folded section still shows a dot when a tab in it works or needs you). Drop a tab
+onto the middle of another to make a group of the two (or from a tab's right-click menu), drag tabs onto a group, drag a group's label to move it, right-click it to rename or
+ungroup. The tab bar folds to icons with states (the panel button left of the health light, or drag its edge narrower than
+90 px).
+New tabs open from the New tab button below the tabs: an agent session, a shell, an SSH host or VS Code (extensions add choices
+through `hooks.newtab`). The header holds the Ask box for the active agent and, on the right, Board (boards only), Refresh (hover shows
+when panels were last updated) and Help. The Settings tab holds the AI provider and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
+restart); each change applies at once and is kept in the browser.
+
+Each workspace runs its own server on its own port, so each keeps its own page settings. The shared list is
+`~/.config/dashboard/workspaces.json` (path and port); logs go to `~/.local/state/dashboard/`. Click the workspace name
+in the header to switch, open, stop or remove dashboards. Stopping a server leaves its tmux tabs running.
+`DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
+
+`run.sh` checks python, tmux, the agents (claude, opencode, pi), gh login, git, a running docker/podman, the fonts,
+the workspace config and the port, then starts `dashboard.py`. `--check` only checks. The page restarts itself when
+the code or a config file changes, and tabs survive restarts (tmux).
+
+## Config
+
+Later wins; tables merge, lists are replaced:
+
+1. `defaults.toml` in this repository: every key, with comments
+2. `~/.config/dashboard/config.toml`: personal
+3. `<workspace>/.dashboard/config.toml`: that workspace (org, Jira site, links, tmux socket, ...)
+
+`<workspace>/.dashboard/` also holds `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
+its own in `repos/<repo>/`, shown apart on the board), `icons/`
+(favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page). Workspace specifics belong there, never in this repository.
+
+On start, a workspace that is not a git repo and has neither `AGENTS.md` nor `CLAUDE.md` gets both: `AGENTS.md` from
+`templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos, tasks and the knowledge base,
+the dashboard config), `CLAUDE.md` = `@AGENTS.md`. They are the workspace's own after that and are never overwritten.
+
+## Boards
+
+Dashboard and any boards you add are fixed tabs holding a grid of panels, like Grafana dashboards. A panel shows
+one data source (an extension's `SOURCES`) with a visualization (list, table, HTML, or the extension's own) and its
+options. Drag a panel by its title bar, resize it from an edge; its ⋯ menu edits the title, visualization, refresh
+interval and options, duplicates, views or removes it. The header Board button adds panels and
+creates, renames, resets or deletes boards. Boards are saved in `<workspace>/.dashboard/boards.json` (gridstack.js is
+vendored for the grid).
+
+## Extensions
+
+Each feature is one file in `dash/ext/` (Python, CSS and JS together), enabled by the `extensions` list. Agents are
+extensions too (`claude`, `opencode`, `pi`): each defines a `core.Agent`, and Settings → AI provider picks the one every AI button uses. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
+hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
+
+## AI provider
+
+The first section of the Settings tab. Picks the agent for all AI actions (switching to Claude stops this dashboard's model server). With Claude it shows the logged-in account
+(`claude auth status`). Other agents use a local OpenAI-compatible model server, one per
+machine on port 9932, started by your own script (`[ai] runner` in the config). Agents always ask for model `local-model`, so the settings form (model, draft,
+context, sampling, extra flags; blank = the runner's default) only changes how the server runs; saving restarts it.
+Each field goes to the runner as an environment variable (`ctx` -> `CTX`). Presets per os are `[ai] macos` / `linux`.
+Settings are machine-wide, in `~/.local/state/dashboard/ai.json`. The server runs in a hidden tmux tab of the dashboard
+that started it, with its output in the section; other dashboards only see that it runs.
+
