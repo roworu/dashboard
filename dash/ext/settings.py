@@ -24,8 +24,8 @@ main#settings:not([hidden]){padding:24px 28px 40px;height:calc(100vh - var(--hh)
 .setsec input[type=checkbox]:checked{background:#6366f1}.setsec input[type=checkbox]:checked::after{transform:translateX(16px)}
 .setsec>div:last-child>p{margin:10px 0}
 body.white .setsec label{border-color:var(--n200)}body.white .setsec :is(select,input:not([type=checkbox]):not([type=range])){border-color:var(--n200);background:var(--surface)}
-@media (prefers-color-scheme:dark){.setsec{border-color:#243049}.setsec label{border-color:#1f2a3d}
-.setsec select,.setsec input:not([type=checkbox]):not([type=range]){border-color:#2b3954;background:#182133}.setsec input[type=checkbox]{background:#334155}}
+@media (prefers-color-scheme:dark){.setsec{border-color:#2f2f32}.setsec label{border-color:#29292c}
+.setsec select,.setsec input:not([type=checkbox]):not([type=range]){border-color:#38383b;background:#202023}.setsec input[type=checkbox]{background:#334155}}
 """
 
 JS = r"""

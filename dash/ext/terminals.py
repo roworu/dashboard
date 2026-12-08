@@ -544,10 +544,10 @@ hooks.health.push(() => Object.entries(terms).filter(([, t]) => !t.done && (t.as
   .map(([id, t]) => ({lvl: 'warn', text: (t.ask ? 'asks you: ' : 'needs you: ') + t.title, tab: id, urgent: true})));
 // Terminal font and theme, kept in localStorage 'termOpts'. 'auto' follows the system light/dark setting.
 const TERM_THEMES = {  // dark and light match the page (auto follows its theme): page background, its text, its neutrals
-  dark: {background: '#0b1120', foreground: '#e2e8f0', cursor: '#e2e8f0', cursorAccent: '#0b1120', selectionBackground: '#334155',
-         black: '#1e293b', red: '#f87171', green: '#4ade80', yellow: '#facc15', blue: '#60a5fa', magenta: '#c084fc', cyan: '#22d3ee', white: '#cbd5e1',
-         brightBlack: '#64748b', brightRed: '#fca5a5', brightGreen: '#86efac', brightYellow: '#fde047', brightBlue: '#93c5fd',
-         brightMagenta: '#d8b4fe', brightCyan: '#67e8f9', brightWhite: '#f8fafc'},
+  dark: {background: '#111114', foreground: '#e4e4e7', cursor: '#e4e4e7', cursorAccent: '#111114', selectionBackground: '#3f3f46',
+         black: '#27272a', red: '#f87171', green: '#4ade80', yellow: '#facc15', blue: '#60a5fa', magenta: '#c084fc', cyan: '#22d3ee', white: '#d4d4d8',
+         brightBlack: '#71717a', brightRed: '#fca5a5', brightGreen: '#86efac', brightYellow: '#fde047', brightBlue: '#93c5fd',
+         brightMagenta: '#d8b4fe', brightCyan: '#67e8f9', brightWhite: '#fafafa'},
   light: {background: '#fdfdfc', foreground: '#292524', cursor: '#292524', cursorAccent: '#fdfdfc', selectionBackground: '#e7e5e4',
           black: '#292524', red: '#b91c1c', green: '#15803d', yellow: '#a16207', blue: '#1d4ed8', magenta: '#7e22ce', cyan: '#0e7490', white: '#78716c',
           brightBlack: '#57534e', brightRed: '#dc2626', brightGreen: '#16a34a', brightYellow: '#ca8a04', brightBlue: '#2563eb',
@@ -681,8 +681,21 @@ function tabInfo(t) {
   t.tab.querySelector('.tl').textContent = tabLabel(t);
   t.tab.querySelector('.sub').textContent = t.done ? 'exited' : t.tag ? t.tag.replace(':', ' · ') : shell ? t.path : st;
   t.tab.title = (ag ? ag.label + ' · ' : '') + t.cwd + (t.topic ? '\n' + t.topic : '');
-  updateHealth();
+  updateHealth(); favicon();
 }
+// Browser tab icon: the dashboard's grid, with a small badge for the page's state:
+// blue dot = a tab needs you, orange ring = a tab works, none = all idle.
+const favLink = Object.assign(document.createElement('link'), {rel: 'icon'}); document.head.append(favLink);
+function favicon() {
+  const badge = document.querySelector('#tabs .tab.bell') ? '<circle cx="20" cy="20" r="9" fill="#3b82f6"/>'
+    : document.querySelector('#tabs .tab.busy') ? '<path d="M20 12.5a7.5 7.5 0 1 1-7.5 7.5" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>'
+    : '';
+  const href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#27272a"/>'
+    + '<path transform="translate(1.6 1.6) scale(1.2)" d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" fill="none" stroke="#e4e4e7" stroke-width="1.8" stroke-linejoin="round"/>'
+    + (badge && '<circle cx="20" cy="20" r="12" fill="#18181b"/>' + badge) + '</svg>');
+  if (favLink.href !== href) favLink.href = href;
+}
+favicon();
 // This page's id: the page in use owns a terminal (its size wins, only its automatic replies are sent).
 const CID = Math.random().toString(36).slice(2);
 function claim(t, id) {
@@ -739,7 +752,7 @@ function addTerm(m) {
   term.textarea.addEventListener('focus', () => claim(t, m.id));
   const tab = document.createElement('button');
   tab.className = 'tab'; tab.dataset.id = m.id; tab.dataset.type = m.tag ? m.tag.split(':')[0] : m.agent ? 'agent' : 'shell';  // its tab bar section
-  tab.innerHTML = '<span class=tic><svg class=ticon viewBox="0 0 24 24"><path/></svg><span class=dot></span></span>'
+  tab.innerHTML = '<span class=tic><svg class=ticon viewBox="0 0 24 24"><path/></svg><span class=spin></span><span class=dot></span></span>'
                   + '<span class=tt><span class=tl1><span class=tbadge></span><span class=tl>' + esc(m.title) + '</span></span><span class=sub></span></span>'
                   + '<span class=x title="stop and close"><i class="i i-x"></i></span>';
   tab.draggable = true;
@@ -790,7 +803,7 @@ es.addEventListener('exit', e => {
 es.addEventListener('closed', e => {
   const id = String(JSON.parse(e.data).id), t = terms[id];
   if (!t) return;
-  t.term.dispose(); t.el.remove(); t.tab.remove(); delete terms[id];
+  t.term.dispose(); t.el.remove(); t.tab.remove(); delete terms[id]; favicon();
   TS.order = TS.order.filter(i => i !== id); TS.pin = TS.pin.filter(i => i !== id); delete TS.grp[id]; saveTabs();
   if (active === id) show('dash');
 });

@@ -113,5 +113,5 @@ CSS = """
 .s-new{background:#e5e7eb}.s-indeterminate{background:#dbeafe;color:#1e40af}.s-done{background:#dcfce7;color:#166534}
 @media (prefers-color-scheme:dark){
 .pill{background:#1c2350;border-color:#2b3570}
-.s-done{background:#12351f;color:#86efac}.s-new{background:#1f2a3d}.s-indeterminate{background:#172c4d;color:#93c5fd}
+.s-done{background:#12351f;color:#86efac}.s-new{background:#29292c}.s-indeterminate{background:#172c4d;color:#93c5fd}
 }"""

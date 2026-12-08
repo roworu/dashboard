@@ -229,20 +229,20 @@ HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrad
 
 TOKEN = secrets.token_urlsafe(16)
 PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Dashboards</title><style>
-body{margin:0;font:14px system-ui,sans-serif;background:#f3f4f6;color:#0f172a}
-header{background:#0f172a;color:#e2e8f0;height:48px;display:flex;align-items:center;padding:0 18px;font-weight:600;gap:10px}
+body{margin:0;font:14px system-ui,sans-serif;background:#f3f4f6;color:#18181b}
+header{background:#18181b;color:#e4e4e7;height:48px;display:flex;align-items:center;padding:0 18px;font-weight:600;gap:10px}
 header i{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33}
 main{max-width:720px;margin:40px auto;padding:0 16px}
 section{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px 20px;margin-bottom:16px}
-h2{font-size:15px;margin:0 0 12px}.meta{color:#64748b;font-size:12px}
-.row{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px;cursor:pointer}.row:hover{background:#f1f5f9}
+h2{font-size:15px;margin:0 0 12px}.meta{color:#71717a;font-size:12px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px;cursor:pointer}.row:hover{background:#f4f4f5}
 .row .nm{flex:1;min-width:0}.row .nm div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:none}.dot.on{background:#22c55e}
-button{font:inherit;border:1px solid #e2e8f0;background:#fff;border-radius:7px;padding:4px 12px;cursor:pointer;color:inherit}button:hover{background:#f8fafc}
-form{display:flex;gap:8px}input{flex:1;font:inherit;padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:inherit;color:inherit}
+.dot{width:8px;height:8px;border-radius:50%;background:#d4d4d8;flex:none}.dot.on{background:#22c55e}
+button{font:inherit;border:1px solid #e4e4e7;background:#fff;border-radius:7px;padding:4px 12px;cursor:pointer;color:inherit}button:hover{background:#fafafa}
+form{display:flex;gap:8px}input{flex:1;font:inherit;padding:6px 10px;border:1px solid #e4e4e7;border-radius:7px;background:inherit;color:inherit}
 #msg{min-height:18px;margin-top:8px}
-@media (prefers-color-scheme:dark){body{background:#0b1120;color:#e2e8f0}section{background:#131a2a;border-color:#243049}
-.row:hover{background:#1c2639}button,input{background:#182133;border-color:#2b3954}button:hover{background:#1c2639}.dot{background:#475569}}
+@media (prefers-color-scheme:dark){body{background:#111114;color:#e4e4e7}section{background:#1a1a1d;border-color:#2f2f32}
+.row:hover{background:#252528}button,input{background:#202023;border-color:#38383b}button:hover{background:#252528}.dot{background:#52525b}}
 </style></head><body><header><i></i>Dashboards</header><main>
 <section><h2>Open a folder</h2><form id=f><input id=p placeholder="~/Git/project" autofocus><button>Open</button></form><div id=msg class=meta></div></section>
 <section><h2>Known workspaces</h2><div id=list>loading…</div></section></main><script>

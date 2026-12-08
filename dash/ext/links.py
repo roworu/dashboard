@@ -19,4 +19,4 @@ STATIC = {f"icons/{i}": "image/png" if i.endswith(".png") else "image/x-icon" fo
 CSS = """
 ul.links{list-style:none;padding:0;margin:0}ul.links li{display:flex;gap:10px;align-items:baseline;padding:5px 2px;border-bottom:1px solid #f1f5f9}
 ul.links .ic{width:16px;height:16px;align-self:center}ul.links a{font-weight:500;text-decoration:none}
-@media (prefers-color-scheme:dark){ul.links li{border-color:#1f2a3d}}"""
+@media (prefers-color-scheme:dark){ul.links li{border-color:#29292c}}"""

@@ -249,7 +249,7 @@ details.inc{display:inline-block}details.inc>summary{list-style:none;cursor:poin
 table.repos td.acts .act{display:inline-flex;margin:0 0 0 4px}tr.r-bad td:first-child{box-shadow:inset 3px 0 #ef4444}table.repos td:first-child{padding-left:10px}
 .rstat{display:inline-flex;align-items:center;gap:6px}.rstat .spin{width:10px;height:10px;border:2px solid #94a3b8;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 @media (prefers-color-scheme:dark){
-select.branch{background:#182133;color:#e2e8f0}select.branch:hover{border-color:#2b3954}details.inc pre{background:#131a2a;border-color:#2b3954}
+select.branch{background:#202023;color:#e2e8f0}select.branch:hover{border-color:#38383b}details.inc pre{background:#1a1a1d;border-color:#38383b}
 }"""
 
 JS = r"""

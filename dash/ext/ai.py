@@ -201,7 +201,7 @@ CSS = """
 .aiform .row{grid-column:1/-1;display:flex;gap:8px}
 #aiterm{height:320px;display:flex;border-radius:8px;overflow:hidden;margin:12px 0 8px}#aiterm .term{flex:1;height:auto}
 .tab.hide{display:none}
-@media (prefers-color-scheme:dark){#aiprov :is(input,select){border-color:#2b3954}.aiag{background:#182133;border-color:#2b3954;color:#e2e8f0}.aiag.on{border-color:#818cf8}.aiform label,#aiprov h4{color:#94a3b8}}
+@media (prefers-color-scheme:dark){#aiprov :is(input,select){border-color:#38383b}.aiag{background:#202023;border-color:#38383b;color:#e2e8f0}.aiag.on{border-color:#818cf8}.aiform label,#aiprov h4{color:#94a3b8}}
 """
 
 JS = r"""

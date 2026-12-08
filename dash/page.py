@@ -37,9 +37,14 @@ header .meta{color:#64748b}.grow{flex:1}
 .ticon{display:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .tab.shell .dot{display:none}.tab .ticon{display:block;width:16px;height:16px}
 .tic{position:relative;flex:none;display:flex}.tic .dot{position:absolute;right:-3px;bottom:-3px;box-shadow:0 0 0 2px #0f172a}
-/* busy: an arc runs around the icon on a rounded square (a ring masked to its border; the gradient turns, not the box) */
-@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}@keyframes ring{to{--a:360deg}}
-.tab.busy .tic .dot{inset:-4px;width:auto;height:auto;border:0;border-radius:6px;padding:2px;box-shadow:none;background:conic-gradient(from var(--a),#f59e0b 0 30%,transparent 30%);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:ring 1s linear infinite}
+/* busy: the icon shrinks and fades into a spinner, and back when the work ends (both always there, so it transitions).
+   The spinner: a big gradient square turns inside a rounded-square ring mask. Turning (transform) runs on the GPU at the
+   screen's refresh rate; animating the gradient itself would repaint every frame. */
+.tic .ticon,.tic .spin{transition:opacity .35s ease,transform .35s cubic-bezier(.2,.8,.2,1)}
+.tic .spin{position:absolute;inset:-3px;border-radius:6px;padding:2px;overflow:hidden;pointer-events:none;opacity:0;transform:scale(.4) rotate(-90deg);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.tic .spin::before{content:'';position:absolute;inset:-50%;background:conic-gradient(#f59e0b 0 30%,transparent 30%);animation:spin 1s linear infinite;will-change:transform}
+.tab.busy .tic .spin{opacity:1;transform:none}.tab.busy .tic:has(.spin) .ticon{opacity:0;transform:scale(.4) rotate(90deg)}
+.tab.busy .tic:has(.spin) .dot{display:none}
 #tabmenu label{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:13px;color:#475569}#tabmenu hr{border:0;border-top:1px solid #f1f5f9;margin:4px 0}
 .tab.pinned .x{display:none}.tab.dragging{opacity:.4}
 #tabs .tab.drop-before{box-shadow:0 -3px 0 #6366f1}#tabs .tab.drop-after{box-shadow:0 3px 0 #6366f1}#tabs .grp.drop-in{color:#a5b4fc;background:#6366f126;border-radius:6px}.tab.pinned::after{content:'📌';font-size:10px}
@@ -178,26 +183,26 @@ section::-webkit-resizer{background:transparent}
 #tip{position:fixed;inset:auto;margin:0;max-width:320px;padding:4px 8px;font:12px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#1f2328;background:#f6f8fa;border:1px solid #d0d7de;border-radius:5px;box-shadow:0 3px 10px #0f172a22;white-space:pre-line;pointer-events:none;overflow:visible}
 @media (prefers-color-scheme:dark){
 #tip{background:#2b2f36;color:#e6e6e6;border-color:#454b54;box-shadow:0 3px 10px #0008}
-body{background:#0b1120;color:#e2e8f0}*{scrollbar-color:#334155 transparent}
+body{background:#111114;color:#e2e8f0}*{scrollbar-color:#334155 transparent}
 a{color:#7aa7ff}a:hover{color:#a5c4ff}
-section,#tabmenu,.toast,#helpdlg,dialog{background:#131a2a;border-color:#243049;color:#e2e8f0}
+section,#tabmenu,.toast,#helpdlg,dialog{background:#1a1a1d;border-color:#2f2f32;color:#e2e8f0}
 section{box-shadow:none}.toast{box-shadow:0 4px 14px #0006}.toast pre{color:#94a3b8;background:none}
 .meta,th{color:#94a3b8}
-td,th,#helpdlg td,#tabmenu hr{border-color:#1f2a3d}
-tbody tr:hover,.act button:hover,.btn:hover,#tabmenu button:hover,#tabmenu .cf .btn:hover{background:#1c2639}
+td,th,#helpdlg td,#tabmenu hr{border-color:#29292c}
+tbody tr:hover,.act button:hover,.btn:hover,#tabmenu button:hover,#tabmenu .cf .btn:hover{background:#252528}
 .err{color:#f87171}.ok{color:#4ade80}
-.act button,.btn,.act input,#tabmenu .cf .btn{background:#182133;border-color:#2b3954;color:#e2e8f0}
+.act button,.btn,.act input,#tabmenu .cf .btn{background:#202023;border-color:#38383b;color:#e2e8f0}
 .act button.primary,.btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}
-.badge{background:#1f2a3d;color:#cbd5e1}
+.badge{background:#29292c;color:#cbd5e1}
 .badge.ok{background:#12351f;color:#86efac}.badge.warn{background:#3d2c0c;color:#fcd34d}.badge.bad{background:#3f1820;color:#fca5a5}
 .badge.dim{color:#94a3b8}
-.ib{color:#94a3b8}.ib:hover{background:#243049}
-pre{background:#0f1626;border-color:#1f2a3d}
+.ib{color:#94a3b8}.ib:hover{background:#2f2f32}
+pre{background:#161619;border-color:#29292c}
 #tabmenu label{color:#cbd5e1}
-section{--pbg:#131a2a}.panel .sh h2{color:#cbd5e1}
-ul.kv li{border-color:#1f2a3d}ul.kv li.click:hover,.adi:hover{background:#1c2639}.dot.off{background:#475569}
-.fixcmd{background:#0f1626;border-color:#3d2c0c;color:#fcd34d}.bdlg{border-color:#243049}
-.bdlg input:not([type=checkbox]),.bdlg select{background:#182133;border-color:#2b3954}
+section{--pbg:#1a1a1d}.panel .sh h2{color:#cbd5e1}
+ul.kv li{border-color:#29292c}ul.kv li.click:hover,.adi:hover{background:#252528}.dot.off{background:#475569}
+.fixcmd{background:#161619;border-color:#3d2c0c;color:#fcd34d}.bdlg{border-color:#2f2f32}
+.bdlg input:not([type=checkbox]),.bdlg select{background:#202023;border-color:#38383b}
 details.grp>summary{color:#94a3b8}
 }"""
 
@@ -312,6 +317,11 @@ async function handle(res) {
   for (const f of hooks.handlers) await f(res);
 }
 function refreshAll() { loadPanel(true); for (const f of hooks.refresh) f(); }
+// Endless animations (spinners) all count from the page's start, so every tab moves in step,
+// also when one starts later or a tab is moved (moving an element restarts its animations).
+document.addEventListener('animationstart', e => {
+  for (const a of e.target.getAnimations({subtree: true})) if (a.effect.getTiming().iterations === Infinity) a.startTime = 0;
+});
 document.addEventListener('toggle', e => {  // toggle does not bubble, so capture
   const d = e.target;
   if (!d.matches || !d.matches('details.grp')) return;
@@ -1036,14 +1046,14 @@ def icon(name: str) -> str:
     return f"<svg class=ficon viewBox='0 0 24 24'><path d='{ICONS.get(name, ICONS['layout'])}'/></svg>"
 
 
-# One neutral scale for every theme: the CSS's slate and gray shades become --n50..--n900 (Tailwind steps). Dark keeps
-# slate; light (body.white) is warm stone, so a light color never clashes with another. White backgrounds are --surface.
+# One neutral scale for every theme: the CSS's slate and gray shades become --n50..--n900 (Tailwind steps). Dark is
+# zinc (gray, not blue); light (body.white) is warm stone, so a light color never clashes with another. White backgrounds are --surface.
 NEUTRALS = dict.fromkeys(["f8fafc", "f9fafb", "f6f8fa"], 50) | dict.fromkeys(["f1f5f9", "f3f4f6", "f4f5f7"], 100) \
     | dict.fromkeys(["e2e8f0", "e5e7eb", "e6e6e6"], 200) | dict.fromkeys(["cbd5e1", "d1d5db", "d0d7de"], 300) \
     | dict.fromkeys(["94a3b8", "9ca3af"], 400) | dict.fromkeys(["64748b", "6b7280"], 500) | dict.fromkeys(["475569", "4b5563"], 600) \
     | dict.fromkeys(["334155", "374151"], 700) | dict.fromkeys(["1e293b", "1f2937"], 800) | dict.fromkeys(["0f172a", "111827"], 900)
-PALETTE = """:root{--n50:#f8fafc;--n100:#f1f5f9;--n200:#e2e8f0;--n300:#cbd5e1;--n400:#94a3b8;--n500:#64748b;--n600:#475569;--n700:#334155;
---n800:#1e293b;--n900:#0f172a;--surface:#fff}
+PALETTE = """:root{--n50:#fafafa;--n100:#f4f4f5;--n200:#e4e4e7;--n300:#d4d4d8;--n400:#a1a1aa;--n500:#71717a;--n600:#52525b;--n700:#3f3f46;
+--n800:#27272a;--n900:#18181b;--surface:#fff}
 body.white{--n50:#fafaf9;--n100:#f5f5f4;--n200:#e7e5e4;--n300:#d6d3d1;--n400:#a8a29e;--n500:#78716c;--n600:#57534e;--n700:#44403c;
 --n800:#292524;--n900:#1c1917;--surface:#fdfdfc}
 """

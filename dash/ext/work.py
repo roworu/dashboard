@@ -775,18 +775,18 @@ main#kb:not([hidden]){height:calc(100vh - var(--hh));box-sizing:border-box;paddi
 li.chk{list-style:none;margin-left:-20px}li.chk label{cursor:pointer}li.chk.checked label{color:#6b7280;text-decoration:line-through}
 textarea.ed{width:100%;min-height:320px;font:12px ui-monospace,monospace;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:8px}
 @media (prefers-color-scheme:dark){
-.wbar input[type=search]{background:#0f1626;border-color:#2b3954}.wbar select,.reader .rd-a select,textarea.ed{background:#182133;border-color:#2b3954;color:#e2e8f0}
-.kcol{background:#0f1626}.kcol.over{background:#1c2350}.kh{color:#94a3b8}.kn{color:#64748b}
-.kcard{background:#182133;border-color:#243049}.kcard:hover{border-color:#334155}.kcol[data-st=done] .kt{color:#94a3b8}
-.kscope{background:#1f2a3d;color:#cbd5e1}.km,.tags{color:#94a3b8}.tag:hover{color:#a5b4fc}.mini{background:#243049}
-#tdetail{border-color:#1f2a3d}.reader .rd-m{color:#94a3b8}.reader .rd-a{border-color:#1f2a3d}
-.kbsp{background:#0f1626;border-color:#1f2a3d}.seg{background:#1f2a3d}.seg button{color:#94a3b8}.seg button.on{background:#2b3954;color:#f1f5f9;box-shadow:none}.sp{color:#cbd5e1}.sp:hover{background:#182133}.sp.on{background:#1e2a5a;color:#c7d2fe}
-.sic{background:#273247;color:#cbd5e1}.sic.ws{background:#4f46e5;color:#fff}.sic.all{background:none}
-.kblist,.kbtop,.kbfoot{border-color:#1f2a3d}#nq{background:#0f1626;border-color:#2b3954}
-.kr:hover{background:#182133}.kr.on{background:#1c2350}.kr2{color:#94a3b8}.kr.isdone .krt{color:#64748b}.kbempty{border-color:#243049;color:#64748b}
-.reader .rd-b code{background:#1f2a3d}.kbl{color:#a5b4fc;border-color:#4f46e5}.kbmiss{color:#fca5a5;border-color:#7f1d1d}.rd-back{border-color:#1f2a3d}
-#kbpop{background:#131a2a;border-color:#2b3954;color:#e2e8f0}.btn.ghost{color:#94a3b8}.btn.ghost:hover{background:#3f1820;color:#fca5a5}
-.rd-pre{background:#0f1626}.rd-frame,.rd-table{border-color:#243049}.rd-table th{background:#182133}.rd-table tr:hover td{background:#182133}
+.wbar input[type=search]{background:#161619;border-color:#38383b}.wbar select,.reader .rd-a select,textarea.ed{background:#202023;border-color:#38383b;color:#e2e8f0}
+.kcol{background:#161619}.kcol.over{background:#1c2350}.kh{color:#94a3b8}.kn{color:#64748b}
+.kcard{background:#202023;border-color:#2f2f32}.kcard:hover{border-color:#334155}.kcol[data-st=done] .kt{color:#94a3b8}
+.kscope{background:#29292c;color:#cbd5e1}.km,.tags{color:#94a3b8}.tag:hover{color:#a5b4fc}.mini{background:#2f2f32}
+#tdetail{border-color:#29292c}.reader .rd-m{color:#94a3b8}.reader .rd-a{border-color:#29292c}
+.kbsp{background:#161619;border-color:#29292c}.seg{background:#29292c}.seg button{color:#94a3b8}.seg button.on{background:#38383b;color:#f1f5f9;box-shadow:none}.sp{color:#cbd5e1}.sp:hover{background:#202023}.sp.on{background:#1e2a5a;color:#c7d2fe}
+.sic{background:#313134;color:#cbd5e1}.sic.ws{background:#4f46e5;color:#fff}.sic.all{background:none}
+.kblist,.kbtop,.kbfoot{border-color:#29292c}#nq{background:#161619;border-color:#38383b}
+.kr:hover{background:#202023}.kr.on{background:#1c2350}.kr2{color:#94a3b8}.kr.isdone .krt{color:#64748b}.kbempty{border-color:#2f2f32;color:#64748b}
+.reader .rd-b code{background:#29292c}.kbl{color:#a5b4fc;border-color:#4f46e5}.kbmiss{color:#fca5a5;border-color:#7f1d1d}.rd-back{border-color:#29292c}
+#kbpop{background:#1a1a1d;border-color:#38383b;color:#e2e8f0}.btn.ghost{color:#94a3b8}.btn.ghost:hover{background:#3f1820;color:#fca5a5}
+.rd-pre{background:#161619}.rd-frame,.rd-table{border-color:#2f2f32}.rd-table th{background:#202023}.rd-table tr:hover td{background:#202023}
 }"""
 
 JS = r"""
