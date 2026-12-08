@@ -1,0 +1,724 @@
+import base64
+import os
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from dash import core
+from dash.ext import repos as repos_mod
+from dash.ext import work
+from tests import HOME, WS
+
+T = ".dashboard/tasks"
+D = ".dashboard/docs"
+R = ".dashboard/repos"
+
+
+class Base(unittest.TestCase):
+    """A fresh workspace root per test, with work.py and repos.py pointed at it."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="work-", dir=WS))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        for name, val in {
+            "ROOT": self.root,
+            "RULES": self.root / ".dashboard" / "AGENTS.md",
+            "TASKS": T,
+            "DOCS": D,
+            "REPO_DIR": R,
+            "STORE": "",
+            "LINK_DIRS": ["docs"],
+        }.items():
+            p = mock.patch.object(work, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(repos_mod, "REPOS", self.root / "repos")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def write(self, rel: str, text: str = "") -> Path:
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return p
+
+    def repo(self, name: str) -> Path:
+        p = self.root / "repos" / name
+        (p / ".git").mkdir(parents=True)
+        return p
+
+
+class Scopes(Base):
+    """scopes, item_info, item_path, doc_dirs and doc_scope."""
+
+    def test_workspace_only(self) -> None:
+        self.assertEqual(work.scopes(), {"": {"task": T}})
+
+    def test_repos_and_repo_dirs(self) -> None:
+        self.repo("b")
+        (self.root / R / "a").mkdir(parents=True)
+        (self.root / "repos" / "nogit").mkdir(parents=True)
+        self.assertEqual(list(work.scopes()), ["", "a", "b"])
+        self.assertEqual(work.scopes()["b"], {"task": f"{R}/b/tasks"})
+        self.assertEqual(
+            work.doc_dirs(), {"": D, "a": f"{R}/a/docs", "b": f"{R}/b/docs"}
+        )
+
+    def test_item_info(self) -> None:
+        self.repo("r")
+        self.assertEqual(work.item_info(f"{T}/open/x.md"), ("", "task"))
+        self.assertEqual(work.item_info(f"{R}/r/tasks/done/x.md"), ("r", "task"))
+        self.assertIsNone(work.item_info(f"{T}/other/x.md"))
+        self.assertIsNone(work.item_info("elsewhere/open/x.md"))
+        self.assertIsNone(work.item_info(""))
+        self.assertIsNone(work.item_info(None))
+
+    def test_item_path(self) -> None:
+        self.write(f"{T}/open/a.md", "# A")
+        self.write(f"{D}/p.md", "# P")
+        self.write(f"{D}/f.txt", "x")
+        self.assertEqual(work.item_path(f"{T}/open/a.md"), self.root / T / "open/a.md")
+        self.assertEqual(work.item_path(f"{D}/p.md"), self.root / D / "p.md")
+        self.assertIsNone(work.item_path(f"{D}/f.txt"))
+        self.assertIsNone(work.item_path(f"{T}/open/missing.md"))
+        self.assertIsNone(work.item_path("../x/open/a.md"))
+
+    def test_doc_scope(self) -> None:
+        self.repo("r")
+        self.assertEqual(work.doc_scope(f"{D}/a.md"), "")
+        self.assertEqual(work.doc_scope(f"{D}/sub/a.pdf"), "")
+        self.assertEqual(work.doc_scope(f"{R}/r/docs/a.md"), "r")
+        for bad in (
+            "",
+            "/etc/passwd",
+            f"{D}/../x.md",
+            f"{D}/.hidden.md",
+            f"{D}/.git/x",
+            "other/a.md",
+            D,
+        ):
+            self.assertIsNone(work.doc_scope(bad), bad)
+
+
+class PageMeta(Base):
+    """page_meta parses frontmatter, title, summary, tags and links."""
+
+    def test_full(self) -> None:
+        text = (
+            "---\ntags: [a, b ,]\ncreated: x\nempty:\n---\n# Title\n\n- list\nThe summary.\n"
+            "See [[other]], [[p#sec]], [[q|label]] and [x](y.md#h).\n```\n[[incode]]\n```\n`[[tick]]`\n"
+        )
+        m = work.page_meta(text)
+        self.assertEqual(m["title"], "Title")
+        self.assertEqual(m["summary"], "The summary.")
+        self.assertEqual(m["tags"], ["a", "b"])
+        self.assertEqual(m["links"], ["other", "p", "q", "y.md"])
+        self.assertIn("the summary.", m["text"])
+
+    def test_plain(self) -> None:
+        m = work.page_meta("just text")
+        self.assertEqual(
+            (m["title"], m["summary"], m["tags"], m["links"]), ("", "just text", [], [])
+        )
+
+    def test_empty_and_unclosed(self) -> None:
+        self.assertEqual(work.page_meta("")["title"], "")
+        m = work.page_meta(
+            "---\ntags: [x]\n# T\n"
+        )  # no closing ---: whole text is body
+        self.assertEqual(m["tags"], [])
+
+    def test_long_summary_and_big_text(self) -> None:
+        m = work.page_meta("a" * 300)
+        self.assertEqual(len(m["summary"]), 200)
+        self.assertEqual(work.page_meta("x" * 300_001)["text"], "")
+
+    def test_secret_lines_left_out_of_text(self) -> None:
+        self.assertNotIn(
+            "hunter2", work.page_meta("ok\npassword: hunter22222\n")["text"]
+        )
+
+
+class Docs(Base):
+    """docs_json, page_new, doc_view, doc_file, doc_upload, doc_remove and doc_target."""
+
+    def test_docs_json(self) -> None:
+        self.repo("r")
+        self.write(f"{D}/a.md", "# A\n\nsum\n")
+        self.write(f"{D}/sub/b.pdf", "pdf")
+        self.write(f"{D}/.hidden", "x")
+        self.write(f"{R}/r/docs/c.TXT", "c")
+        out = {d["path"]: d for d in work.docs_json()}
+        self.assertEqual(set(out), {f"{D}/a.md", f"{D}/sub/b.pdf", f"{R}/r/docs/c.TXT"})
+        a = out[f"{D}/a.md"]
+        self.assertEqual(
+            (a["scope"], a["name"], a["ext"], a["title"], a["size"]),
+            ("", "a.md", ".md", "A", 9),
+        )
+        self.assertEqual(out[f"{D}/sub/b.pdf"]["name"], "sub/b.pdf")
+        self.assertNotIn("title", out[f"{D}/sub/b.pdf"])
+        self.assertEqual(out[f"{R}/r/docs/c.TXT"]["ext"], ".txt")
+
+    def test_docs_json_empty(self) -> None:
+        self.assertEqual(work.docs_json(), [])
+
+    def test_page_new(self) -> None:
+        r = work.page_new("", "  My Page! ")
+        self.assertEqual(r, {"docs": True, "open": f"{D}/my-page.md", "edit": True})
+        text = (self.root / D / "my-page.md").read_text()
+        self.assertIn("# My Page!\n", text)
+        self.assertTrue(text.startswith("---\ntags: []\ncreated: "))
+        self.assertEqual(work.page_new("", "my page")["toast"]["kind"], "err")  # exists
+
+    def test_page_new_bad(self) -> None:
+        self.assertEqual(work.page_new("nope", "x")["toast"]["kind"], "err")
+        self.assertEqual(work.page_new("", "!!!")["toast"]["kind"], "err")
+
+    def test_page_new_slug_cut(self) -> None:
+        self.assertEqual(work.page_new("", "a" * 80)["open"], f"{D}/{'a' * 60}.md")
+
+    def test_view_md(self) -> None:
+        self.write(f"{D}/a.md", "---\ntags: [x]\n---\n# T\n## Sub\n- [ ] one\n")
+        v = work.doc_view(f"{D}/a.md")
+        self.assertTrue(v["editable"])
+        self.assertNotIn("tags", v["html"])
+        self.assertIn("<h4>Sub</h4>", v["html"])
+        self.assertIn("data-line=5", v["html"])  # line numbers kept after frontmatter
+
+    def test_view_md_no_frontmatter_and_secret(self) -> None:
+        self.write(f"{D}/a.md", "# T\ntoken: abcdefghij\n")
+        v = work.doc_view(f"{D}/a.md")
+        self.assertFalse(v["editable"])
+        self.assertIn("line hidden", v["html"])
+
+    def test_view_csv_tsv(self) -> None:
+        self.write(f"{D}/a.csv", "a,b\n1,2\n")
+        self.assertEqual(
+            work.doc_view(f"{D}/a.csv"), {"table": [["a", "b"], ["1", "2"]], "more": 0}
+        )
+        self.write(f"{D}/a.tsv", "a\tb\n")
+        self.assertEqual(work.doc_view(f"{D}/a.tsv")["table"], [["a", "b"]])
+        self.write(f"{D}/big.csv", "".join(f"{i}\n" for i in range(600)))
+        v = work.doc_view(f"{D}/big.csv")
+        self.assertEqual((len(v["table"]), v["more"]), (501, 599))
+
+    def test_view_empty_csv_is_text(self) -> None:
+        self.write(f"{D}/e.csv", "")
+        self.assertEqual(work.doc_view(f"{D}/e.csv"), {"text": "", "editable": False})
+
+    def test_view_text(self) -> None:
+        self.write(f"{D}/a.py", "print(1)\n")
+        self.assertEqual(
+            work.doc_view(f"{D}/a.py"), {"text": "print(1)\n", "editable": False}
+        )
+
+    def test_view_embed(self) -> None:
+        self.write(f"{D}/a.pdf", "x")
+        self.write(f"{D}/a.png", "x")
+        self.write(f"{D}/a.bin", "x")
+        self.assertEqual(work.doc_view(f"{D}/a.pdf"), {"embed": "pdf"})
+        self.assertEqual(work.doc_view(f"{D}/a.png"), {"embed": "image"})
+        self.assertEqual(work.doc_view(f"{D}/a.bin"), {"embed": "file"})
+
+    def test_view_big_text_is_file(self) -> None:
+        p = self.write(f"{D}/big.txt")
+        with p.open("wb") as f:
+            f.truncate(2 * 2**20)
+        self.assertEqual(work.doc_view(f"{D}/big.txt"), {"embed": "file"})
+
+    def test_view_unknown(self) -> None:
+        self.assertIn("error", work.doc_view(f"{D}/missing.md"))
+        self.assertIn("error", work.doc_view("../etc/passwd"))
+
+    def test_file(self) -> None:
+        self.write(f"{D}/a.png", "png")
+        self.write(f"{D}/a.zzz", "z")
+        self.assertEqual(work.doc_file(f"{D}/a.png"), (b"png", "image/png"))
+        self.assertEqual(
+            work.doc_file(f"{D}/a.zzz"), (b"z", "application/octet-stream")
+        )
+        self.assertEqual(work.doc_file(f"{D}/../../x"), (b"not found", "text/plain"))
+        self.assertEqual(work.doc_file(f"{D}/missing"), (b"not found", "text/plain"))
+
+    def test_upload(self) -> None:
+        b = base64.b64encode(b"hi").decode()
+        r = work.doc_upload("", "C:\\x\\a.txt", b)
+        self.assertEqual(
+            (r["toast"]["kind"], r["open"], r["docs"]), ("ok", f"{D}/a.txt", True)
+        )
+        self.assertEqual((self.root / D / "a.txt").read_bytes(), b"hi")
+        self.assertEqual(work.doc_upload("", "a.txt", b)["open"], f"{D}/a-2.txt")
+        self.assertEqual(work.doc_upload("", "../a.txt", b)["open"], f"{D}/a-3.txt")
+
+    def test_upload_refused(self) -> None:
+        b = base64.b64encode(b"hi").decode()
+        for scope, name in (("nope", "a.txt"), ("", ""), ("", ".env"), ("", "  ")):
+            self.assertEqual(
+                work.doc_upload(scope, name, b)["toast"]["kind"], "err", name
+            )
+        with mock.patch.object(work, "MAX_UPLOAD", 1):
+            self.assertIn("over", work.doc_upload("", "a.txt", b)["toast"]["body"])
+
+    def test_remove_deletes_without_trash(self) -> None:
+        self.write(f"{D}/a.md", "x")
+        r = work.doc_remove(f"{D}/a.md")
+        self.assertEqual((r["toast"]["kind"], r["toast"]["body"]), ("ok", ""))
+        self.assertFalse((self.root / D / "a.md").exists())
+
+    def test_remove_to_trash(self) -> None:
+        trash = HOME / ".Trash"
+        trash.mkdir()
+        self.addCleanup(shutil.rmtree, trash)
+        self.write(f"{D}/a.md", "1")
+        work.doc_remove(f"{D}/a.md")
+        self.write(f"{D}/a.md", "2")
+        r = work.doc_remove(f"{D}/a.md")
+        self.assertEqual(r["toast"]["body"], "Moved to the Trash.")
+        self.assertEqual((trash / "a.md").read_text(), "1")
+        self.assertEqual(len(list(trash.glob("a *.md"))), 1)
+
+    def test_remove_unknown(self) -> None:
+        self.assertEqual(work.doc_remove(f"{D}/missing.md")["toast"]["kind"], "err")
+        self.assertEqual(work.doc_remove("x/../../a")["toast"]["kind"], "err")
+
+    def test_target_workspace(self) -> None:
+        self.write(f"{D}/page.md", "x")
+        t = work.doc_target(f"{D}/page.md")
+        self.assertEqual((t.cwd, t.title), (self.root, "page"))
+        self.assertIn(f"`{D}/page.md`", t.prompt)
+
+    def test_target_repo(self) -> None:
+        r = self.repo("r")
+        self.write(f"{R}/r/docs/p.md", "x")
+        t = work.doc_target(f"{R}/r/docs/p.md")
+        self.assertEqual(t.cwd, r)
+        self.assertIn(str(self.root / R / "r/docs/p.md"), t.prompt)
+
+    def test_target_unknown(self) -> None:
+        (self.root / R / "gone").mkdir(parents=True)  # a repo folder without a clone
+        self.write(f"{R}/gone/docs/p.md", "x")
+        for name in (f"{D}/missing.md", "x.md", f"{R}/gone/docs/p.md"):
+            with self.assertRaises(ValueError):
+                work.doc_target(name)
+
+
+class Items(Base):
+    """parse_item, items_json and the task actions."""
+
+    def test_parse_full(self) -> None:
+        p = self.write(
+            f"{T}/open/2026-01-02_x.md",
+            "---\ntags: [a]\nstatus: doing\ncreated: c\nedited: e\n---\n# Title\n- [x] a\n- [ ] b\n"
+            "## Next steps\n- go\n## Other\ntext\n",
+        )
+        d = work.parse_item(p)
+        self.assertEqual(
+            {
+                k: d[k]
+                for k in (
+                    "path",
+                    "kind",
+                    "scope",
+                    "status",
+                    "state",
+                    "title",
+                    "created",
+                    "edited",
+                    "tags",
+                    "done",
+                    "total",
+                )
+            },
+            {
+                "path": f"{T}/open/2026-01-02_x.md",
+                "kind": "task",
+                "scope": "",
+                "status": "open",
+                "state": "doing",
+                "title": "Title",
+                "created": "c",
+                "edited": "e",
+                "tags": ["a"],
+                "done": 1,
+                "total": 2,
+            },
+        )
+        self.assertIn("go", d["next_html"])
+        self.assertNotIn("text", d["next_html"])
+        self.assertTrue(d["editable"])
+        self.assertTrue(d["text"].startswith("title "))
+
+    def test_parse_defaults(self) -> None:
+        p = self.write(
+            f"{T}/open/2026-01-02_my-task.md", "- [ ] a\n## next steps\n- last\n"
+        )
+        d = work.parse_item(p)
+        self.assertEqual(
+            (d["title"], d["state"], d["created"], d["tags"]),
+            ("my task", "todo", "", []),
+        )
+        self.assertIn("last", d["next_html"])
+        self.assertRegex(d["edited"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
+
+    def test_parse_states(self) -> None:
+        bad = self.write(f"{T}/open/a.md", "---\nstatus: weird\n---\n")
+        done = self.write(f"{T}/done/b.md", "---\nstatus: doing\n---\n")
+        unclosed = self.write(f"{T}/open/c.md", "---\nstatus: doing\n")
+        self.assertEqual(work.parse_item(bad)["state"], "todo")
+        self.assertEqual(work.parse_item(done)["state"], "done")
+        self.assertEqual(
+            work.parse_item(unclosed)["state"], "doing"
+        )  # unclosed frontmatter still read
+
+    def test_parse_secret(self) -> None:
+        p = self.write(f"{T}/open/a.md", "password: hunter22222\n")
+        d = work.parse_item(p)
+        self.assertFalse(d["editable"])
+        self.assertNotIn("hunter", d["text"])
+
+    def test_items_json(self) -> None:
+        self.repo("r")
+        self.write(f"{T}/open/b.md", "# B")
+        self.write(f"{T}/open/a.md", "# A")
+        self.write(f"{T}/done/c.md", "# C")
+        self.write(f"{R}/r/tasks/open/d.md", "# D")
+        self.write(f"{T}/open/note.txt", "x")
+        self.assertEqual([i["title"] for i in work.items_json()], ["A", "B", "C", "D"])
+        self.assertEqual(work.check, work.items_json)
+
+    def test_touch_edited(self) -> None:
+        self.assertEqual(work.touch_edited("no meta"), "no meta")
+        out = work.touch_edited("---\nedited: old\n---\nedited: body\n")
+        self.assertRegex(
+            out, r"^---\nedited: \d{4}-\d\d-\d\d \d\d:\d\d\n---\nedited: body\n$"
+        )
+        self.assertEqual(work.touch_edited("---\na: b\n---\n"), "---\na: b\n---\n")
+
+    def test_check(self) -> None:
+        p = self.write(f"{T}/open/a.md", "---\nedited: old\n---\n- [ ] a\r\n- [X] b\n")
+        rel = f"{T}/open/a.md"
+        self.assertEqual(work.item_check(rel, 3, True), {"items": True})
+        self.assertIn("- [x] a\n", p.read_text())  # read_text turns CRLF into LF
+        self.assertNotIn("edited: old", p.read_text())
+        work.item_check(rel, 4, False)
+        self.assertIn("- [ ] b\n", p.read_text())
+
+    def test_check_stale(self) -> None:
+        self.write(f"{T}/open/a.md", "- [x] a\ntext\n")
+        rel = f"{T}/open/a.md"
+        for line, on in ((0, True), (1, True), (9, True), (-1, True)):
+            r = work.item_check(rel, line, on)
+            self.assertEqual(
+                (r["toast"]["title"], r["items"]), ("File changed on disk", True)
+            )
+        self.assertEqual(
+            work.item_check(f"{T}/open/x.md", 0, True)["toast"]["kind"], "err"
+        )
+
+    def test_raw(self) -> None:
+        p = self.write(f"{T}/open/a.md", "# A\n")
+        r = work.item_raw(f"{T}/open/a.md")
+        self.assertEqual((r["text"], r["mtime"]), ("# A\n", p.stat().st_mtime))
+        self.write(f"{T}/open/s.md", "api_key = abcdefgh\n")
+        self.assertEqual(
+            work.item_raw(f"{T}/open/s.md")["toast"]["title"], "Not editable here"
+        )
+        self.assertEqual(work.item_raw("x")["toast"]["kind"], "err")
+
+    def test_save(self) -> None:
+        p = self.write(f"{T}/open/a.md", "old")
+        rel = f"{T}/open/a.md"
+        r = work.item_save(rel, "---\nedited: x\n---\nnew", p.stat().st_mtime)
+        self.assertEqual((r["toast"]["kind"], r["items"]), ("ok", True))
+        self.assertTrue(p.read_text().endswith("new"))
+        self.assertNotIn("edited: x", p.read_text())
+        self.assertEqual(work.item_save(rel, "lost", 1.0)["toast"]["kind"], "err")
+        self.assertTrue(p.read_text().endswith("new"))
+        self.assertEqual(work.item_save("x", "", 0)["toast"]["kind"], "err")
+
+    def test_save_page(self) -> None:
+        p = self.write(f"{D}/a.md", "x")
+        work.item_save(f"{D}/a.md", "y", p.stat().st_mtime)
+        self.assertEqual(p.read_text(), "y")
+
+    def test_move_and_fix_links(self) -> None:
+        old, new = f"{T}/open/a.md", f"{T}/done/a.md"
+        self.write(old, "# A")
+        top = self.write("NOTES.md", f"see {old}")
+        doc = self.write(f"{D}/p.md", f"[[x]] {old}")
+        other = self.write("docs/q.md", f"{old}")
+        skip = self.write("src/r.md", f"{old}")
+        r = work.item_move(old)
+        self.assertEqual(
+            (r["toast"]["title"], r["toast"]["body"]),
+            ("Moved to done: a.md", "Links fixed in 3 file(s)."),
+        )
+        self.assertTrue((self.root / new).is_file())
+        for f in (top, doc, other):
+            self.assertIn(new, f.read_text())
+        self.assertIn(old, skip.read_text())
+        self.assertEqual(work.item_move(new)["toast"]["title"], "Moved to open: a.md")
+
+    def test_move_errors(self) -> None:
+        self.write(f"{T}/open/a.md", "1")
+        self.write(f"{T}/done/a.md", "2")
+        self.assertIn(
+            "already exists", work.item_move(f"{T}/open/a.md")["toast"]["title"]
+        )
+        self.assertEqual(work.item_move("nope")["toast"]["kind"], "err")
+
+    @unittest.expectedFailure
+    def test_set_meta_adds_frontmatter(self) -> None:
+        # BUG: work.py set_meta: the added "---\n---\n" has no "\n---" after the first 4 chars, so the line
+        # lands after the body: "---\n---\nbody\nstatus: doing"
+        self.assertEqual(
+            work.set_meta("body", "status", "doing"), "---\nstatus: doing\n---\nbody"
+        )
+
+    def test_set_meta(self) -> None:
+        self.assertEqual(
+            work.set_meta("---\nstatus: a\nx: y\n---\nb", "status", "c"),
+            "---\nx: y\nstatus: c\n---\nb",
+        )
+        self.assertEqual(
+            work.set_meta("---\nstatus: a\nx: y\n---\nb", "status", ""),
+            "---\nx: y\n---\nb",
+        )
+
+    def test_status_columns(self) -> None:
+        rel = f"{T}/open/a.md"
+        p = self.write(rel, "---\ntags: []\n---\n# A\n")
+        r = work.item_status(rel, "doing")
+        self.assertEqual(
+            r, {"items": True, "moved": {"path": rel, "from": "todo", "to": "doing"}}
+        )
+        self.assertIn("status: doing", p.read_text())
+        r = work.item_status(rel, "done")
+        done = f"{T}/done/a.md"
+        self.assertEqual(r["moved"], {"path": done, "from": "doing", "to": "done"})
+        self.assertNotIn("status:", (self.root / done).read_text())
+        r = work.item_status(done, "backlog")
+        self.assertEqual(r["moved"], {"path": rel, "from": "done", "to": "backlog"})
+        self.assertIn("status: backlog", p.read_text())
+
+    @unittest.expectedFailure
+    def test_status_without_frontmatter(self) -> None:
+        # BUG: work.py item_status -> set_meta on a task with no frontmatter writes the status after the body,
+        # so the card stays in todo
+        rel = f"{T}/open/a.md"
+        p = self.write(rel, "# A\n")
+        work.item_status(rel, "doing")
+        self.assertEqual(work.parse_item(p)["state"], "doing")
+
+    def test_status_errors(self) -> None:
+        rel = f"{T}/open/a.md"
+        self.write(rel, "x")
+        self.write(f"{D}/p.md", "x")
+        self.assertEqual(work.item_status(rel, "nope")["toast"]["kind"], "err")
+        self.assertEqual(work.item_status("missing", "todo")["toast"]["kind"], "err")
+        self.write(f"{T}/done/a.md", "x")
+        self.assertIn("already exists", work.item_status(rel, "done")["toast"]["title"])
+
+    @unittest.expectedFailure
+    def test_status_on_page(self) -> None:
+        # BUG: work.py item_status: item_path() accepts a KB page, then item_info(rel) is None -> TypeError on [1]
+        self.write(f"{D}/p.md", "x")
+        self.assertEqual(work.item_status(f"{D}/p.md", "todo")["toast"]["kind"], "err")
+
+    def test_new(self) -> None:
+        day = time.strftime("%Y-%m-%d")
+        r = work.item_new("task", " Do It! ", "", "doing")
+        rel = f"{T}/open/{day}_do-it.md"
+        self.assertEqual(r, {"items": True, "open": rel, "edit": True})
+        text = (self.root / rel).read_text()
+        self.assertIn("status: doing\n", text)
+        self.assertTrue(text.endswith("# Do It!\n\n- [ ] \n"))
+        self.assertIn(
+            "already exists", work.item_new("task", "do it")["toast"]["title"]
+        )
+
+    def test_new_defaults(self) -> None:
+        self.repo("r")
+        r = work.item_new("task", "!!", "r", "done")
+        self.assertTrue(r["open"].startswith(f"{R}/r/tasks/open/"))
+        self.assertTrue(r["open"].endswith("_untitled.md"))
+        self.assertNotIn("status:", (self.root / r["open"]).read_text())
+        self.assertIn(
+            "unknown repo", work.item_new("task", "x", "nope")["toast"]["title"]
+        )
+
+
+class Targets(Base):
+    """item_target makes agent targets for tasks."""
+
+    def test_workspace(self) -> None:
+        self.write(f"{T}/done/2026-01-02_fix-it.md", "x")
+        t = work.TARGETS["task"]("2026-01-02_fix-it.md")
+        self.assertEqual((t.cwd, t.title), (self.root, "fix-it"))
+        self.assertIn(f"`{T}/done/2026-01-02_fix-it.md`", t.prompt)
+
+    def test_repo(self) -> None:
+        r = self.repo("r")
+        self.write(f"{R}/r/tasks/open/a.md", "x")
+        t = work.TARGETS["task"]("r/a.md")
+        self.assertEqual(t.cwd, r)
+        self.assertIn(str(self.root / R / "r/tasks/open/a.md"), t.prompt)
+
+    def test_unknown(self) -> None:
+        self.write(f"{T}/open/a.md", "x")
+        (self.root / R / "gone/tasks/open").mkdir(parents=True)
+        (self.root / R / "gone/tasks/open/a.md").write_text("x")
+        for name in ("missing.md", "nope/a.md", "a/b/a.md", "", "gone/a.md"):
+            with self.assertRaises(ValueError, msg=name):
+                work.TARGETS["task"](name)
+
+
+class Rules(Base):
+    """init_rules writes .dashboard/AGENTS.md once."""
+
+    def test_writes(self) -> None:
+        work.init_rules()
+        text = (self.root / ".dashboard/AGENTS.md").read_text()
+        self.assertIn(f"# {core.NAME} workspace", text)
+        self.assertIn("a git repo in this folder", text)
+        self.assertNotIn("$repos", text)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_repos_dir(self) -> None:
+        (self.root / "repos").mkdir()
+        with mock.patch.dict(core.CFG, {"repos": {}}):
+            work.init_rules()
+        self.assertIn("`repos/`", (self.root / ".dashboard/AGENTS.md").read_text())
+
+    def test_skips(self) -> None:
+        for name in (".git", "AGENTS.md", "CLAUDE.md"):
+            p = self.root / name
+            p.mkdir() if name == ".git" else p.write_text("x")
+            work.init_rules()
+            self.assertFalse((self.root / ".dashboard/AGENTS.md").exists(), name)
+            shutil.rmtree(p) if name == ".git" else p.unlink()
+
+    def test_keeps_existing(self) -> None:
+        self.write(".dashboard/AGENTS.md", "mine")
+        work.init_rules()
+        self.assertEqual((self.root / ".dashboard/AGENTS.md").read_text(), "mine")
+
+
+class Store(Base):
+    """store_home and link_store link task, doc and repo folders into the shared store."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.store = self.root / "store"
+        p = mock.patch.object(work, "STORE", str(self.store))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_home(self) -> None:
+        h = work.store_home()
+        self.assertEqual(h, self.store / core.SLUG)
+        self.assertEqual((h / ".workspace").read_text(), f"{self.root}\n")
+        self.assertEqual(work.store_home(), h)
+
+    def test_home_taken(self) -> None:
+        (self.store / core.SLUG).mkdir(parents=True)
+        (self.store / core.SLUG / ".workspace").write_text("/other\n")
+        self.assertEqual(work.store_home(), self.store / f"{core.SLUG}-2")
+
+    def test_link(self) -> None:
+        self.write(f"{D}/keep.md", "x")
+        work.link_store()
+        home = self.store / core.SLUG
+        self.assertTrue((self.root / T).is_symlink())
+        self.assertEqual((self.root / T).resolve(), home / "tasks")
+        self.assertTrue((self.root / R).is_symlink())
+        self.assertFalse((self.root / D).is_symlink())
+        self.assertFalse((home / "docs").exists())
+
+    def test_link_nothing(self) -> None:
+        for d in (T, D, R):
+            (self.root / d).mkdir(parents=True)
+        work.link_store()
+        self.assertFalse(self.store.exists())
+
+    def test_link_no_store(self) -> None:
+        with mock.patch.object(work, "STORE", ""):
+            work.link_store()
+        self.assertFalse((self.root / T).exists())
+
+    def test_dangling_link_kept(self) -> None:
+        (self.root / ".dashboard").mkdir()
+        os.symlink(self.root / "gone", self.root / T)
+        os.symlink(self.root / "gone", self.root / D)
+        os.symlink(self.root / "gone", self.root / R)
+        work.link_store()
+        self.assertFalse(self.store.exists())
+
+    def test_start(self) -> None:
+        work.start()
+        self.assertTrue((self.root / T).is_symlink())
+        self.assertTrue((self.root / ".dashboard/AGENTS.md").is_file())
+
+
+class Routes(Base):
+    """The GET and POST routes call the functions with the request fields."""
+
+    def test_get(self) -> None:
+        self.write(f"{T}/open/a.md", "# A")
+        self.write(f"{D}/p.md", "# P")
+        self.assertEqual([i["title"] for i in work.GET["/api/items"]({})], ["A"])
+        self.assertEqual(work.GET["/api/scopes"]({}), [""])
+        self.assertEqual([d["path"] for d in work.GET["/api/docs"]({})], [f"{D}/p.md"])
+        self.assertIn("html", work.GET["/kb/doc"]({"path": [f"{D}/p.md"]}))
+        self.assertIn("error", work.GET["/kb/doc"]({}))
+        self.assertEqual(work.GET["/kb/file"]({"path": [f"{D}/p.md"]})[0], b"# P")
+        self.assertEqual(work.GET["/kb/file"]({})[0], b"not found")
+
+    def test_post(self) -> None:
+        rel = f"{T}/open/a.md"
+        p = self.write(rel, "- [ ] a\n")
+        P = work.POST
+        self.assertEqual(
+            P["/item/check"]({"path": rel, "line": "0", "checked": 1}), {"items": True}
+        )
+        raw = P["/item/raw"]({"path": rel})
+        self.assertEqual(
+            P["/item/save"]({"path": rel, "text": "x", "mtime": str(raw["mtime"])})[
+                "toast"
+            ]["kind"],
+            "ok",
+        )
+        self.assertEqual(
+            P["/item/status"]({"path": rel, "state": "doing"})["moved"]["to"], "doing"
+        )
+        self.assertEqual(P["/item/move"]({"path": rel})["toast"]["kind"], "ok")
+        self.assertFalse(p.exists())
+        self.assertIn("open", P["/item/new"]({"kind": "task", "title": "n"}))
+        self.assertIn("open", P["/kb/new"]({"title": "pg"}))
+        up = P["/kb/upload"]({"name": "f.txt", "b64": base64.b64encode(b"x").decode()})
+        self.assertEqual(P["/kb/remove"]({"path": up["open"]})["toast"]["kind"], "ok")
+        self.assertEqual(P["/item/raw"]({})["toast"]["kind"], "err")
+
+    def test_post_bad_input(self) -> None:
+        with self.assertRaises(KeyError):
+            work.POST["/item/check"]({"path": "x"})
+        with self.assertRaises(ValueError):
+            work.POST["/item/save"]({"path": "x", "text": "", "mtime": "nan?"})
+
+
+class Page(unittest.TestCase):
+    """Static page parts the extension exports."""
+
+    def test_parts(self) -> None:
+        self.assertEqual(work.SOURCES["board"].viz, "kanban")
+        self.assertEqual(work.SOURCES["board"].fn({}), {})
+        self.assertTrue(work.JS.startswith("const TASKS_BODY = "))
+        self.assertEqual(work.PAGE["id"], "kb")
+        self.assertIn("doc", work.TARGETS)
+
+
+if __name__ == "__main__":
+    unittest.main()

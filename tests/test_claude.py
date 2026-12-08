@@ -1,0 +1,349 @@
+import json
+import os
+import shutil
+import signal
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from dash import core
+from dash.ext import claude
+from tests import HOME
+
+
+class AgentDef(unittest.TestCase):
+    """Claude's Agent definition and screen patterns."""
+
+    def test_cmd(self) -> None:
+        a = claude.AGENT
+        self.assertEqual(a.cmd("t", ""), ["claude", "-n", "t"])
+        self.assertEqual(a.cmd("t", "do"), ["claude", "-n", "t", "do"])
+        self.assertEqual(a.rules, ("--append-system-prompt-file", "{}"))
+        self.assertIs(core.AGENTS["claude"], a)
+
+    def test_args(self) -> None:
+        with mock.patch.dict(claude.CONF, {"args": ["--model", "x"]}):
+            self.assertEqual(
+                claude.AGENT.cmd("t", ""), ["claude", "--model", "x", "-n", "t"]
+            )
+
+    def test_patterns(self) -> None:
+        import re
+
+        a = claude.AGENT
+        self.assertTrue(
+            re.search(a.busy, "✻ Working… (19s · ↓ 1.2k tokens)", re.MULTILINE)
+        )
+        self.assertFalse(re.search(a.busy, '  34 +  echo "✻ Thinking… (1s · esc to interrupt)"', re.MULTILINE))
+        self.assertFalse(re.search(a.ask, '  35 +  echo "Do you want to proceed?"', re.MULTILINE))
+        self.assertTrue(
+            re.search(a.ask, "Do you want to make this edit?", re.MULTILINE)
+        )
+        self.assertTrue(re.search(a.ask, "x\n ❯ 1. Yes", re.MULTILINE))
+        self.assertFalse(re.search(a.ask, "> 1. no", re.MULTILINE))
+        self.assertTrue(
+            re.search(a.shells, "bash -c source /home/u/.claude/shell-snapshots/a.sh")
+        )
+
+
+class Mcp(unittest.TestCase):
+    """mcp_html renders `claude mcp list`."""
+
+    def test_list(self) -> None:
+        raw = (
+            "Checking MCP server health...\n"
+            "claude.ai Slack: https://x - ✓ Connected\n"
+            "local: srv - ✗ Failed to connect\n"
+            "<b>: cmd - ✓ Connected"
+        )
+        with mock.patch.object(claude, "run", return_value=(0, raw)) as run:
+            h = claude.mcp_html()
+        self.assertEqual(run.call_args[0][0], ["claude", "mcp", "list"])
+        self.assertIn("<span class='badge ok' title='✓ Connected'>Slack</span>", h)
+        self.assertIn("&lt;b&gt;", h)
+        self.assertIn("<details><summary class=meta>1 not connected</summary>", h)
+        self.assertIn("badge dim", h)
+        self.assertLess(h.index("Slack"), h.index("<details>"))
+
+    @unittest.expectedFailure
+    def test_command_with_args(self) -> None:
+        # BUG: claude.py:31 the regex takes one word as the command, so a stdio server run as
+        # "npx -y pkg" never matches and is left out of the block without a word.
+        raw = "a: x - ✓ Connected\npw: npx -y @playwright/mcp - ✗ Failed to connect"
+        with mock.patch.object(claude, "run", return_value=(0, raw)):
+            self.assertIn(">pw<", claude.mcp_html())
+
+    def test_all_good(self) -> None:
+        with mock.patch.object(claude, "run", return_value=(0, "a: x - ✓ Connected")):
+            self.assertNotIn("<details>", claude.mcp_html())
+
+    def test_error(self) -> None:
+        with mock.patch.object(
+            claude, "run", return_value=(1, "claude: not found <x>")
+        ):
+            self.assertEqual(
+                claude.mcp_html(), "<pre class=err>claude: not found &lt;x&gt;</pre>"
+            )
+
+    def test_source(self) -> None:
+        core._cache.pop("mcp", None)
+        self.addCleanup(core._cache.pop, "mcp", None)
+        with mock.patch.object(
+            claude, "run", return_value=(0, "a: x - ✓ Connected")
+        ) as run:
+            src = core.SOURCES["claude.mcp"]
+            self.assertIn("badge ok", src.fn({"fresh": False})["html"])
+            src.fn({"fresh": False})  # cached
+            src.fn({"fresh": True})
+        self.assertEqual(run.call_count, 2)
+
+
+class Helpers(unittest.TestCase):
+    """secs, proc_cwd and dash_panes."""
+
+    def test_secs(self) -> None:
+        self.assertEqual(claude.secs("05"), 5)
+        self.assertEqual(claude.secs("01:05"), 65)
+        self.assertEqual(claude.secs("02:01:05"), 7265)
+        self.assertEqual(claude.secs("3-02:01:05"), 3 * 86400 + 7265)
+
+    def test_proc_cwd_linux(self) -> None:
+        with mock.patch.object(claude.sys, "platform", "linux"):
+            out = claude.proc_cwd([os.getpid(), 99999999])
+        self.assertEqual(out, {os.getpid(): os.getcwd()})
+
+    def test_proc_cwd_mac(self) -> None:
+        raw = "p12\nfcwd\nn/Users/a/x\np34\nfcwd\nn/tmp/y z\n"
+        with (
+            mock.patch.object(claude.sys, "platform", "darwin"),
+            mock.patch.object(claude, "run", return_value=(0, raw)) as run,
+        ):
+            out = claude.proc_cwd([12, 34])
+        self.assertEqual(out, {12: "/Users/a/x", 34: "/tmp/y z"})
+        self.assertIn("12,34", run.call_args[0][0])
+
+    def test_dash_panes(self) -> None:
+        d = HOME / "tmuxdir"
+        d.mkdir()
+        self.addCleanup(shutil.rmtree, d)
+        (d / "default").touch()
+        (d / "dashboard-x").touch()
+        outs = {
+            "default": "100 \n101 ",
+            "dashboard-x": "200 claude\n201 shell\nbad line\n",
+        }
+        with (
+            mock.patch.object(claude, "TMUX_DIR", d),
+            mock.patch.object(
+                claude,
+                "run",
+                side_effect=lambda cmd, timeout: (0, outs[Path(cmd[2]).name]),
+            ),
+        ):
+            self.assertEqual(claude.dash_panes(), {200, 201})
+
+
+class Outside(unittest.TestCase):
+    """outside(): agent sessions running in other terminals."""
+
+    def setUp(self) -> None:
+        self.dir = HOME / ".claude" / "sessions"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.assertEqual(claude.SESSIONS_DIR, self.dir)
+        claude.MOVED.clear()
+        self.addCleanup(claude.MOVED.clear)
+
+    def write(self, name: str, d: object) -> None:
+        (self.dir / name).write_text(d if isinstance(d, str) else json.dumps(d))
+
+    def run_with(
+        self, ps: str, panes: set[int] = frozenset(), cwds: dict | None = None
+    ) -> list[dict]:
+        with (
+            mock.patch.object(claude, "run", return_value=(0, ps)),
+            mock.patch.object(claude, "dash_panes", return_value=set(panes)),
+            mock.patch.object(claude, "proc_cwd", return_value=cwds or {}) as pc,
+        ):
+            self.pc = pc
+            return claude.outside()
+
+    def test_claude_session(self) -> None:
+        self.write(
+            "100.json",
+            {
+                "pid": 100,
+                "kind": "interactive",
+                "sessionId": "abcdef123456",
+                "cwd": "/w",
+                "startedAt": 1000_000,
+                "updatedAt": 2000_000,
+                "status": "busy",
+            },
+        )
+        self.write(
+            "101.json",
+            {
+                "pid": 101,
+                "kind": "interactive",
+                "sessionId": "s2",
+                "name": "named",
+                "startedAt": 5000,
+            },
+        )
+        self.write(
+            "102.json", {"pid": 102, "kind": "print", "sessionId": "s3"}
+        )  # not interactive
+        self.write(
+            "103.json", {"pid": 103, "kind": "interactive", "sessionId": "s4"}
+        )  # no such process
+        self.write(
+            "104.json", {"pid": 104, "kind": "interactive", "sessionId": "s5"}
+        )  # not claude
+        self.write("bad.json", "{")
+        self.write("nopid.json", {"kind": "interactive"})
+        ps = (
+            "  100     1 pts/1  01:00 claude --foo\n"
+            "  101     1 pts/2  00:10 /usr/bin/claude\n"
+            "  102     1 pts/3  00:10 claude -p\n"
+            "  104     1 pts/4  00:10 vim\n"
+            "junk\n"
+        )
+        found = self.run_with(ps)
+        self.assertEqual([d["pid"] for d in found], [100, 101])  # newest update first
+        a = found[0]
+        self.assertEqual(
+            (
+                a["sid"],
+                a["name"],
+                a["status"],
+                a["cwd"],
+                a["args"],
+                a["since"],
+                a["started"],
+            ),
+            (
+                "abcdef123456",
+                "abcdef12",
+                "busy",
+                "/w",
+                ("--resume", "abcdef123456"),
+                2000,
+                1000,
+            ),
+        )
+        self.assertEqual((found[1]["name"], found[1]["status"]), ("named", "?"))
+
+    def test_in_tab(self) -> None:
+        self.write("100.json", {"pid": 100, "kind": "interactive", "sessionId": "s1"})
+        self.write("101.json", {"pid": 101, "kind": "interactive", "sessionId": "s2"})
+        ps = "100 1 pts/1 01:00 claude\n101 50 pts/2 01:00 claude\n50 1 pts/2 01:00 zsh\n"
+        self.assertEqual(
+            self.run_with(ps, panes={100, 50}), []
+        )  # itself, or its parent shell, is a tab pane
+
+    def test_other_agent(self) -> None:
+        ps = (
+            "200 1 pts/5 02:00 node /usr/lib/pi --x\n"
+            "201 200 pts/5 00:30 node /usr/lib/pi\n"  # child of another pi: skipped
+            "202 1 ? 00:30 pi\n"  # no tty: a background process
+            "203 1 pts/6 00:20 /bin/pi\n"
+            "204 1 pts/7 00:20 pi\n"
+        )  # no cwd found
+        with mock.patch.object(claude.time, "time", return_value=10_000.0):
+            found = self.run_with(ps, cwds={200: "/w/a", 203: "/w/b"})
+        self.assertEqual(sorted(self.pc.call_args[0][0]), [200, 203, 204])
+        self.assertEqual([d["pid"] for d in found], [203, 200])
+        d = found[1]
+        self.assertEqual(
+            (d["agent"], d["sid"], d["name"], d["cwd"], d["args"], d["since"]),
+            ("pi", "pi:200", "a", "/w/a", ("--continue",), 10_000.0 - 120),
+        )
+
+    def test_none(self) -> None:
+        with mock.patch.object(claude, "dash_panes") as dp:
+            self.assertEqual(self.run_with("1 0 ? 00:01 init"), [])
+        dp.assert_not_called()
+
+    def test_json(self) -> None:
+        rows = [
+            {
+                "sid": "s",
+                "agent": "claude",
+                "name": "n",
+                "status": "?",
+                "cwd": f"{HOME}/x/{HOME}",
+                "started": time.time() - 7200,
+                "pid": 1,
+                "x": 1,
+            }
+        ]
+        with mock.patch.object(claude, "outside", return_value=rows):
+            out = claude.GET["/claude/outside"]({})
+        self.assertEqual(
+            out,
+            [
+                {
+                    "sid": "s",
+                    "agent": "claude",
+                    "name": "n",
+                    "status": "?",
+                    "cwd": f"~/x/{HOME}",
+                    "started": "2 h ago",
+                }
+            ],
+        )
+
+    def test_stop(self) -> None:
+        d = {
+            "sid": "s1",
+            "pid": 77,
+            "cwd": "/w",
+            "name": "n",
+            "args": ("--resume", "s1"),
+        }
+        kills = []
+
+        def kill(pid, sig):
+            kills.append(sig)
+            if sig == 0 and len(kills) > 2:
+                raise ProcessLookupError
+
+        with (
+            mock.patch.object(claude, "outside", return_value=[d]),
+            mock.patch.object(claude.os, "kill", side_effect=kill),
+            mock.patch.object(claude.time, "sleep"),
+        ):
+            self.assertEqual(claude.POST["/claude/stop"]({"sid": "s1"}), {"ok": True})
+        self.assertEqual(kills, [signal.SIGTERM, 0, 0])
+        self.assertEqual(claude.MOVED["s1"], ("/w", "n", ("--resume", "s1")))
+        t = core.target("claude-session", "s1")
+        self.assertEqual(
+            (t.cwd, t.title, t.args), (Path("/w"), "n", ("--resume", "s1"))
+        )
+        self.assertNotIn("s1", claude.MOVED)  # used once
+        with self.assertRaises(ValueError):
+            claude.resume_target("s1")
+
+    def test_stop_stuck(self) -> None:
+        d = {"sid": "s1", "pid": 77, "cwd": "/w", "name": "n", "args": ()}
+        with (
+            mock.patch.object(claude, "outside", return_value=[d]),
+            mock.patch.object(claude.os, "kill") as kill,
+            mock.patch.object(claude.time, "sleep"),
+        ):
+            r = claude.stop_outside("s1")
+        self.assertEqual(r["toast"]["title"], "Session did not stop")
+        self.assertEqual(kill.call_count, 51)
+        self.assertEqual(claude.MOVED, {})
+
+    def test_stop_unknown(self) -> None:
+        with mock.patch.object(claude, "outside", return_value=[]):
+            self.assertEqual(
+                claude.stop_outside("x")["toast"]["title"], "Session not found"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

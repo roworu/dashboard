@@ -1,0 +1,32 @@
+"""Test harness: a throwaway workspace and home, set up before any dash module is imported.
+
+dash.core reads sys.argv (workspace, port), the config files and HOME when it is imported, so this runs first.
+Run all tests: python3 -m unittest discover -s tests -t ."""
+
+import atexit
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+CODE = Path(__file__).resolve().parent.parent
+TMP = Path(tempfile.mkdtemp(prefix="dashboard-tests-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+HOME = TMP / "home"
+WS = TMP / "ws"  # the workspace the dashboard serves in tests
+for d in (HOME, WS / ".dashboard"):
+    d.mkdir(parents=True)
+os.environ.update(
+    HOME=str(HOME),
+    XDG_CONFIG_HOME=str(HOME / ".config"),
+    XDG_STATE_HOME=str(HOME / ".local" / "state"),
+    GIT_CONFIG_NOSYSTEM="1",
+)
+os.environ.pop("DASHBOARD_STATE", None)
+sys.argv = ["dashboard.py", str(WS), "0"]
+sys.path.insert(0, str(CODE))
+
+from dash import core  # noqa: E402
+
+core.load()  # every extension in defaults.toml, like a real start (without start() side effects)
