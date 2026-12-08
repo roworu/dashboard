@@ -41,11 +41,27 @@ session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
 # busy = "..."  # not known yet: pi tabs show no working/asking state until set
 
 [ai]
-port = 9932  # where the runner's server listens (OpenAI-compatible); agents use model `local-model` there
-runner = "~/.local/bin/_run_code_server"  # script that starts the model server on `port`; gets the fields below as env vars (MODEL, DRAFT, CTX, TEMP, TOP_P, TOP_K, ARGS)
-# Presets the AI tab offers on each os, first = default. Keys are its fields (model, draft, ctx, temp, top_p, top_k, args).
-macos = [{model = "unsloth/Qwen4-35B-A3B-MLX-4bit", draft = "RadixArk/Qwen4-35B-A3B-Dflash2"}]
-linux = [{model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL"}, {model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"}]
+port = 9932  # where the local model server listens (OpenAI-compatible); agents ask for model `local-model` there
+# Presets the AI tab offers on each os, first = default: an engine below and its fields (model, ctx, temp, ...).
+macos = [{engine = "runner", model = "unsloth/Qwen4-35B-A3B-MLX-4bit", draft = "RadixArk/Qwen4-35B-A3B-Dflash2"}]
+linux = [{engine = "runner", model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL"}, {engine = "runner", model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"}]
+
+# Engines: the command that serves a model. In an argument, {x} is the field x (a box in the AI tab; blank = the
+# argument is left out), {port} the port, {id} the model id agents ask for (serve it under that name), {args} extra
+# flags. Every field also goes to the command as an env var (ctx -> CTX), with PORT. A command without fields (a
+# script) lists them in `fields`. Add your own in ~/.config/dashboard/config.toml as [ai.engines.<name>].
+[ai.engines.llama-server]
+about = "llama.cpp"
+cmd = ["llama-server", "-hf {model}", "--alias {id}", "--host 127.0.0.1", "--port {port}", "-c {ctx}",
+       "--temp {temp}", "--top-p {top_p}", "--top-k {top_k}", "{args}"]
+
+[ai.engines.vllm]
+cmd = ["vllm", "serve {model}", "--served-model-name {id}", "--host 127.0.0.1", "--port {port}", "--max-model-len {ctx}", "{args}"]
+
+[ai.engines.runner]
+about = "your own script"
+cmd = ["~/.local/bin/_run_code_server"]
+fields = ["model", "draft", "ctx", "temp", "top_p", "top_k", "args"]
 
 [vscode]
 label = ""  # container label to find this workspace's editors; default: dashboard-<workspace folder>

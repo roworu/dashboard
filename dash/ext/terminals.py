@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dash.core import AGENTS, COND, ROOT, SLUG, TOOLS, Target, agent, bump, conf, esc, set_setting, target, toast
+from dash.core import AGENTS, COND, ROOT, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, target, toast
 
 CONF = conf(__name__)
 TERM_BUFFER = 2_000_000  # bytes of output kept per terminal (plain-PTY tabs from before tmux)
@@ -190,7 +190,10 @@ def start_agent(kind: str, name: str, extra: str, which: str = "") -> dict:
     title = ag.name if kind in ("free", "root") else t.name or t.title
     cwd = t.cwd or ROOT
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
-    tid = spawn(title, cwd, [*ag.cmd(title, prompt), *t.args], ag.name)
+    cmd = [*ag.cmd(title, prompt), *t.args]
+    for f in hook("agent_cmd"):  # e.g. ai: the local model server as the agent's provider
+        cmd = f(ag.name, cmd)
+    tid = spawn(title, cwd, cmd, ag.name)
     return toast("info", f"Started {ag.label}: {title}", str(cwd), term=tid)
 
 

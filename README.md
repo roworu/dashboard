@@ -80,9 +80,13 @@ hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
 
 The first section of the Settings tab. Picks the agent for all AI actions (switching to Claude stops this dashboard's model server). With Claude it shows the logged-in account
 (`claude auth status`). Other agents use a local OpenAI-compatible model server, one per
-machine on port 9932, started by your own script (`[ai] runner` in the config). Agents always ask for model `local-model`, so the settings form (model, draft,
-context, sampling, extra flags; blank = the runner's default) only changes how the server runs; saving restarts it.
-Each field goes to the runner as an environment variable (`ctx` -> `CTX`). Presets per os are `[ai] macos` / `linux`.
+machine on port 9932, served as model `local-model` by an engine from `[ai.engines]`: llama-server, vllm, or your own
+script (`runner`, `~/.local/bin/_run_code_server`); add more in the config. An engine is a command template: `{model}`,
+`{ctx}`, ... become boxes in the form (blank = left out), and each field is also an env var (`ctx` -> `CTX`). Presets
+per os are `[ai] macos` / `linux` (engine plus fields); saving restarts the server. Agent tabs started from the
+dashboard get the server as their provider, with the model name and context window: opencode through
+`OPENCODE_CONFIG_CONTENT` and `--standalone` (provider `local`; the shared background service would not see it), pi through `templates/pi-dashboard.ts` (provider `dashboard`). Their own
+config files are not changed; a tab picks up new settings when it starts.
 Settings are machine-wide, in `~/.local/state/dashboard/ai.json`. The server runs in a hidden tmux tab of the dashboard
 that started it, with its output in the section; other dashboards only see that it runs.
 
