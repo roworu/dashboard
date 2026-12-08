@@ -176,6 +176,14 @@ def adopt_code() -> None:
         bump()
 
 
+def shutdown() -> None:
+    """Stopped from the picker: remove this dashboard's editor containers."""
+    rt = runtime()
+    code, ids = run([rt, "ps", "-aq", "--filter", f"label={CODE_LABEL}=1"], timeout=30) if rt else (1, "")
+    if not code and ids.split():
+        run([rt, "rm", "-f", *ids.split()], timeout=60)
+
+
 def sse(client: dict) -> list[tuple[str, dict]]:
     """The editor list, when it changed for this page; COND held."""
     if client.get("eds") == EDITORS:

@@ -14,13 +14,14 @@ import time
 from pathlib import Path
 from string import Template
 
-from dash.core import CHECK, NAME, ROOT, TOOLS, Source, Target, clean, conf, is_secret, render_md, toast
+from dash.core import CHECK, NAME, ROOT, SLUG, TOOLS, Source, Target, clean, conf, is_secret, render_md, toast
 from dash.ext.repos import repo_dir, repos
 
 CONF = conf(__name__)
 TASKS = CONF.get("task_dir", ".dashboard/tasks")
 DOCS = CONF.get("doc_dir", ".dashboard/docs")
 REPO_DIR = CONF.get("repo_dir", ".dashboard/repos")
+STORE = CONF.get("store", "")  # shared folder for every workspace's tasks and docs; "" = keep them in the workspace
 LINK_DIRS = CONF.get("link_dirs", ["docs"])  # besides the root and the item folders: where links follow a moved file
 ITEM = re.compile(r"(.+)/(open|done)/[\w.-]+\.md")
 KINDS = {"task": "task"}  # target kind -> item kind
@@ -434,7 +435,40 @@ def init_rules() -> None:
     (ROOT / "CLAUDE.md").write_text("@AGENTS.md\n")
 
 
-start = init_rules
+def store_home() -> Path:
+    """This workspace's folder in the store: <store>/<folder name>, -2, -3... if another workspace has it."""
+    base = Path(STORE).expanduser()
+    n = 1
+    while True:
+        home = base / (SLUG if n == 1 else f"{SLUG}-{n}")
+        mark = home / ".workspace"  # the workspace path, so a same-named folder elsewhere gets its own
+        if not mark.exists():
+            home.mkdir(parents=True, exist_ok=True)
+            mark.write_text(f"{ROOT}\n")
+            return home
+        if mark.read_text().strip() == str(ROOT):
+            return home
+        n += 1
+
+
+def link_store() -> None:
+    """Link missing task, doc and repo folders to the store, so every path still works; existing folders are left alone."""
+    dirs = [d for d in (TASKS, DOCS, REPO_DIR) if not (ROOT / d).exists() and not (ROOT / d).is_symlink()]
+    if not STORE or not dirs:
+        return
+    home = store_home()
+    for d in dirs:
+        shared = home / Path(d).name
+        shared.mkdir(exist_ok=True)
+        (ROOT / d).parent.mkdir(parents=True, exist_ok=True)
+        (ROOT / d).symlink_to(shared, target_is_directory=True)
+
+
+def start() -> None:
+    """Link the shared store, then write the workspace rules."""
+    link_store()
+    init_rules()
+
 GET = {
     "/api/items": lambda q: items_json(), "/api/scopes": lambda q: list(scopes()), "/api/docs": lambda q: docs_json(),
     "/kb/doc": lambda q: doc_view(q.get("path", [""])[0]), "/kb/file": lambda q: doc_file(q.get("path", [""])[0]),

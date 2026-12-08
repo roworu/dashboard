@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -632,9 +633,20 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def shutdown(*_) -> None:
+    """SIGTERM (Stop in the dashboard picker): run each extension's shutdown (end tabs, editors), then exit."""
+    for f in hook("shutdown"):
+        try:
+            f()
+        except Exception as e:  # noqa: BLE001 (one failing extension must not keep the rest running)
+            print(f"shutdown failed: {e!r}", flush=True)
+    raise SystemExit(0)
+
+
 def main() -> None:
     """Restore state, start the extensions' background work and serve."""
     restore()
+    signal.signal(signal.SIGTERM, shutdown)
     print(f"{NAME}: http://127.0.0.1:{PORT}  ({time.strftime('%H:%M:%S')})", flush=True)
     hub.register(str(ROOT), PORT)
     for f in hook("start"):

@@ -430,6 +430,17 @@ def restore_state(state: dict) -> None:
             threading.Thread(target=pump, args=(t,), daemon=True).start()
 
 
+def shutdown() -> None:
+    """Stopped from the picker: end every tab (the tmux server and plain PTYs)."""
+    tmux("kill-server")
+    for t in TERMS.values():
+        if not t.session and t.code is None:
+            try:
+                os.killpg(t.pid, signal.SIGHUP)
+            except ProcessLookupError:
+                pass
+
+
 def attach_line(t: Term) -> str:
     """Command to open a tab from any terminal, then its label."""
     return f"  {' '.join(TMUX[:3])} attach -t {t.session}   # {t.name or t.title}{' (' + t.agent + ')' if t.agent else ''}"

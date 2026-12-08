@@ -14,6 +14,7 @@ Python (server):
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
   save_state() / restore_state(d)  keep state over a self-reload (called with core.COND held / at start)
   start()                   once at start, after restore
+  shutdown()                when the server is stopped (SIGTERM, Stop in the dashboard picker): end what it started
   THREADS                   background loops started at start
   check()                   cheap test run before a self-reload; raise if broken
   STATIC                    {path: content type} files served under /vendor/, from <workspace>/.dashboard, vendor/ or the assets dir

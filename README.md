@@ -38,7 +38,7 @@ The hub on port 8765 is the only address you open: `/` lists the workspaces, and
 port; the hub forwards its page to it and starts it on the first visit. Each workspace keeps its own page settings
 (browser storage is kept per page). The shared list is `~/.config/dashboard/workspaces.json` (path and port); logs go to
 `~/.local/state/dashboard/`. Click the workspace name in the header to switch, open, stop or remove dashboards. Stopping
-a server leaves its tmux tabs running. `DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
+a dashboard there also ends its tabs (agents, shells, the local model server) and VS Code containers; Ctrl+C keeps them. `DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
 `run.sh dir [port]` still runs one workspace on its own port, without the hub.
 
 `run.sh` checks python, tmux, the agents (claude, opencode, pi), gh login, git, a running docker/podman, the fonts,
@@ -54,7 +54,7 @@ Later wins; tables merge, lists are replaced:
 3. `<workspace>/.dashboard/config.toml`: that workspace (org, Jira site, links, tmux socket, ...)
 
 `<workspace>/.dashboard/` also holds `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
-its own in `repos/<repo>/`, shown apart on the board), `icons/`
+its own in `repos/<repo>/`, shown apart on the board; all three are symlinks into one shared store, `[work] store`, default `~/Notes/dashboard/<workspace>/`; a folder that does not exist yet is created there and linked; move existing ones by hand), `icons/`
 (favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page). Workspace specifics belong there, never in this repository.
 
 On start, a workspace that is not a git repo and has neither `AGENTS.md` nor `CLAUDE.md` gets both: `AGENTS.md` from

@@ -188,7 +188,7 @@ def open_ws(q: dict) -> dict:
 
 
 def stop_ws(q: dict) -> dict:
-    """Stop a workspace's server. Its tmux tabs keep running and come back when it starts again."""
+    """Stop a workspace's server; it ends its tabs and editors (core.shutdown)."""
     w = next((x for x in load() if x["path"] == q["path"]), None)
     me = whoami(w["port"]) if w else None
     if not me or me.get("root") != q["path"]:
@@ -201,7 +201,7 @@ def stop_ws(q: dict) -> dict:
         "toast": {
             "kind": "ok",
             "title": f"Stopped {name(q['path'])}",
-            "body": "Its tabs keep running in tmux.",
+            "body": "Its tabs and editors are stopped too.",
         }
     }
 

@@ -10,6 +10,7 @@ agent = "claude"  # default agent until one is picked in the page (AI tab; saved
 task_dir = ".dashboard/tasks"  # each has open/ and done/
 doc_dir = ".dashboard/docs"  # knowledge base: wiki pages (markdown, [[links]]) and files; each repo: <repo_dir>/<repo>/<doc_dir name>
 repo_dir = ".dashboard/repos"  # each repo's own tasks and knowledge base: <repo_dir>/<repo>/<task_dir name>, <doc_dir name>
+store = "~/Notes/dashboard"  # every workspace's tasks, docs and repos dirs live in <store>/<workspace>/, linked from the workspace; "" = off
 link_dirs = ["docs"]  # links to a moved file are fixed here, in the root and in the item folders
 
 [repos]

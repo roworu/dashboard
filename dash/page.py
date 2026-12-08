@@ -970,7 +970,7 @@ async function wsMenu(e) {
   const ws = await (await fetch('/workspaces')).json();
   const row = w => `<div class=wsrow><button class="wsgo${w.path === ROOT ? ' cur' : ''}" data-a=go data-id="${esc(w.path)}" title="${esc(w.path)} · port ${w.port}">`
     + `<span class="wdot${w.running ? ' on' : ''}"></span><span class=nm><b>${esc(w.name)}</b><span class=meta>${esc(w.short)}</span></span></button>`
-    + (w.running ? `<button class=ix data-a=stop data-id="${esc(w.path)}" title="stop its server; tabs keep running in tmux">■</button>` : '')
+    + (w.running ? `<button class=ix data-a=stop data-id="${esc(w.path)}" title="stop its server, tabs and editors">■</button>` : '')
     + `<button class=ix data-a=forget data-id="${esc(w.path)}" title="stop it and remove it from the list">×</button></div>`;
   menuAt(r.left, r.bottom + 4, '<div class=menu-h>Dashboards</div>' + (ws.map(row).join('') || '<div class="meta wsopen">none yet</div>')
     + '<hr><div class=wsopen><input placeholder="open a folder: ~/Git/project"><button class=btn data-a=open>Open</button></div>'
