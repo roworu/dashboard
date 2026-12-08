@@ -4,36 +4,13 @@ import re
 import time
 import uuid
 
-from e2e import TMP, WS, PageTest, expect, server, tmux, write
+from e2e import TMP, WS, PageTest, expect, tmux
 
-# The harness fakes run under `#!/usr/bin/env bash`, so tmux sees `bash` in front and the tab never gets an
-# agent status. These re-exec themselves as `claude` / `pi` (tmux reads argv[0]) and redraw the screen like a
-# TUI: "busy" shows Claude's working line for 3 s without a child process, "ask" its question.
-FAKE_AGENT = r"""#!/bin/bash
-[ -z "$FAKE_AS" ] && FAKE_AS=1 exec -a "$(basename "$0")" /bin/bash "$0" "$@"
-case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac
-echo "fake-agent $*"
-while IFS= read -r l; do
-  printf '\033[2J\033[H'
-  case "$l" in
-    busy) printf '✻ Thinking… (1s · esc to interrupt)'; end=$((SECONDS + 3)); while ((SECONDS < end)); do :; done
-          printf '\r\033[2Kdone\n';;
-    ask) echo "Do you want to proceed?";;
-    *) echo "got: $l";;
-  esac
-done
-"""
 # The xterm buffer as text; wrapped rows are joined (long agent command lines wrap).
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
   for (let i = 0; i < b.length; i++) { const l = b.getLine(i); s += (l.isWrapped || !i ? '' : '\n') + l.translateToString(true); }
   return s;"""
 WAIT = 15_000  # ms: status comes from a 2 s tmux poll, and busy is held a moment after it ends
-
-
-def setUpModule() -> None:
-    server()
-    for name in ("claude", "pi"):
-        write(TMP / "bin" / name, FAKE_AGENT, exe=True)
 
 
 def server_starts() -> int:

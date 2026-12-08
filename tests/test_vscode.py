@@ -204,6 +204,12 @@ class RunCode(Base):
             vscode.run_code("c", "t", self.folder)
         self.assertEqual(uo.call_count, 3)
 
+    def test_never_answers(self) -> None:
+        with mock.patch("urllib.request.urlopen", side_effect=OSError()) as uo:
+            vscode.run_code("c", "t", self.folder)
+        self.assertEqual(uo.call_count, 120)
+        self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
+
     def test_pull(self) -> None:
         self.results["image inspect"] = (1, "")
         lines = [

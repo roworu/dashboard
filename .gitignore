@@ -2,3 +2,5 @@ __pycache__/
 assets/
 !templates/AGENTS.md
 .coverage
+e2e-js-coverage.txt
+e2e-py-coverage.txt

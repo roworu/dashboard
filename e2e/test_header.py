@@ -78,6 +78,7 @@ class DegradedPanelTest(PageTest):
         return self.page.locator(f"main#dash .grid-stack-item[gs-id={pid}] .sb")
 
     def test_prs_without_gh(self) -> None:
+        self.page.click("#refbtn")  # skip the server cache: other tests may have filled it with fake PR data
         expect(self.panel("github-prs").locator(".err")).to_contain_text(
             "gh: not available in e2e"
         )

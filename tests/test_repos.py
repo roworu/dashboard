@@ -335,3 +335,18 @@ class PullTest(GitCase):
         r = repos.git_pull("app")
         self.assertEqual(r["toast"]["kind"], "err")
         self.assertEqual(r["toast"]["title"], "app: pull failed")
+
+
+class ReposDir(unittest.TestCase):
+    """REPOS is <workspace>/repos when that folder exists, else the workspace itself."""
+
+    def test_repos_folder(self) -> None:
+        import importlib.util
+
+        d = WS / "repos"
+        d.mkdir()
+        self.addCleanup(shutil.rmtree, d)
+        spec = importlib.util.spec_from_file_location("repos_copy", repos.__file__)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)  # a fresh copy: the module reads the folder on import
+        self.assertEqual(m.REPOS, d)

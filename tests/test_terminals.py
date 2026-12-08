@@ -130,6 +130,13 @@ class Pump(Base):
         self.assertEqual(t.code, -1)  # not our child
         self.assertGreater(t.last_out, 0)
 
+    def test_pump_under_limit(self) -> None:
+        t = self.add()
+        os.write(t.wfd, b"hi")
+        os.close(t.wfd)
+        tm.pump(t)
+        self.assertEqual((bytes(t.buf), t.start), (b"hi", 0))
+
     def test_pump_read_error(self) -> None:
         t = self.add()
         os.close(t.wfd)
@@ -708,6 +715,50 @@ class Status(Base):
         self.assertEqual((p.busy, p.ask), ("", ""))
         self.assertEqual(p.commands, ("node", "pi"))
 
+    def test_claude_regexes_line_start(self) -> None:
+        import re
+
+        c = core.AGENTS["claude"]
+        on = lambda rx, s: bool(re.search(rx, s, re.MULTILINE))  # noqa: E731
+        self.assertTrue(on(c.busy, "out\n✻ Thinking… (1s)"))
+        self.assertFalse(on(c.busy, "log: ✻ Thinking… (1s)"))  # the same words in output do not count
+        self.assertTrue(on(c.ask, "  Do you want to proceed?"))
+        self.assertTrue(on(c.ask, "❯ 2. No"))
+        self.assertFalse(on(c.ask, "diff: Do you want to"))
+        self.assertTrue(on(c.subagents, "  ◯ general-purpose  Sleep test agent"))
+        self.assertTrue(on(c.subagents, "❯ ● Explore  find files"))
+        self.assertFalse(on(c.subagents, "  ● main"))
+        self.assertFalse(on(c.subagents, "x ◯ general-purpose  y"))
+
+    def test_subagents(self) -> None:
+        t = self.tab()
+        self.run_once("> \n  ● main\n  ◯ general-purpose  one\n❯ ● Explore  two")
+        self.assertEqual((t.status, t.subagents), ("idle", 2))
+
+    def test_subagents_change_bumps(self) -> None:
+        t = self.tab(status="idle", cmd="claude", path="~/w")
+        v = core._state["version"]
+        self.run_once("  ◯ general-purpose  one")
+        self.assertEqual(t.subagents, 1)
+        self.assertGreater(core._state["version"], v)
+
+    def test_subagents_capture_fails(self) -> None:
+        t = self.tab(subagents=3)
+        self.run_once("  ◯ general-purpose  one", code=1)
+        self.assertEqual(t.subagents, 0)
+
+    def test_subagents_shell_in_front(self) -> None:
+        t = self.tab(subagents=2)
+        self.run_once("  ◯ general-purpose  one", cmd="zsh")
+        self.assertEqual(t.subagents, 0)
+
+    def test_agent_without_shells_or_subagents(self) -> None:
+        t = self.add(tid=1, session="tab-1", agent="pi", last_out=1.0)
+        with mock.patch.object(tm.subprocess, "run") as ps:
+            self.run_once("  ◯ general-purpose  one", cmd="pi")
+        ps.assert_not_called()  # no ps scan without an agent that counts shells
+        self.assertEqual((t.status, t.shells, t.subagents), ("idle", 0, 0))
+
 
 class Events(Base):
     """term_events and sse: what each page gets."""
@@ -738,6 +789,8 @@ class Events(Base):
         self.assertEqual(base64.b64decode(msgs["out"]["b64"]), b"new")
         self.assertEqual(msgs["size"], {"id": 1, "cols": 80, "rows": 24})
         self.assertEqual(msgs["status"]["st"], "busy")
+        t.subagents = 2
+        self.assertEqual(dict(tm.term_events(sent, exited, status, sizes))["status"]["subagents"], 2)
         t.code = 2
         self.assertEqual(
             tm.term_events(sent, exited, status, sizes),

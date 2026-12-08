@@ -1,22 +1,14 @@
 import json
+from pathlib import Path
 import os
 import subprocess
-import sys
 import re
 import socket
 import time
 import unittest
 import urllib.request
 
-from e2e import BIN, CODE, TMP, PageTest, browser, expect, write
-
-AI_PORT = 9932  # the local model server port (ai.py default); the fake server never listens on it
-
-
-def port_used(port: int) -> bool:
-    """True if something listens on 127.0.0.1:port."""
-    with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) == 0
+from e2e import BIN, CODE, TMP, PageTest, browser, expect, python, write, track
 
 
 class SettingsTest(PageTest):
@@ -65,11 +57,8 @@ class SettingsTest(PageTest):
         )
         expect(self.page.locator("#aisrv")).to_be_visible()
         expect(self.page.locator("#aiacct")).to_be_hidden()
-        if port_used(AI_PORT):  # the harness uses the default port; a real server there shows as outside
-            expect(self.page.locator("#aistate")).to_contain_text("(outside this dashboard)")
-        else:
-            expect(self.page.locator("#aistate")).to_have_text("stopped")
-        expect(self.page.locator("#aistart")).to_be_disabled()  # no command yet (or the port is taken)
+        expect(self.page.locator("#aistate")).to_have_text("stopped")  # the harness gives [ai] a free port
+        expect(self.page.locator("#aistart")).to_be_disabled()  # no command yet
         self.page.click("#aiagents .aiag[data-ag=claude]")
         expect(self.page.locator("#aiagents .aiag.on")).to_have_attribute(
             "data-ag", "claude"
@@ -118,7 +107,7 @@ class LocalServerTest(unittest.TestCase):
         env.pop("DASHBOARD_STATE", None)
         env.pop("TMUX", None)
         cls.log = open(root / "server.log", "w")  # noqa: SIM115 (open for the class)
-        cls.proc = subprocess.Popen([sys.executable, str(CODE / "dashboard.py"), str(ws), str(port)], cwd=ws, env=env,
+        cls.proc = subprocess.Popen([*python(), str(CODE / "dashboard.py"), str(ws), str(port)], cwd=ws, env=env,
                                     stdout=cls.log, stderr=subprocess.STDOUT)
         cls.url = f"http://127.0.0.1:{port}"
         end = time.time() + 15
@@ -136,15 +125,18 @@ class LocalServerTest(unittest.TestCase):
         cls.proc.terminate()
         cls.proc.wait(10)
         subprocess.run(["tmux", "-L", cls.sock, "kill-server"], capture_output=True, check=False)
+        (Path(f"/tmp/tmux-{os.getuid()}") / cls.sock).unlink(missing_ok=True)  # kill-server leaves the socket file
         cls.log.close()
 
     def setUp(self) -> None:
         self.ctx = browser().new_context(viewport={"width": 1400, "height": 900})
-        self.addCleanup(self.ctx.close)
         self.page = self.ctx.new_page()
+        track(self.page)
+        self.addCleanup(self.ctx.close)
         self.errors: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.goto(self.url + "/")
+        self.addCleanup(lambda: self.page.evaluate("post('/ai/reset')"))  # saved settings are per machine (this test HOME)
         self.page.click(".tab.fixed[data-id=settings]")
         self.page.click("#aiagents .aiag[data-ag=pi]")
         expect(self.page.locator("#aisrv")).to_be_visible()
@@ -158,7 +150,7 @@ class LocalServerTest(unittest.TestCase):
         expect(p.locator("#aistate")).to_have_text("stopped")
         expect(p.locator("#aiurl")).to_have_text("no command: set one below")
         p.fill("#aiform input[name=cmd]", "sleep")
-        p.fill("#aiform input[name=args]", "60 -c 4096")
+        p.fill("#aiform input[name=args]", "60")
         p.click("#aiform [data-save]")
         expect(p.locator("#toasts")).to_contain_text("Saved")
         expect(p.locator("#aiurl")).to_contain_text(f"sleep · http://127.0.0.1:{self.ai_port}/v1")
@@ -169,6 +161,18 @@ class LocalServerTest(unittest.TestCase):
         p.click("#aistop")
         expect(p.locator("#aistate")).to_have_text("stopped")
         expect(p.locator("#aistart")).to_have_text("Start")
+
+    def test_server_that_exits(self) -> None:
+        p = self.page
+        self.addCleanup(lambda: p.evaluate("post('/ai/stop')"))
+        p.fill("#aiform input[name=cmd]", "sleep")
+        p.fill("#aiform input[name=args]", "--no-such-flag")
+        p.click("#aiform [data-save]")
+        expect(p.locator("#toasts")).to_contain_text("Saved")
+        p.click("#aistart")
+        expect(p.locator("#aistate")).to_have_text("exited")
+        expect(p.locator("#aidot")).to_have_class("aidot bad")
+        expect(p.locator("#aistop")).to_be_disabled()
 
     def test_missing_command(self) -> None:
         p = self.page

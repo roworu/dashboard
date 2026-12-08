@@ -353,3 +353,151 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(
                 link.resolve(), (HOME / "Notes" / "dashboard" / "ws" / d).resolve()
             )
+
+
+class StaleTest(TaskTest):
+    """The file changed or went away while the board showed it: every action says so instead of failing."""
+
+    def open_card(self, body: str = "- [ ] a\n", **kw) -> tuple[Path, str]:  # noqa: ANN003
+        p, title = self.task(body, **kw)
+        self.load()
+        self.card(title).click()
+        expect(self.page.locator("#tdetail .reader")).to_be_visible()
+        return p, title
+
+    def err(self, text: str) -> None:
+        expect(self.page.locator("#toasts .toast.err").first).to_contain_text(text)
+
+    def test_tick_deleted(self) -> None:
+        p, _ = self.open_card()
+        p.unlink()
+        self.page.locator("#tdetail input[type=checkbox]").first.check()
+        self.err("unknown file")
+
+    def test_tick_changed_on_disk(self) -> None:
+        p, _ = self.open_card()
+        p.write_text(p.read_text().replace("- [ ] a", "a is no checkbox now"))
+        self.page.locator("#tdetail input[type=checkbox]").first.check()
+        self.err("File changed on disk")
+        self.assertIn("a is no checkbox now", p.read_text())
+
+    def test_tick_without_frontmatter(self) -> None:
+        p, _ = self.open_card(front=False)
+        self.page.locator("#tdetail input[type=checkbox]").first.check()
+        until(lambda: "- [x] a" in p.read_text())
+        self.assertFalse(p.read_text().startswith("---"))  # no frontmatter added, so no edited: line
+
+    def test_edit_deleted(self) -> None:
+        p, _ = self.open_card()
+        p.unlink()
+        self.page.locator("#tdetail [data-ract=edit]").click()
+        self.err("unknown file")
+        expect(self.page.locator("#tdetail textarea.ed")).to_have_count(0)
+
+    def test_edit_after_secret_added(self) -> None:
+        p, _ = self.open_card()
+        p.write_text(p.read_text() + "api_key = sk-verysecretvalue123\n")
+        self.page.locator("#tdetail [data-ract=edit]").click()
+        self.err("Not editable here")
+
+    def test_save_deleted(self) -> None:
+        p, _ = self.open_card()
+        self.page.locator("#tdetail [data-ract=edit]").click()
+        self.page.locator("#tdetail textarea.ed").type("more")
+        p.unlink()
+        self.page.locator("#tdetail textarea.ed").press("Control+s")
+        self.err("unknown file")
+        expect(self.page.locator("#tdetail textarea.ed")).to_be_visible()  # the text is not lost
+
+    def test_drag_deleted(self) -> None:
+        p, title = self.task("- [ ] a\n")
+        self.load()
+        p.unlink()
+        self.card(title).drag_to(self.column("doing"))
+        self.err("cannot move")
+
+    def test_done_name_taken(self) -> None:
+        p, title = self.task("- [ ] a\n")
+        write(DONE / p.name, "# An older task with the same file name\n")
+        self.load()
+        self.card(title).drag_to(self.column("done"))
+        self.err("already exists")
+        self.assertTrue(p.exists())
+        expect(self.column("todo").locator(".kcard", has_text=title)).to_be_visible()
+
+    def test_agent_deleted(self) -> None:
+        p, _ = self.open_card()
+        p.unlink()
+        self.page.locator("#tdetail [data-ract=agent]").click()
+        self.err("unknown task")
+
+
+class MoreBoardTest(TaskTest):
+    """Edge cases of task files and of creating tasks."""
+
+    def test_same_title_twice(self) -> None:
+        self.load()
+        title = f"Twice {uuid.uuid4().hex[:8]}"
+        path = OPEN / f"{time.strftime('%Y-%m-%d')}_{title.lower().replace(' ', '-')}.md"
+        self.addCleanup(path.unlink, missing_ok=True)
+        for _ in range(2):
+            self.page.locator("#newtask").click()
+            self.page.locator("#tabmenu .askin").fill(title)
+            self.page.keyboard.press("Enter")
+            if not path.exists():
+                until(path.exists)
+                expect(self.page.locator("#tdetail textarea.ed")).to_be_visible()
+                self.page.keyboard.press("Escape")
+                expect(self.page.locator("#tdetail textarea.ed")).to_have_count(0)
+        expect(self.page.locator("#toasts .toast.err").first).to_contain_text("already exists")
+
+    def test_blank_title_does_nothing(self) -> None:
+        self.load()
+        n = len(list(OPEN.glob("*.md")))
+        self.page.locator("#newtask").click()
+        self.page.locator("#tabmenu .askin").fill("   ")
+        self.page.keyboard.press("Enter")
+        expect(self.page.locator("#tabmenu.askbox")).to_be_hidden()
+        self.assertEqual(len(list(OPEN.glob("*.md"))), n)
+
+    def test_unclosed_frontmatter(self) -> None:
+        title = f"Unclosed {uuid.uuid4().hex[:8]}"
+        p = write(OPEN / f"2026-12-01_{title.lower().replace(' ', '-')}.md", f"---\nstatus: doing\nnot a pair\n# {title}\n\n- [ ] a\n")
+        self.addCleanup(p.unlink, missing_ok=True)
+        self.load()
+        expect(self.card(title)).to_contain_text("0/1")
+
+    def test_title_from_file_name(self) -> None:
+        p = write(OPEN / f"2026-12-01_no-heading-{uuid.uuid4().hex[:6]}.md", "just text\n")
+        self.addCleanup(p.unlink, missing_ok=True)
+        self.load()
+        expect(self.card(p.stem.removeprefix("2026-12-01_").replace("-", " "))).to_be_visible()
+
+    def test_next_steps(self) -> None:
+        p, title = self.task("- [ ] a\n\n## Next steps\n\n- call **Bob**\n\n## Notes\n\nlater\n")
+        self.load()
+        html = self.page.evaluate("p => items.find(i => i.path.endsWith(p)).next_html", p.name)
+        self.assertIn("<b>Bob</b>", html)
+        self.assertNotIn("later", html)
+
+    def test_tag_filters(self) -> None:
+        _, a = self.task("- [ ] a\n")
+        self.load()
+        self.card(a).locator(".tag", has_text="e2e").click()
+        expect(self.page.locator("#tq")).to_have_value("e2e")
+        expect(self.card(a)).to_be_visible()
+
+
+class GoneRepoTest(ScopeTest):
+    """A repo removed while its scope is picked: new tasks are refused."""
+
+    test_repo_scope = test_new_in_repo = test_agent_in_repo = None
+
+    def test_new_in_gone_repo(self) -> None:
+        self.load()
+        self.page.locator("#tscope").select_option(self.repo)
+        shutil.rmtree(WS / self.repo)
+        self.page.locator("#newtask").click()
+        self.page.locator("#tabmenu .askin").fill("Lost task")
+        self.page.keyboard.press("Enter")
+        expect(self.page.locator("#toasts .toast.err").first).to_contain_text("unknown repo")

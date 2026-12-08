@@ -154,7 +154,13 @@ class Backend(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path == "/whoami":
+        if self.path == "/hop":
+            self.send_response(200)
+            self.send_header("Keep-Alive", "timeout=5")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+        elif self.path == "/whoami":
             self.reply(self.raw or json.dumps({"root": self.root, "pid": 1}).encode())
         else:
             self.reply(
@@ -493,6 +499,12 @@ class HandlerTest(Base):
         self.assertEqual(d["path"], "/api/x?y=1")
         self.assertEqual(d["host"], f"127.0.0.1:{b.server_port}")
         self.assertEqual(d["prefix"], "/proj")
+
+    def test_proxy_drops_hop_headers(self) -> None:
+        self.backend()
+        r = self.req("GET", "/proj/hop")
+        self.assertEqual((r.status, r.data), (200, b"ok"))
+        self.assertIsNone(r.getheader("Keep-Alive"))
 
     def test_proxy_root(self) -> None:
         self.backend()

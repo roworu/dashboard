@@ -351,6 +351,11 @@ class Items(Base):
         self.assertTrue(d["editable"])
         self.assertTrue(d["text"].startswith("title "))
 
+    def test_parse_meta_line_without_value(self) -> None:
+        p = self.write(f"{T}/open/2026-01-03_x.md", "---\nnotes\nstatus: doing\n---\n# X\n")
+        d = work.parse_item(p)
+        self.assertEqual((d["title"], d["state"]), ("X", "doing"))
+
     def test_parse_defaults(self) -> None:
         p = self.write(
             f"{T}/open/2026-01-02_my-task.md", "- [ ] a\n## next steps\n- last\n"

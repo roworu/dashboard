@@ -2,8 +2,15 @@
 
 One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket and fake
 claude / pi / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
+Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
 Run: uv run --no-project --with playwright python -m unittest discover -s e2e -t .
-(once: uv run --no-project --with playwright python -m playwright install chromium)"""
+(once: uv run --no-project --with playwright python -m playwright install chromium)
+E2E_JS_COVERAGE=1 also measures which lines of the page's own JS ran (block coverage over all tests) and writes
+the lines that never ran to e2e-js-coverage.txt. Coverage is taken when the browser context closes: call track()
+before registering ctx.close, and lines that ran just before a page reload or navigation are lost (they show as
+not run). E2E_PY_COVERAGE=1 (add `--with coverage`) runs the servers under
+coverage.py (branches) and writes their report to e2e-py-coverage.txt.
+Tests change what a tool answers with fake(name, script); the fakes are scripts in BIN, first on the servers' PATH."""
 
 import atexit
 import json
@@ -21,24 +28,76 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-CODE = Path(__file__).resolve().parent.parent
+SRC = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
-HOME, WS, BIN = TMP / "home", TMP / "ws", TMP / "bin"
+HOME, WS, BIN, CODE = TMP / "home", TMP / "ws", TMP / "bin", TMP / "code"
+shutil.copytree(SRC, CODE, symlinks=True, ignore=shutil.ignore_patterns("tests", "e2e", "assets", "__pycache__", ".*cache", ".coverage"))
+if (SRC / "assets").exists():
+    (CODE / "assets").symlink_to(SRC / "assets")  # fonts: big, read only
 SOCKET = f"dash-e2e-{os.getpid()}"
-# Fake agent: prints its args, echoes each line; "busy" shows Claude's working line for 2 s, "ask" a question.
-FAKE_AGENT = r"""#!/usr/bin/env bash
+# Fake agent. It re-execs as `claude` / `pi` (tmux reads argv[0], so the tab gets an agent status) and redraws the
+# screen like a TUI: prints its args, then echoes each line; "busy" shows Claude's working line for 3 s without a
+# child process, "ask" its question.
+FAKE_AGENT = r"""#!/bin/bash
+[ -z "$FAKE_AS" ] && FAKE_AS=1 exec -a "$(basename "$0")" /bin/bash "$0" "$@"
 case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac
 echo "fake-agent $*"
 while IFS= read -r l; do
+  printf '\033[2J\033[H'
   case "$l" in
-    busy) echo "✻ Thinking… (1s · esc to interrupt)"; sleep 2; echo "done";;
+    busy) printf '✻ Thinking… (1s · esc to interrupt)'; end=$((SECONDS + 3)); while ((SECONDS < end)); do :; done
+          printf '\r\033[2Kdone\n';;
     ask) echo "Do you want to proceed?";;
-    exit) exit 0;;
     *) echo "got: $l";;
   esac
 done
 """
 FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
+PY_COV = TMP / "pycov"
+
+
+COV_RUN = """import os, runpy, sys
+import coverage
+cov = coverage.Coverage(data_file=sys.argv[1], data_suffix=True, branch=True, source=[sys.argv[2]])
+cov.start()
+_execv = os.execv
+def execv(*a):  # a self-reload replaces the process: save first
+    cov.stop(); cov.save(); _execv(*a)
+os.execv = execv
+sys.argv = sys.argv[3:]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    cov.stop(); cov.save()
+"""
+
+
+def python() -> list[str]:
+    """The command that runs a dashboard (dashboard.py and its args follow); under coverage with E2E_PY_COVERAGE."""
+    if not os.environ.get("E2E_PY_COVERAGE"):
+        return [sys.executable]
+    run = write(PY_COV / "run.py", COV_RUN)
+    return [sys.executable, str(run), str(PY_COV / ".coverage"), str(CODE / "dash")]
+
+
+def fake(name: str, script: str) -> callable:
+    """Replace the fake tool `name` in BIN with a script; returns a function that puts the old one back."""
+    path = BIN / name
+    old = path.read_text() if path.exists() else None
+    write(path, script, exe=True)
+    return lambda: write(path, old, exe=True) if old is not None else path.unlink(missing_ok=True)
+
+
+def py_report() -> None:
+    """Combine the servers' coverage data and write the report."""
+    if not PY_COV.is_dir():
+        return
+    cov = [sys.executable, "-m", "coverage"]
+    subprocess.run([*cov, "combine", f"--data-file={PY_COV}/.coverage", str(PY_COV)], capture_output=True, check=False)
+    r = subprocess.run([*cov, "report", "-m", "-i", f"--data-file={PY_COV}/.coverage"], capture_output=True, text=True, check=False)
+    out = r.stdout.replace(str(CODE) + "/", "")
+    (SRC / "e2e-py-coverage.txt").write_text(out)
+    print(out.strip().splitlines()[-1] if out.strip() else r.stderr, f"\nserver coverage: {SRC / 'e2e-py-coverage.txt'}", file=sys.stderr)
 
 
 def free_port() -> int:
@@ -57,6 +116,12 @@ def write(path: Path, text: str, exe: bool = False) -> Path:
     return path
 
 
+for _n in ("claude", "pi"):  # written once: a test's fake() set before the first server() stays
+    write(BIN / _n, FAKE_AGENT, exe=True)
+for _n in ("gh", "docker", "podman"):
+    write(BIN / _n, FAKE_FAIL, exe=True)
+
+
 def tmux(*args: str) -> subprocess.CompletedProcess:
     """Run tmux on the test socket."""
     return subprocess.run(["tmux", "-L", SOCKET, *args], capture_output=True, text=True, check=False)
@@ -66,11 +131,8 @@ class Server:
     """The dashboard process under test."""
 
     def __init__(self) -> None:
-        for name in ("claude", "pi"):
-            write(BIN / name, FAKE_AGENT, exe=True)
-        for name in ("gh", "docker", "podman"):
-            write(BIN / name, FAKE_FAIL, exe=True)
-        write(WS / ".dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n')
+        # [ai] port: never a real model server on this machine
+        write(WS / ".dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n')
         HOME.mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
@@ -80,7 +142,7 @@ class Server:
         env.pop("DASHBOARD_STATE", None)
         env.pop("TMUX", None)
         self.log = open(TMP / "server.log", "w")  # noqa: SIM115 (open for the whole run)
-        self.proc = subprocess.Popen([sys.executable, str(CODE / "dashboard.py"), str(WS), str(self.port)],
+        self.proc = subprocess.Popen([*python(), str(CODE / "dashboard.py"), str(WS), str(self.port)],
                                      cwd=WS, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
@@ -100,11 +162,64 @@ class Server:
         except subprocess.TimeoutExpired:
             self.proc.kill()
         tmux("kill-server")
+        Path(f"/tmp/tmux-{os.getuid()}/{SOCKET}").unlink(missing_ok=True)  # kill-server leaves the socket file
         self.log.close()
 
 
 _server: Server | None = None
 _pw = _browser = None
+
+
+JS_COV: dict[str, bool] = {}  # line text of the pages' inline scripts (any page, behind the hub too) -> ran in some test
+JS_COV_FILE = SRC / "e2e-js-coverage.txt"
+
+
+def track(page: Page) -> None:
+    """With E2E_JS_COVERAGE, record block coverage of the page's inline scripts until its context closes."""
+    if not os.environ.get("E2E_JS_COVERAGE"):
+        return
+    cdp = page.context.new_cdp_session(page)
+    scripts: dict[str, str] = {}  # inline script id -> page url
+    cdp.on("Debugger.scriptParsed", lambda e: e["url"].startswith("http") and not e["url"].endswith(".js")
+           and scripts.__setitem__(e["scriptId"], e["url"]))
+    for m in ("Profiler.enable", "Debugger.enable"):
+        cdp.send(m)
+    cdp.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": True})
+
+    def take() -> None:
+        try:
+            res = cdp.send("Profiler.takePreciseCoverage")["result"]
+        except Exception:  # noqa: BLE001 (page already gone)
+            return
+        for sc in res:
+            if sc["scriptId"] not in scripts:
+                continue
+            try:
+                src = cdp.send("Debugger.getScriptSource", {"scriptId": sc["scriptId"]})["scriptSource"]
+            except Exception:  # noqa: BLE001
+                continue
+            ranges = sorted((r for f in sc["functions"] for r in f["ranges"]), key=lambda r: r["startOffset"] - r["endOffset"])
+            ran = bytearray(len(src))  # innermost range wins: paint the biggest first
+            for r in ranges:
+                ran[r["startOffset"]:r["endOffset"]] = (b"\1" if r["count"] else b"\0") * (r["endOffset"] - r["startOffset"])
+            lines, pos = JS_COV, 0
+            for line in src.split("\n"):
+                text = line.strip()
+                if text and not text.startswith(("let ROOT", "//")):  # the consts line differs per server state
+                    lines[text] = lines.get(text, False) or any(ran[pos + i] for i, c in enumerate(line) if not c.isspace())
+                pos += len(line) + 1
+
+    orig = page.context.close
+    page.context.close = lambda *a, **k: (take(), orig(*a, **k))[1]
+
+
+def js_report() -> None:
+    """Write the JS lines no test ran, with a summary."""
+    miss = [t for t, ok in JS_COV.items() if not ok]
+    n = len(JS_COV)
+    head = f"page JS: {n - len(miss)}/{n} lines ran ({100 * (n - len(miss)) // max(n, 1)}%)"
+    JS_COV_FILE.write_text("\n".join([head, *(f"  {t[:240]}" for t in miss)]) + "\n")
+    print(head, f"\nuncovered lines: {JS_COV_FILE}", file=sys.stderr)
 
 
 def server() -> Server:
@@ -126,11 +241,14 @@ def browser():
 
 @atexit.register
 def _cleanup() -> None:
+    if JS_COV:
+        js_report()
     if _browser:
         _browser.close()
         _pw.stop()
     if _server:
         _server.stop()
+    py_report()
     shutil.rmtree(TMP, ignore_errors=True)
 
 
@@ -141,6 +259,7 @@ class PageTest(unittest.TestCase):
         self.srv = server()
         self.ctx = browser().new_context(viewport={"width": 1400, "height": 900})
         self.page: Page = self.ctx.new_page()
+        track(self.page)
         self.errors: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.goto(self.srv.url + "/")
@@ -149,9 +268,13 @@ class PageTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.assertEqual(self.errors, [], "JavaScript errors on the page")
 
+    def fake(self, name: str, script: str) -> None:
+        """Replace a fake tool for this test only."""
+        self.addCleanup(fake(name, script))
+
     def post(self, path: str, body: dict | None = None) -> dict:
         """POST an action the way the page does (with its token)."""
         return self.page.evaluate("([p, b]) => post(p, b)", [path, body or {}])
 
 
-__all__ = ["CODE", "HOME", "WS", "PageTest", "expect", "server", "tmux", "write"]
+__all__ = ["BIN", "CODE", "FAKE_AGENT", "free_port", "HOME", "SRC", "TMP", "WS", "browser", "fake", "python", "PageTest", "expect", "server", "tmux", "track", "write"]

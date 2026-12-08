@@ -4,7 +4,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from e2e import HOME, WS, PageTest, expect, tmux, write
+from e2e import HOME, TMP, WS, PageTest, expect, tmux, write
 from e2e.test_tasks import until
 
 DOCS = WS / ".dashboard" / "docs"
@@ -316,3 +316,121 @@ class SpacesTest(KbTest):
             "display", "-p", "-t", f"tab-{tid}", "#{pane_current_path}"
         ).stdout.strip()
         self.assertTrue(path.endswith("/" + self.repo), path)
+
+
+class EdgeTest(KbTest):
+    """Odd files and documents that change under the page."""
+
+    def err(self, text: str) -> None:
+        expect(self.page.locator("#toasts .toast.err").first).to_contain_text(text)
+
+    def test_bad_title(self) -> None:
+        self.open_kb()
+        self.page.locator("#kbadd").click()
+        self.page.locator("#tabmenu .askin").fill("!!!")
+        self.page.keyboard.press("Enter")
+        self.err("Page not created")
+
+    def test_hidden_file_skipped(self) -> None:
+        tag = uuid.uuid4().hex[:6]
+        self.doc(f".hidden-{tag}.md", f"# Hidden {tag}\n")
+        _, shown = self.page_doc(title=f"Shown {tag}")
+        self.open_kb()
+        self.page.locator("#nq").fill(tag)
+        expect(self.page.locator("#nlist .kr")).to_have_count(1)
+        expect(self.page.locator("#nlist .kr")).to_contain_text(shown)
+
+    def test_page_without_frontmatter(self) -> None:
+        tag = uuid.uuid4().hex[:6]
+        self.doc(f"plain-{tag}.md", f"# Plain {tag}\n\nA page with no frontmatter.\n")
+        self.open_kb()
+        row = self.page.locator("#nlist .kr", has_text=f"Plain {tag}")
+        expect(row).to_contain_text("A page with no frontmatter.")
+        self.pick(f"Plain {tag}")
+        expect(self.reader.locator(".rd-b")).to_contain_text("A page with no frontmatter.")
+
+    def test_empty_csv(self) -> None:
+        name = f"empty-{uuid.uuid4().hex[:6]}.csv"
+        self.doc(name, "")
+        self.open_kb()
+        self.page.locator("#ntabs [data-v=files]").click()
+        self.page.locator("#nlist .kr", has_text=name).click()
+        expect(self.reader.locator("pre.rd-pre")).to_have_count(1)  # no rows: shown as (empty) text
+
+    def test_secret_in_code_block(self) -> None:
+        _, a = self.page_doc("```\nfirst line\ntoken: abcdefghijklmnop\n```\n")
+        self.open_kb()
+        self.pick(a)
+        pre = self.reader.locator(".rd-b pre")
+        expect(pre).to_contain_text("first line")
+        expect(pre).to_contain_text("line hidden")
+        expect(self.reader).not_to_contain_text("abcdefghijklmnop")
+        expect(self.reader.locator("[data-ract=edit]")).to_have_count(0)
+
+    def test_raw_link_of_missing_file(self) -> None:
+        self.page.goto(self.srv.url + "/kb/file?path=.dashboard/docs/no-such-file.md")
+        expect(self.page.locator("body")).to_have_text("not found")
+        self.page.goto(self.srv.url + "/kb/file?path=../etc/passwd")
+        expect(self.page.locator("body")).to_have_text("not found")
+
+    def test_upload_hidden_name(self) -> None:
+        self.open_kb()
+        self.page.locator("#ntabs [data-v=files]").click()
+        self.page.locator("#kbfile").set_input_files({"name": ".env", "mimeType": "text/plain", "buffer": b"x"})
+        self.err("Upload refused")
+        self.assertFalse((DOCS / ".env").exists())
+
+    def test_upload_too_big(self) -> None:
+        name = f"big-{uuid.uuid4().hex[:6]}.bin"
+        self.addCleanup((DOCS / name).unlink, missing_ok=True)
+        self.open_kb()
+        self.page.locator("#ntabs [data-v=files]").click()
+        big = TMP / name
+        with open(big, "wb") as f:
+            f.truncate(50 * 2**20 + 1)
+        self.addCleanup(big.unlink, missing_ok=True)
+        self.page.locator("#kbfile").set_input_files(str(big))
+        expect(self.page.locator("#toasts .toast.err").first).to_contain_text("over 50 MB", timeout=60000)
+        self.assertFalse((DOCS / name).exists())
+
+    def test_remove_deleted(self) -> None:
+        p, a = self.page_doc()
+        self.open_kb()
+        self.pick(a)
+        p.unlink()
+        self.reader.locator("[data-ract=remove]").click()
+        self.page.locator("#tabmenu.askbox [data-a=yes]").click()
+        self.err("unknown document")
+
+    def test_remove_to_trash(self) -> None:
+        trash = HOME / ".Trash"
+        trash.mkdir()
+        self.addCleanup(shutil.rmtree, trash, ignore_errors=True)
+        title = f"Trashed {uuid.uuid4().hex[:6]}"
+        for n in range(2):  # the same name twice: the second gets the time in its name
+            p, _ = self.page_doc(title=title)
+            self.open_kb() if n == 0 else self.page.locator("#refbtn").click()
+            self.pick(title)
+            self.reader.locator("[data-ract=remove]").click()
+            self.page.locator("#tabmenu.askbox [data-a=yes]").click()
+            expect(self.page.locator("#toasts .toast.ok").first).to_contain_text("Moved to the Trash.")
+            until(lambda p=p: not p.exists())
+        names = sorted(x.name for x in trash.iterdir())
+        self.assertEqual(len(names), 2, names)
+        self.assertIn(p.name, names)
+
+    def test_ask_deleted(self) -> None:
+        p, a = self.page_doc()
+        self.open_kb()
+        self.pick(a)
+        p.unlink()
+        self.reader.locator("[data-ract=agent]").click()
+        self.err("unknown document")
+
+    def test_tag_searches(self) -> None:
+        _, a = self.page_doc()
+        self.open_kb()
+        self.pick(a)
+        self.reader.locator(".tag", has_text="kb").click()
+        expect(self.page.locator("#nq")).to_have_value("kb")
+        expect(self.page.locator("#nlist .kr", has_text=a)).to_be_visible()
