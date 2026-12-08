@@ -961,10 +961,12 @@ function boardMenu(ev) {  // header Board button: panels and boards
     }
   });
 }
-// Workspace switcher (dash/hub.py): every workspace has its own server and port; the list is shared in ~/.config/dashboard.
+// Workspace switcher (dash/hub.py): every workspace has its own server; behind the hub each is a page /<slug>/, on its
+// own it is a port. The list is shared in ~/.config/dashboard.
 async function wsMenu(e) {
   e.stopPropagation();  // else the document click handler closes the menu at once
-  const r = e.currentTarget.getBoundingClientRect(), go = port => location.href = `http://${location.hostname}:${port}/`;
+  const r = e.currentTarget.getBoundingClientRect();
+  const go = w => location.href = w ? (BASE ? `/${w.slug}/` : `http://${location.hostname}:${w.port}/`) : (BASE ? '/' : `http://${location.hostname}:${HUB}/`);
   const ws = await (await fetch('/workspaces')).json();
   const row = w => `<div class=wsrow><button class="wsgo${w.path === ROOT ? ' cur' : ''}" data-a=go data-id="${esc(w.path)}" title="${esc(w.path)} · port ${w.port}">`
     + `<span class="wdot${w.running ? ' on' : ''}"></span><span class=nm><b>${esc(w.name)}</b><span class=meta>${esc(w.short)}</span></span></button>`
@@ -972,18 +974,18 @@ async function wsMenu(e) {
     + `<button class=ix data-a=forget data-id="${esc(w.path)}" title="stop it and remove it from the list">×</button></div>`;
   menuAt(r.left, r.bottom + 4, '<div class=menu-h>Dashboards</div>' + (ws.map(row).join('') || '<div class="meta wsopen">none yet</div>')
     + '<hr><div class=wsopen><input placeholder="open a folder: ~/Git/project"><button class=btn data-a=open>Open</button></div>'
-    + `<button data-a=hub>All dashboards (port ${HUB})</button>`, async (a, path) => {
-    if (a === 'hub') return go(HUB);
+    + `<button data-a=hub>All dashboards</button>`, async (a, path) => {
+    if (a === 'hub') return go(null);
     if (a === 'go' && path === ROOT) return;
     if (a === 'open') path = $('#tabmenu input').value.trim();
     if (!path) return;
     if (a === 'go' || a === 'open') {
       toast({kind: 'info', title: 'Opening ' + path + '…'});
       const res = await post('/workspaces/open', {path});
-      return res.port ? go(res.port) : handle(res);
+      return res.port ? go(res) : handle(res);
     }
     const res = await post('/workspaces/' + a, {path});
-    if (path === ROOT) return go(HUB);  // this server is stopping
+    if (path === ROOT) return go(null);  // this server is stopping
     handle(res);
   });
   const inp = $('#tabmenu input');
@@ -1064,8 +1066,28 @@ def hbtn(icon: str, label: str, title: str, attrs: str = "", cls: str = "") -> s
 
 
 
-def shell_html() -> str:
-    """The page: header, tab bar, Dashboard blocks, extension pages, scripts."""
+# Behind the hub the page lives at /<slug>/ while its code uses absolute paths (/api/..., /vendor/...): this runs first
+# and adds the prefix to fetch, EventSource and src/href/action attributes. Browser storage is shared by every page on
+# the hub, so keys get the prefix too (each workspace keeps its own settings, as on its own port).
+PREFIX_JS = r"""(() => {
+  const B = __BASE__; if (!B) return;
+  const fix = u => typeof u === 'string' && /^\/(?!\/)/.test(u) && !u.startsWith(B + '/') ? B + u : u;
+  const f = window.fetch; window.fetch = (u, o) => f(fix(u), o);
+  const ES = window.EventSource; window.EventSource = class extends ES { constructor(u, o) { super(fix(u), o); } };
+  const sp = Storage.prototype, g = sp.getItem, st = sp.setItem, rm = sp.removeItem;
+  sp.getItem = function (k) { return g.call(this, B + ':' + k); };
+  sp.setItem = function (k, v) { return st.call(this, B + ':' + k, v); };
+  sp.removeItem = function (k) { return rm.call(this, B + ':' + k); };
+  const el = n => { for (const a of ['src', 'href', 'action']) { const v = n.getAttribute(a); if (v && fix(v) !== v) n.setAttribute(a, fix(v)); } };
+  new MutationObserver(ms => { for (const m of ms) {
+    if (m.type === 'attributes') el(m.target);
+    else for (const n of m.addedNodes) if (n.nodeType === 1) { el(n); n.querySelectorAll('[src],[href],[action]').forEach(el); }
+  } }).observe(document.documentElement, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href', 'action']});
+})();"""
+
+
+def shell_html(base: str = "") -> str:
+    """The page: header, tab bar, Dashboard blocks, extension pages, scripts; base = the hub's /<slug> prefix, or ''."""
     exts = core.EXTS
     for m in exts:
         ICONS.update(getattr(m, "ICONS", {}))
@@ -1085,12 +1107,13 @@ def shell_html() -> str:
     )
     ag = core.agent()
     agents = {k: {"label": a.label, "commands": list(a.commands), "icon": a.icon, "color": a.color} for k, a in core.AGENTS.items()}
-    consts = {"ROOT": str(core.ROOT), "HUB": core.hub.HUB_PORT, "TOKEN": core.TOKEN, "BUILD": core.BUILD, "BOARDS": bl, "SOURCES": boards.catalog(),
+    consts = {"ROOT": str(core.ROOT), "HUB": core.hub.HUB_PORT, "BASE": base, "TOKEN": core.TOKEN, "BUILD": core.BUILD, "BOARDS": bl, "SOURCES": boards.catalog(),
               "DEFAULT_BOARDS": boards.defaults(), "EXT": [core.short(m) for m in exts], "HELP": help_rows,
               "AGENTS": agents, "AGENT": ag and {"name": ag.name, "label": ag.label}}
     return (
         f"<!doctype html><html><head><meta charset=utf-8><title>{core.esc(core.NAME)}</title>"
-        + "".join(f"<link rel=stylesheet href=/vendor/{a}>" for a in assets if a.endswith(".css"))
+        + "<script>" + PREFIX_JS.replace("__BASE__", json.dumps(base)) + "</script>"
+        + "".join(f"<link rel=stylesheet href={base}/vendor/{a}>" for a in assets if a.endswith(".css"))
         + f"<style>{css}</style></head><body>"
         "<header><div id=hleft>" + hbtn("panel", "Fold", "fold the tab bar to icons, or unfold it (drag its edge narrow to fold too)", "id=tabfold onclick='foldTabs()'", "ghost") + "<button id=health class=health onclick='goHealth()' title='loading…'><span class=hdot></span><span class=hcount></span></button>"
         f"<button id=wsname onclick='wsMenu(event)' title='{core.esc(str(core.ROOT))}: switch, open or stop dashboards'>{core.esc(core.NAME)}</button></div>"
@@ -1105,7 +1128,7 @@ def shell_html() -> str:
         + "".join(f"<main id={b['id']} class=board{' hidden' if i else ''}><div class=grid-stack></div></main>" for i, b in enumerate(bl))
         + "".join(f"<main id={p['id']} hidden>{p['html']}</main>" for p in pages)
         + "<div id=terms></div>"
-        + "".join(f"<script src=/vendor/{a}></script>" for a in assets if a.endswith(".js"))
+        + "".join(f"<script src={base}/vendor/{a}></script>" for a in assets if a.endswith(".js"))
         + "<script>" + "".join(f"let {k} = {json.dumps(v)};".replace("</", "<\\/") for k, v in consts.items())
         + f"{JS}{BOARD_JS}{js}{JS_END}</script></body></html>"
     )

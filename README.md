@@ -8,7 +8,7 @@ Python 3.11+ standard library only; xterm.js and gridstack.js are vendored. Runs
 
 ```bash
 git clone <this repository> dashboard && cd dashboard
-./run.sh                          # the hub on port 8765: known workspaces, open a folder, stop or remove one
+./run.sh                          # the hub on port 8765: workspaces at /<name>/, open a folder, stop or remove one
 ./run.sh [--check] dir [port]     # one workspace on its own
 ```
 
@@ -33,10 +33,13 @@ through `hooks.newtab`). The header holds the Ask box for the active agent and, 
 when panels were last updated) and Help. The Settings tab holds the AI provider and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
 restart); each change applies at once and is kept in the browser.
 
-Each workspace runs its own server on its own port, so each keeps its own page settings. The shared list is
-`~/.config/dashboard/workspaces.json` (path and port); logs go to `~/.local/state/dashboard/`. Click the workspace name
-in the header to switch, open, stop or remove dashboards. Stopping a server leaves its tmux tabs running.
-`DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
+The hub on port 8765 is the only address you open: `/` lists the workspaces, and each workspace is a page under it,
+`/<folder name>/` (for example `http://127.0.0.1:8765/myproject/`). Each workspace still runs its own server on a private
+port; the hub forwards its page to it and starts it on the first visit. Each workspace keeps its own page settings
+(browser storage is kept per page). The shared list is `~/.config/dashboard/workspaces.json` (path and port); logs go to
+`~/.local/state/dashboard/`. Click the workspace name in the header to switch, open, stop or remove dashboards. Stopping
+a server leaves its tmux tabs running. `DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
+`run.sh dir [port]` still runs one workspace on its own port, without the hub.
 
 `run.sh` checks python, tmux, the agents (claude, opencode, pi), gh login, git, a running docker/podman, the fonts,
 the workspace config and the port, then starts `dashboard.py`. `--check` only checks. The page restarts itself when

@@ -568,8 +568,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         path, _, qs = self.path.partition("?")
         q = urllib.parse.parse_qs(qs)
-        if path == "/":
-            self.send(200, page.shell_html().encode(), "text/html; charset=utf-8")
+        if path == "/":  # behind the hub at /<slug>/: the hub names the prefix
+            base = self.headers.get("X-Forwarded-Prefix") or ""
+            base = base if re.fullmatch(r"/[a-z0-9-]+", base) else ""
+            self.send(200, page.shell_html(base).encode(), "text/html; charset=utf-8")
         elif path in GET or path in hub.GET:
             r = {**hub.GET, **GET}[path](q)  # JSON, or (bytes, content type) for a raw file
             self.send(200, *r) if isinstance(r, tuple) else self.send(200, json.dumps(r).encode(), "application/json")

@@ -1,13 +1,15 @@
 """Hub: the shared list of workspace dashboards, starting and stopping their servers, and the hub page.
 
-Each workspace runs its own server on its own fixed port, so each keeps its own browser settings. The list is
-~/.config/dashboard/workspaces.json: {"workspaces": [{"path": ..., "port": ...}]}. Any server (hub or workspace)
-can start and stop the others: a server reports its folder and pid at GET /whoami.
-`run.sh` alone serves the hub page on HUB_PORT; folders are opened from the hub page."""
+The hub is the only page you open: HUB_PORT serves the list at / and each workspace at /<slug>/, forwarded to that
+workspace's own server on a private port (started on the first visit). The list is ~/.config/dashboard/workspaces.json:
+{"workspaces": [{"path": ..., "port": ...}]}. Any server (hub or workspace) can start and stop the others: a server
+reports its folder and pid at GET /whoami. `run.sh` alone serves the hub; folders are opened from the hub page."""
 
 import fcntl
+import http.client
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -79,14 +81,28 @@ def name(path: str) -> str:
         return Path(path).name
 
 
+def slugs(ws: list[dict]) -> dict[str, str]:
+    """path -> URL slug (/<slug>/ on the hub): the folder name, lower case; a later same name gets -2, -3, ..."""
+    out: dict[str, str] = {}
+    for w in ws:
+        base = re.sub(r"[^a-z0-9]+", "-", Path(w["path"]).name.lower()).strip("-") or "ws"
+        slug, n = base, 1
+        while slug in out.values() or slug in RESERVED:
+            n += 1
+            slug = f"{base}-{n}"
+        out[w["path"]] = slug
+    return out
+
+
 def listing(_q: dict | None = None) -> list[dict]:
-    """Known workspaces with name, port and whether their server runs."""
+    """Known workspaces with name, slug, port and whether their server runs."""
     ws = load()
     with ThreadPoolExecutor(max(len(ws), 1)) as ex:
         up = list(
             ex.map(lambda w: (whoami(w["port"]) or {}).get("root") == w["path"], ws)
         )
     home = str(Path.home())
+    sl = slugs(ws)
     return [
         {
             "path": w["path"],
@@ -94,6 +110,7 @@ def listing(_q: dict | None = None) -> list[dict]:
             if w["path"].startswith(home)
             else w["path"],
             "name": name(w["path"]),
+            "slug": sl[w["path"]],
             "port": w["port"],
             "running": r,
             "exists": Path(w["path"]).is_dir(),
@@ -139,8 +156,9 @@ def open_ws(q: dict) -> dict:
         if not w:
             w = {"path": path, "port": 0}
             ws.append(w)
+        slug = slugs(ws)[path]
         if (whoami(w["port"]) or {}).get("root") == path:
-            return {"port": w["port"], "name": name(path)}
+            return {"port": w["port"], "slug": slug, "name": name(path)}
         if not w["port"] or not port_free(
             w["port"]
         ):  # a new one, or its port is taken by something else
@@ -159,7 +177,7 @@ def open_ws(q: dict) -> dict:
     for _ in range(60):  # loading the extensions takes a few seconds
         time.sleep(0.25)
         if (whoami(w["port"]) or {}).get("root") == path:
-            return {"port": w["port"], "name": name(path)}
+            return {"port": w["port"], "slug": slug, "name": name(path)}
     return {
         "toast": {
             "kind": "err",
@@ -204,7 +222,10 @@ POST = {
 }
 
 
-# ---- the hub server: no workspace, only the list ----
+# ---- the hub server: the list, and each workspace forwarded under /<slug>/ ----
+
+RESERVED = {"workspaces", "whoami"}  # hub routes; never a slug
+HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-connection", "host"}
 
 TOKEN = secrets.token_urlsafe(16)
 PAGE = """<!doctype html><html><head><meta charset=utf-8><title>Dashboards</title><style>
@@ -231,14 +252,14 @@ const post = (p, b) => fetch(p, {method: 'POST', headers: {'X-Token': TOKEN, 'Co
 async function open_(path) {
   $('#msg').textContent = 'starting ' + path + '…';
   const r = await post('/workspaces/open', {path});
-  if (r.port) location.href = `http://${location.hostname}:${r.port}/`;
+  if (r.slug) location.href = `/${r.slug}/`;
   else $('#msg').textContent = r.toast.title + ': ' + (r.toast.body || '');
 }
 async function act(a, path) { const r = await post('/workspaces/' + a, {path}); $('#msg').textContent = r.toast.title; load(); }
 async function load() {
   const ws = await (await fetch('/workspaces')).json();
   $('#list').innerHTML = ws.length ? ws.map(w => `<div class=row data-p="${esc(w.path)}"><span class="dot ${w.running ? 'on' : ''}"></span>`
-    + `<span class=nm><div><b>${esc(w.name)}</b></div><div class=meta>${esc(w.short)} · :${w.port}${w.exists ? '' : ' · folder missing'}</div></span>`
+    + `<span class=nm><div><b>${esc(w.name)}</b></div><div class=meta>${esc(w.short)} · /${esc(w.slug)}/${w.exists ? '' : ' · folder missing'}</div></span>`
     + (w.running ? `<button data-a=stop>Stop</button>` : '') + `<button data-a=forget title="remove from the list">Remove</button></div>`).join('')
     : '<span class=meta>None yet. Open a folder above.</span>';
 }
@@ -272,11 +293,63 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(403)
         return False
 
+    def target(self) -> tuple[dict, str, str] | None:
+        """(workspace, slug, path on its server) for /<slug>/..., or for a stray absolute path whose page was /<slug>/."""
+        path = self.path.partition("?")[0]
+        ws = load()
+        sl = slugs(ws)
+        bys = {sl[w["path"]]: w for w in ws}
+        first = path.split("/")[1] if path.count("/") >= 1 else ""
+        if first in bys:
+            return bys[first], first, self.path[len(first) + 1:] or "/"
+        ref = re.match(r"https?://[^/]+/([^/?#]+)/", self.headers.get("Referer") or "")
+        if ref and ref[1] in bys and first not in RESERVED and path != "/":
+            return bys[ref[1]], ref[1], self.path
+        return None
+
+    def proxy(self, w: dict, slug: str, rest: str) -> None:
+        """Forward this request to the workspace's server (starting it if needed) and stream the answer back."""
+        if (whoami(w["port"]) or {}).get("root") != w["path"]:
+            res = open_ws({"path": w["path"]})
+            if "port" not in res:
+                self.send_error(502, res["toast"]["title"])
+                return
+            w = {**w, "port": res["port"]}
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if self.command == "POST" else None
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        headers |= {"Host": f"127.0.0.1:{w['port']}", "X-Forwarded-Prefix": "/" + slug}
+        conn = http.client.HTTPConnection("127.0.0.1", w["port"], timeout=600)
+        try:
+            conn.request(self.command, rest, body, headers)
+            r = conn.getresponse()
+            self.send_response(r.status, r.reason)
+            for k, v in r.getheaders():
+                if k.lower() not in HOP and not (k.lower() == "content-length" and r.chunked):
+                    self.send_header(k, v)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            while chunk := r.read1(65536):  # read1: event streams pass through as they come
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException):
+            pass  # the browser or the workspace went away
+        finally:
+            conn.close()
+            self.close_connection = True
+
     def do_GET(self) -> None:
-        """Hub page, the list, whoami."""
+        """Hub page, the list, whoami; /<slug>/... goes to that workspace."""
         if not self.local():
             return
         path = self.path.partition("?")[0]
+        if path.count("/") == 1 and path[1:] in slugs(load()).values():
+            self.send_response(301)
+            self.send_header("Location", path + "/")
+            self.end_headers()
+            return
+        if t := self.target():
+            self.proxy(*t)
+            return
         if path == "/":
             self.send(
                 PAGE.replace("__TOKEN__", json.dumps(TOKEN)).encode(),
@@ -290,8 +363,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self) -> None:
-        """Open, stop, forget; each needs the page token."""
+        """Open, stop, forget (each needs the page token); /<slug>/... goes to that workspace."""
         if not self.local():
+            return
+        if t := self.target():
+            self.proxy(*t)
             return
         if (
             not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
