@@ -12,17 +12,18 @@ from pathlib import Path
 from dash.core import AGENTS, ROOT, Agent, Source, Target, ago, cached, conf, esc, run, toast
 
 CONF = conf(__name__)
-# Screen while busy: "● Working… (19s · ↓ 1.2k tokens)", "esc to interrupt"; a numbered menu when it asks.
+# Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start; a numbered menu when it asks.
+# Only line starts: the same words in output on the screen (diffs, logs) must not count.
 AGENT = Agent(
     name="claude",
     label="Claude",
     cmd=lambda title, prompt: ["claude", *CONF.get("args", []), "-n", title] + ([prompt] if prompt else []),
     commands=("claude",),
-    busy=CONF.get("busy", r"^\S \S+… \(\d|esc to interrupt"),
-    ask=CONF.get("ask", r"Do you want to|^\s*❯ 1\. "),
+    busy=CONF.get("busy", r"^\S \S+… \(\d"),
+    ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
     rules=("--append-system-prompt-file", "{}"),
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
-    subagents=CONF.get("subagents", r"^  [●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..."; not "  ● main"
+    subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )

@@ -37,7 +37,9 @@ header .meta{color:#64748b}.grow{flex:1}
 .ticon{display:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .tab.shell .dot{display:none}.tab .ticon{display:block;width:16px;height:16px}
 .tic{position:relative;flex:none;display:flex}.tic .dot{position:absolute;right:-3px;bottom:-3px;box-shadow:0 0 0 2px #0f172a}
-.tab.busy .tic .dot{box-shadow:none;width:9px;height:9px}
+/* busy: an arc runs around the icon on a rounded square (a ring masked to its border; the gradient turns, not the box) */
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}@keyframes ring{to{--a:360deg}}
+.tab.busy .tic .dot{inset:-4px;width:auto;height:auto;border:0;border-radius:6px;padding:2px;box-shadow:none;background:conic-gradient(from var(--a),#f59e0b 0 30%,transparent 30%);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:ring 1s linear infinite}
 #tabmenu label{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:13px;color:#475569}#tabmenu hr{border:0;border-top:1px solid #f1f5f9;margin:4px 0}
 .tab.pinned .x{display:none}.tab.dragging{opacity:.4}
 #tabs .tab.drop-before{box-shadow:0 -3px 0 #6366f1}#tabs .tab.drop-after{box-shadow:0 3px 0 #6366f1}#tabs .grp.drop-in{color:#a5b4fc;background:#6366f126;border-radius:6px}.tab.pinned::after{content:'📌';font-size:10px}

@@ -676,7 +676,7 @@ function tabInfo(t) {
     t.tab.querySelector('.ticon').style.color = shell ? '' : ag.color || '';
   }
   t.tab.querySelector('.tbadge').textContent = t.badge || '';
-  t.tab.classList.toggle('busy', !t.done && !shell && (t.busy || t.shells > 0 || t.subagents > 0));
+  t.tab.classList.toggle('busy', !t.done && !shell && !t.ask && (t.busy || t.shells > 0 || t.subagents > 0));
   t.tab.classList.toggle('bell', !t.done && (t.bell || t.ask));
   t.tab.querySelector('.tl').textContent = tabLabel(t);
   t.tab.querySelector('.sub').textContent = t.done ? 'exited' : t.tag ? t.tag.replace(':', ' · ') : shell ? t.path : st;
