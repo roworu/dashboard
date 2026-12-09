@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from dash.core import AGENTS, ROOT, Agent, Target, ago, conf, run, toast
+from dash.core import AGENTS, ROOT, Agent, Target, ago, cached, conf, run, toast
 
 CONF = conf(__name__)
 # Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start; a numbered menu when it asks.
@@ -154,5 +154,5 @@ def resume_target(sid: str) -> Target:
 
 
 TARGETS = {"claude-session": resume_target}
-GET = {"/claude/outside": outside_json}
+GET = {"/claude/outside": lambda q: cached("outside", lambda: outside_json(q), False, ttl=4)}  # every open page asks each 5 s
 POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", "")))}

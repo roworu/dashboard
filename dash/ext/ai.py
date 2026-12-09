@@ -2,7 +2,7 @@
 Claude: the logged-in account. Other agents use a local OpenAI-compatible model server at http://127.0.0.1:<port>/v1,
 always as model `local-model`. The server is a command and its arguments (presets per os in `[ai]`): the section edits,
 starts and stops it, with its output in a terminal inside the section; a change restarts it. Agent tabs started here get
-the server as their provider, with the context from the arguments (pi: templates/pi-dashboard.ts). Needs `terminals` and `settings`."""
+the server as their provider, with the context from the arguments (pi: templates/pi-dashboard.ts). Needs `terminals`."""
 
 import json
 import os

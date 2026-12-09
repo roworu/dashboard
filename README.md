@@ -25,10 +25,10 @@ in tmux and come back on the next start.
 
 The page has a bar on top and a tab column on the left, and shows one view or tab at a time. The bar holds the
 workspace name (click it to switch, open or stop dashboards), the views (Repos, PRs, Tasks, Pages, Links, MCP; extensions
-add more), Tasks and Notes for a repo agent tab, Refresh and Settings. The left column holds the new tab buttons (agent, shell, VS Code) and the tabs; a tab
+add more), Refresh and Settings. The left column holds the new tab buttons (agent, shell, VS Code) and the tabs; a tab
 shows its state (working, needs you), and the favicon gets a dot when a tab needs you. The × on a tab closes it; right-click a tab to pin or
-rename it. Ctrl+Alt+1..9 (Option+1..9 on a Mac) opens the Nth tab. Tasks and Notes open a side panel with that repo's tasks or
-knowledge base pages. Settings holds the AI agent, the
+rename it. Ctrl+Alt+1..9 (Option+1..9 on a Mac) opens the Nth tab. An agent tab has Tasks and Notes switches at its right edge: they open a side panel with the tasks or
+knowledge base pages of its repo or the workspace. Settings holds the AI agent, the
 theme (System, Light or Dark), the terminal look, the dashboards of this machine, the keys and the dashboard version
 (Update, Restart); page settings are kept in the browser.
 

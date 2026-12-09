@@ -99,8 +99,8 @@ def repo_row(repo: Path) -> dict:
     """One repo for the panel (web/repos.js draws it): state level, branch, changes, state against the remote
     (as of the last fetch), last commit."""
     s, n = git_state(repo), repo.name
-    _, last = run(["git", "log", "-1", "--format=%h%x1f%an%x1f%s%x1f%cr%x1f%H%x1f%ae%x1f%ci%x1f%b"], repo)
-    h, who, subj, when, full, mail, date, body = (last.split("\x1f") + [""] * 8)[:8]
+    _, last = run(["git", "log", "-1", "--format=%h%x1f%an%x1f%s%x1f%cr%x1f%H"], repo)
+    h, who, subj, when, full = (last.split("\x1f") + [""] * 5)[:5]
     ahead, behind = s["ab"] or (0, 0)
     f = _fetched.get(n)
     lines = lambda *a: run(["git", *a], repo)[1].splitlines()
@@ -117,7 +117,7 @@ def repo_row(repo: Path) -> dict:
         "ahead": ahead, "behind": behind, "tracking": s["ab"] is not None,
         "incoming": log("HEAD..@{u}") if behind else [], "outgoing": log("@{u}..HEAD") if ahead else [],
         "fetch": f and {"ago": ago(f[0]), "ok": f[1], "error": f[2]},
-        "commit": {"h": h, "who": who, "subj": subj, "when": when, "full": full, "mail": mail, "date": date, "body": body.strip()},
+        "commit": {"h": h, "who": who, "subj": subj, "when": when, "full": full},
     }
 
 

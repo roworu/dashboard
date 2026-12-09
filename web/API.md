@@ -85,7 +85,7 @@ answer may be `{error}`.
 | `GET /kb/doc?path=` | `{html, ...}`, `{text, editable}`, `{embed}` or `{error}` (work.doc_view) |
 | `GET /kb/file?path=` | the raw file |
 | `GET /api/side` | `{repos: {name: path}, open: {tab: view}}` |
-| `POST /item/check`, `/item/raw`, `/item/save`, `/item/move`, `/item/new`, `/item/status` | tasks |
+| `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |
 | `POST /kb/new`, `/kb/upload`, `/kb/remove` | pages and files |
 | `POST /side` `{id, view}` | the side panel view of a tab |
 

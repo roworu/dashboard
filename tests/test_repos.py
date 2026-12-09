@@ -110,7 +110,7 @@ class RowTest(GitCase):
         self.assertEqual(r["oid"], git(self.app, "rev-parse", "HEAD"))
         self.assertEqual((r["ahead"], r["behind"], r["tracking"], r["fetch"]), (0, 0, True, None))
         self.assertEqual(r["branch"], "main")
-        self.assertEqual((r["commit"]["subj"], r["commit"]["who"], r["commit"]["mail"]), ("add a.txt", "Ann", "ann@x.test"))
+        self.assertEqual((r["commit"]["subj"], r["commit"]["who"]), ("add a.txt", "Ann"))
         self.assertEqual((r["staged"], r["unstaged"], r["untracked"], r["conflicts"], r["stash"]), ([], [], [], [], 0))
 
     def test_behind(self) -> None:
@@ -192,14 +192,14 @@ class RowTest(GitCase):
         git(self.app, "add", "b.txt")
         self.assertEqual(repos.repo_row(self.app)["conflicts"], ["a.txt"])
 
-    def test_detached_and_body(self) -> None:
+    def test_detached(self) -> None:
         (self.app / "a.txt").write_text("y")
         git(self.app, "commit", "-qam", "subject line", "-m", "body <b>text</b>")
         git(self.app, "checkout", "-q", "--detach")
         oid = git(self.app, "rev-parse", "HEAD")
         r = repos.repo_row(self.app)
         self.assertEqual((r["head"], r["upstream"], r["branch"]), (f"detached at {oid[:9]}", "", ""))
-        self.assertEqual((r["commit"]["subj"], r["commit"]["body"]), ("subject line", "body <b>text</b>"))
+        self.assertEqual(r["commit"]["subj"], "subject line")
 
     def test_upstream_gone(self) -> None:
         git(self.app, "switch", "-qc", "topic")

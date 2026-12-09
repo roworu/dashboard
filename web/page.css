@@ -21,7 +21,7 @@ a:hover{text-decoration:underline}
   background:var(--surface);border-bottom:1px solid var(--border);box-shadow:var(--shadow)}
 #bar a,#tabs a{display:inline-flex;align-items:center;color:var(--muted);padding:4px 10px;border-radius:7px;white-space:nowrap}
 #bar a:hover,#tabs a:hover{background:var(--hover);color:var(--text);text-decoration:none}
-#bar a.on,#tabs a.on{background:var(--accent);color:#fff;font-weight:600}
+#bar a.on,#tabs a.on{background:var(--border);color:var(--text);font-weight:600}
 /* tabs: a column on the left, with the new tab buttons under them */
 #tabs{position:fixed;left:0;top:44px;bottom:0;width:200px;box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:2px;
   background:var(--surface);border-right:1px solid var(--border)}

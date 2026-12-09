@@ -6,6 +6,7 @@ The workspace has its own; each repo has its own under <repo_dir>/<repo>/ (same 
 
 import base64
 import csv
+import fcntl
 import mimetypes
 import re
 import threading
@@ -45,7 +46,6 @@ LINK_DIRS = CONF.get(
     "link_dirs", ["docs"]
 )  # besides the root and the item folders: where links follow a moved file
 ITEM = re.compile(r"(.+)/(open|done)/[\w.-]+\.md")
-KINDS = {"task": "task"}  # target kind -> item kind
 WIKI = re.compile(
     r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]"
 )  # [[page-name]], [[page#section]], [[page|label]]
@@ -85,25 +85,18 @@ _files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look;
 SIDE_VIEWS = ("tasks", "notes")  # what the side panel of a repo agent tab shows
 
 
-def scopes() -> dict[str, dict[str, str]]:
-    """Scope ("" = workspace, else repo name) -> {"task": dir}, relative to the root."""
+def scopes() -> dict[str, str]:
+    """Scope ("" = workspace, else repo name) -> task folder, relative to the root."""
     names = {p.name for p in repos()} | {
         p.name for p in (ROOT / REPO_DIR).glob("*") if p.is_dir()
     }
-    out = {"": {"task": TASKS}}
-    for n in sorted(names):
-        out[n] = {"task": f"{REPO_DIR}/{n}/{Path(TASKS).name}"}
-    return out
+    return {"": TASKS} | {n: f"{REPO_DIR}/{n}/{Path(TASKS).name}" for n in sorted(names)}
 
 
-def item_info(rel: str) -> tuple[str, str] | None:
-    """(scope, kind) of a task path, or None if rel is not one."""
+def item_scope(rel: str) -> str | None:
+    """Scope of a task path ("" = workspace), or None if rel is not one."""
     m = ITEM.fullmatch(rel or "")
-    for scope, dirs in scopes().items() if m else ():
-        for kind, d in dirs.items():
-            if m[1] == d:
-                return scope, kind
-    return None
+    return next((sc for sc, d in scopes().items() if m[1] == d), None) if m else None
 
 
 def item_path(rel: str) -> Path | None:
@@ -111,7 +104,7 @@ def item_path(rel: str) -> Path | None:
     p = ROOT / rel
     return (
         p
-        if (item_info(rel) or (doc_scope(rel) is not None and rel.endswith(".md")))
+        if (item_scope(rel) is not None or (doc_scope(rel) is not None and rel.endswith(".md")))
         and p.is_file()
         else None
     )
@@ -135,19 +128,21 @@ def doc_scope(rel: str) -> str | None:
     return next((sc for sc, d in doc_dirs().items() if rel.startswith(d + "/")), None)
 
 
+def front(text: str) -> tuple[dict | None, int]:
+    """Frontmatter keys and values (None if there is none) and the line where the body starts."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, 0
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    meta = {k.strip(): v.strip() for k, _, v in (l.partition(":") for l in lines[1:end])}
+    return meta, end + 1 if end < len(lines) else 0  # unclosed: still read, and the whole file is the body
+
+
 def page_meta(text: str) -> dict:
     """Title, one-line summary, tags, links and search text of a markdown page."""
-    lines = text.splitlines()
-    meta, start = {}, 0
-    if lines and lines[0].strip() == "---":
-        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
-        meta = dict(
-            (k.strip(), v.strip())
-            for k, _, v in (l.partition(":") for l in lines[1:end])
-            if v
-        )
-        start = end + 1
-    body = lines[start:]
+    meta, start = front(text)
+    meta = meta or {}
+    body = text.splitlines()[start:]
     nocode = re.sub(
         r"```.*?```|`[^`\n]*`", "", text, flags=re.DOTALL
     )  # [[x]] inside code (e.g. mermaid) is not a link
@@ -227,14 +222,7 @@ def doc_view(rel: str) -> dict:
         if (
             ext == ".md"
         ):  # frontmatter is shown as tags and dates, not as text; line numbers stay (checkboxes)
-            start = (
-                next(
-                    (i + 1 for i in range(1, len(lines)) if lines[i].strip() == "---"),
-                    0,
-                )
-                if lines and lines[0].strip() == "---"
-                else 0
-            )
+            start = front(text)[1]
             return {
                 "html": render_md(list(enumerate(lines))[start:]),
                 "editable": not secret,
@@ -261,7 +249,9 @@ def doc_file(rel: str) -> tuple[bytes, str]:
     """Raw bytes of a document, for the browser (PDF, images, downloads)."""
     if doc_scope(rel) is None or not (p := ROOT / rel).is_file():
         return b"not found", "text/plain"
-    return p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+    ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+    # A page that runs here shares the dashboard's origin and could read its token: show it as text.
+    return p.read_bytes(), "text/plain" if ctype in ("text/html", "application/xhtml+xml", "text/xml") else ctype
 
 
 def doc_upload(scope: str, name: str, b64: str) -> dict:
@@ -319,32 +309,19 @@ def doc_target(name: str) -> Target:
     )
 
 
-def parse_item(p: Path) -> dict:
-    """Everything the Tasks board needs about one task file."""
+def parse_item(p: Path, scope: str | None = None) -> dict:
+    """Everything the Tasks board needs about one task file; scope is looked up when not given."""
     raw = p.read_text(errors="replace")
     lines = raw.splitlines()
-    meta, start = {}, 0
-    if lines and lines[0].strip() == "---":
-        for i in range(1, len(lines)):
-            if lines[i].strip() == "---":
-                start = i + 1
-                break
-            k, _, v = lines[i].partition(":")
-            if v:
-                meta[k.strip()] = v.strip()
+    meta, start = front(raw)
+    meta = meta or {}
     rows = list(enumerate(lines))[start:]
     rel = p.relative_to(ROOT).as_posix()
-    scope, kind = item_info(rel)
+    scope = item_scope(rel) if scope is None else scope
     status = p.parent.name
     title = next((l[2:].strip() for _, l in rows if l.startswith("# ")), "")
     title = title or re.sub(r"^\d{4}-\d{2}-\d{2}_", "", p.stem).replace("-", " ")
     checks = [CHECK.match(l)[2] in "xX" for _, l in rows if CHECK.match(l)]
-    heads = [n for n, (_, l) in enumerate(rows) if l.startswith("## ")]
-    nxt = [n for n in heads if re.match(r"## .*next steps", rows[n][1], re.IGNORECASE)]
-    next_html = ""
-    if nxt:
-        end = next((h for h in heads if h > nxt[-1]), len(rows))
-        next_html = render_md(rows[nxt[-1] + 1 : end])
     mtime = p.stat().st_mtime
     state = (
         "done"
@@ -356,7 +333,6 @@ def parse_item(p: Path) -> dict:
     return {
         "path": rel,
         "name": p.name,
-        "kind": kind,
         "scope": scope,
         "status": status,
         "state": state,
@@ -372,7 +348,6 @@ def parse_item(p: Path) -> dict:
         "id": int(meta["id"]) if meta.get("id", "").isdigit() else 0,
         "step": next((m[4] for _, l in rows if (m := CHECK.match(l)) and m[2] == " "), ""),
         "html": render_md(rows),
-        "next_html": next_html,
         "text": ((f"#{meta['id']} " if meta.get("id") else "") + title + " " + clean(raw)).lower(),
         "mtime": mtime,
         "editable": not any(is_secret(l) for l in lines),
@@ -382,9 +357,8 @@ def parse_item(p: Path) -> dict:
 def items_json() -> list[dict]:
     """All tasks, open and done, of the workspace and its repos."""
     return [
-        parse_item(p)
-        for dirs in scopes().values()
-        for d in dirs.values()
+        parse_item(p, sc)
+        for sc, d in scopes().items()
         for s in ("open", "done")
         for p in sorted((ROOT / d / s).glob("*.md"))
     ]
@@ -454,13 +428,10 @@ def item_save(rel: str, text: str, mtime: float) -> dict:
 def item_move(rel: str) -> dict:
     """Move a file between open/ and done/ and fix links to its old path."""
     p = item_path(rel)
-    if not p:
+    if not p or item_scope(rel) is None:
         return toast("err", f"unknown file: {rel}")
-    new = (
-        rel.replace("/open/", "/done/")
-        if "/open/" in rel
-        else rel.replace("/done/", "/open/")
-    )
+    m = ITEM.fullmatch(rel)
+    new = f"{m[1]}/{'done' if m[2] == 'open' else 'open'}/{p.name}"  # only that folder: a repo may be named open or done
     if (ROOT / new).exists():
         return toast("err", f"{new} already exists")
     (ROOT / new).parent.mkdir(parents=True, exist_ok=True)
@@ -484,6 +455,7 @@ def item_move(rel: str) -> dict:
         f"Moved to {where}: {p.name}",
         f"Links fixed in {fixed} file(s).",
         items=True,
+        path=new,
     )
 
 
@@ -501,18 +473,14 @@ def set_meta(text: str, key: str, value: str) -> str:
 def item_status(rel: str, state: str) -> dict:
     """Move a task to a board column: done is the done/ folder, the others a `status:` line in open/."""
     p = item_path(rel)
-    if not p or item_info(rel)[1] != "task" or state not in STATES:
+    if not p or item_scope(rel) is None or state not in STATES:
         return toast("err", f"cannot move {rel} to {state}")
     old = parse_item(p)["state"]
     if (old == "done") != (state == "done"):
         res = item_move(rel)
         if res["toast"]["kind"] == "err":
             return res
-        rel = (
-            rel.replace("/open/", "/done/")
-            if state == "done"
-            else rel.replace("/done/", "/open/")
-        )
+        rel = res["path"]
         p = ROOT / rel
     with _write_lock:
         p.write_text(
@@ -526,12 +494,12 @@ def item_status(rel: str, state: str) -> dict:
 def task_ids() -> list[int]:
     """The `id:` numbers of every task, open and done, in the workspace and its repos."""
     out = []
-    for dirs in scopes().values():
+    for d in scopes().values():
         for s in ("open", "done"):
-            for p in (ROOT / dirs["task"] / s).glob("*.md"):
-                m = re.search(r"^id:\s*(\d+)\s*$", p.read_text(errors="replace").partition("\n---")[0], re.MULTILINE)
-                if m:
-                    out.append(int(m[1]))
+            for p in (ROOT / d / s).glob("*.md"):
+                n = (front(p.read_text(errors="replace"))[0] or {}).get("id", "")
+                if n.isdigit():
+                    out.append(int(n))
     return out
 
 
@@ -540,56 +508,42 @@ def next_id() -> int:
     return max(task_ids(), default=0) + 1
 
 
-def item_new(kind: str, title: str, scope: str = "", state: str = "") -> dict:
+def item_new(title: str, scope: str = "", state: str = "") -> dict:
     """Create a new task in the open/ folder of the workspace or a repo and open it in the editor."""
     title = title.strip()
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "untitled"
-    dirs = scopes().get(scope)
-    if not dirs:
+    d = scopes().get(scope)
+    if not d:
         return toast("err", f"unknown repo: {scope}")
-    rel = f"{dirs['task']}/open/{time.strftime('%Y-%m-%d')}_{slug}.md"
+    rel = f"{d}/open/{time.strftime('%Y-%m-%d')}_{slug}.md"
     if (ROOT / rel).exists():
         return toast("err", f"{rel} already exists")
     (ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
     now = time.strftime("%Y-%m-%d %H:%M")
     body = "- [ ] \n"
     status = f"status: {state}\n" if state in STATES[:3] else ""
-    with _write_lock:  # two new tasks at once must not get the same number
+    (ROOT / TASKS).mkdir(parents=True, exist_ok=True)
+    # Two new tasks at once must not get the same number: the page and each agent's MCP server are separate processes.
+    with open(ROOT / TASKS / ".ids.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         (ROOT / rel).write_text(
             f"---\nid: {next_id()}\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
         )
     return {"items": True, "open": rel, "edit": True}
 
 
-def item_target(kind: str):
-    """Target maker for a task (name = [repo/]file): the agent in the root or the repo, told to continue it."""
-
-    def fn(name: str) -> Target:
-        scope, _, file = name.rpartition("/")
-        dirs, cwd = scopes().get(scope), repo_dir(scope) if scope else ROOT
-        path = (
-            next(
-                (
-                    f"{dirs[KINDS[kind]]}/{s}/{file}"
-                    for s in ("open", "done")
-                    if (ROOT / f"{dirs[KINDS[kind]]}/{s}/{file}").is_file()
-                ),
-                "",
-            )
-            if dirs
-            else ""
-        )
-        if not cwd or "/" in scope or not file or not path:
-            raise ValueError(f"unknown {kind}: {name}")
-        title = re.sub(r"^\d{4}-\d{2}-\d{2}_", "", Path(file).stem)
-        return Target(
-            cwd, title, PROMPTS[kind].format(path=path if cwd == ROOT else ROOT / path)
-        )
-
-    return fn
+def task_target(name: str) -> Target:
+    """A task (name = [repo/]file): the agent in the root or the repo, told to continue it."""
+    scope, _, file = name.rpartition("/")
+    d, cwd = scopes().get(scope), repo_dir(scope) if scope else ROOT
+    path = next((f"{d}/{s}/{file}" for s in ("open", "done") if (ROOT / f"{d}/{s}/{file}").is_file()), "") if d else ""
+    if not cwd or "/" in scope or not file or not path:
+        raise ValueError(f"unknown task: {name}")
+    title = re.sub(r"^\d{4}-\d{2}-\d{2}_", "", Path(file).stem)
+    return Target(cwd, title, PROMPTS["task"].format(path=path if cwd == ROOT else ROOT / path))
 
 
-TARGETS = {k: item_target(k) for k in KINDS} | {"doc": doc_target}
+TARGETS = {"task": task_target, "doc": doc_target}
 
 
 def init_rules() -> None:
@@ -666,7 +620,7 @@ def start() -> None:
 
 def files_sig() -> frozenset:
     """Every file in the task and doc folders with its mtime and size: any change there changes this."""
-    dirs = [f"{d}/{s}" for ds in scopes().values() for d in ds.values() for s in ("open", "done")]
+    dirs = [f"{d}/{s}" for d in scopes().values() for s in ("open", "done")]
     out = set()
     for d in [*dirs, *doc_dirs().values()]:
         for f in (ROOT / d).rglob("*"):
@@ -736,9 +690,7 @@ POST = {
     "/item/save": lambda q: item_save(
         q.get("path", ""), str(q["text"]), float(q["mtime"])
     ),
-    "/item/move": lambda q: item_move(q.get("path", "")),
     "/item/new": lambda q: item_new(
-        q.get("kind", ""),
         str(q.get("title", "")),
         str(q.get("scope", "")),
         str(q.get("state", "")),

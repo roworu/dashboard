@@ -45,7 +45,6 @@ const codeBtn = (d, kind, name) => d.code ? btn('/code', {kind, name}, ic('code'
 // ---- registries the extensions fill ----
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
 const TABS = {};      // key -> {el, name, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs after the views ('term:<id>')
-const TAB_ACTS = [];  // fn() -> html: buttons for the shown tab, at the right of the top bar
 const BAR = [];       // fn() -> html: buttons under the tabs in the left column
 const SETTINGS = [];  // {order, html() -> html (may be async)}: parts of the Settings view; inputs carry data-set=<key>
 const SETTERS = {};   // key -> fn(input): a Settings input changed
@@ -112,7 +111,7 @@ function bar() {
   const link = (k, label, icon, title = '') => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(label)}</a>`;
   const vs = VIEWS.filter(v => v.id !== 'settings');
   $('#bar').innerHTML = `<a href="#" data-wspick class=ws title="${esc(ROOT)}: switch, open or stop dashboards">${esc(NAME)} ▾</a>` + vs.map(v => link(v.id, v.label, ic(v.icon))).join('')
-    + `<span class=right>${TAB_ACTS.map(f => f()).join('')}<button data-refresh title="reload this view, skipping caches">${ic('refresh')}</button>` + link('settings', '', ic('settings'), 'Settings') + '</span>';
+    + `<span class=right><button data-refresh title="reload this view, skipping caches">${ic('refresh')}</button>` + link('settings', '', ic('settings'), 'Settings') + '</span>';
   $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
   favicon();
 }

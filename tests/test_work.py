@@ -2,6 +2,7 @@ import base64
 import os
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -52,29 +53,29 @@ class Base(unittest.TestCase):
 
 
 class Scopes(Base):
-    """scopes, item_info, item_path, doc_dirs and doc_scope."""
+    """scopes, item_scope, item_path, doc_dirs and doc_scope."""
 
     def test_workspace_only(self) -> None:
-        self.assertEqual(work.scopes(), {"": {"task": T}})
+        self.assertEqual(work.scopes(), {"": T})
 
     def test_repos_and_repo_dirs(self) -> None:
         self.repo("b")
         (self.root / R / "a").mkdir(parents=True)
         (self.root / "repos" / "nogit").mkdir(parents=True)
         self.assertEqual(list(work.scopes()), ["", "a", "b"])
-        self.assertEqual(work.scopes()["b"], {"task": f"{R}/b/tasks"})
+        self.assertEqual(work.scopes()["b"], f"{R}/b/tasks")
         self.assertEqual(
             work.doc_dirs(), {"": D, "a": f"{R}/a/docs", "b": f"{R}/b/docs"}
         )
 
-    def test_item_info(self) -> None:
+    def test_item_scope(self) -> None:
         self.repo("r")
-        self.assertEqual(work.item_info(f"{T}/open/x.md"), ("", "task"))
-        self.assertEqual(work.item_info(f"{R}/r/tasks/done/x.md"), ("r", "task"))
-        self.assertIsNone(work.item_info(f"{T}/other/x.md"))
-        self.assertIsNone(work.item_info("elsewhere/open/x.md"))
-        self.assertIsNone(work.item_info(""))
-        self.assertIsNone(work.item_info(None))
+        self.assertEqual(work.item_scope(f"{T}/open/x.md"), "")
+        self.assertEqual(work.item_scope(f"{R}/r/tasks/done/x.md"), "r")
+        self.assertIsNone(work.item_scope(f"{T}/other/x.md"))
+        self.assertIsNone(work.item_scope("elsewhere/open/x.md"))
+        self.assertIsNone(work.item_scope(""))
+        self.assertIsNone(work.item_scope(None))
 
     def test_item_path(self) -> None:
         self.write(f"{T}/open/a.md", "# A")
@@ -126,10 +127,8 @@ class PageMeta(Base):
 
     def test_empty_and_unclosed(self) -> None:
         self.assertEqual(work.page_meta("")["title"], "")
-        m = work.page_meta(
-            "---\ntags: [x]\n# T\n"
-        )  # no closing ---: whole text is body
-        self.assertEqual(m["tags"], [])
+        m = work.page_meta("---\ntags: [x]\n# T\n")  # no closing ---: read as frontmatter (as tasks), whole text is body
+        self.assertEqual((m["tags"], m["title"]), (["x"], "T"))
 
     def test_long_summary_and_big_text(self) -> None:
         m = work.page_meta("a" * 300)
@@ -242,6 +241,9 @@ class Docs(Base):
         )
         self.assertEqual(work.doc_file(f"{D}/../../x"), (b"not found", "text/plain"))
         self.assertEqual(work.doc_file(f"{D}/missing"), (b"not found", "text/plain"))
+        for name in ("a.htm", "a.xhtml"):  # a page that runs here could read the token
+            self.write(f"{D}/{name}", "<script>")
+            self.assertEqual(work.doc_file(f"{D}/{name}")[1], "text/plain")
 
     def test_upload(self) -> None:
         b = base64.b64encode(b"hi").decode()
@@ -320,7 +322,6 @@ class Items(Base):
                 k: d[k]
                 for k in (
                     "path",
-                    "kind",
                     "scope",
                     "status",
                     "state",
@@ -334,7 +335,6 @@ class Items(Base):
             },
             {
                 "path": f"{T}/open/2026-01-02_x.md",
-                "kind": "task",
                 "scope": "",
                 "status": "open",
                 "state": "doing",
@@ -347,8 +347,6 @@ class Items(Base):
             },
         )
         self.assertEqual(d["step"], "b")  # the first open step
-        self.assertIn("go", d["next_html"])
-        self.assertNotIn("text", d["next_html"])
         self.assertTrue(d["editable"])
         self.assertTrue(d["text"].startswith("title "))
 
@@ -366,7 +364,6 @@ class Items(Base):
             (d["title"], d["state"], d["created"], d["tags"]),
             ("my task", "todo", "", []),
         )
-        self.assertIn("last", d["next_html"])
         self.assertRegex(d["edited"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
 
     def test_parse_states(self) -> None:
@@ -475,6 +472,17 @@ class Items(Base):
             "already exists", work.item_move(f"{T}/open/a.md")["toast"]["title"]
         )
         self.assertEqual(work.item_move("nope")["toast"]["kind"], "err")
+        self.assertEqual(work.item_move(f"{D}/a.md")["toast"]["kind"], "err")  # a page is no task
+
+    def test_move_in_repo_named_done(self) -> None:
+        self.repo("done")
+        rel = f"{R}/done/tasks/open/a.md"
+        self.write(rel, "# A")
+        r = work.item_status(rel, "done")
+        self.assertEqual(r["moved"]["path"], f"{R}/done/tasks/done/a.md")
+        r = work.item_status(r["moved"]["path"], "todo")
+        self.assertEqual(r["moved"]["path"], rel)  # not repos/open/tasks/open
+        self.assertTrue((self.root / rel).is_file())
 
     def test_set_meta_adds_frontmatter(self) -> None:
         self.assertEqual(
@@ -522,37 +530,44 @@ class Items(Base):
         self.write(f"{T}/done/a.md", "x")
         self.assertIn("already exists", work.item_status(rel, "done")["toast"]["title"])
 
-    @unittest.expectedFailure
     def test_status_on_page(self) -> None:
-        # BUG: work.py item_status: item_path() accepts a KB page, then item_info(rel) is None -> TypeError on [1]
         self.write(f"{D}/p.md", "x")
         self.assertEqual(work.item_status(f"{D}/p.md", "todo")["toast"]["kind"], "err")
 
     def test_new(self) -> None:
         day = time.strftime("%Y-%m-%d")
-        r = work.item_new("task", " Do It! ", "", "doing")
+        r = work.item_new(" Do It! ", "", "doing")
         rel = f"{T}/open/{day}_do-it.md"
         self.assertEqual(r, {"items": True, "open": rel, "edit": True})
         text = (self.root / rel).read_text()
         self.assertIn("status: doing\n", text)
         self.assertTrue(text.endswith("# Do It!\n\n- [ ] \n"))
         self.assertIn(
-            "already exists", work.item_new("task", "do it")["toast"]["title"]
+            "already exists", work.item_new("do it")["toast"]["title"]
         )
+
+    def test_new_numbers_unique(self) -> None:
+        self.write(f"{T}/open/old.md", "# no frontmatter\nid: 500\n")  # a body line is no number
+        ts = [threading.Thread(target=work.item_new, args=(f"t{i}",)) for i in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(sorted(work.task_ids()), list(range(1, 9)))
 
     def test_new_defaults(self) -> None:
         self.repo("r")
-        r = work.item_new("task", "!!", "r", "done")
+        r = work.item_new("!!", "r", "done")
         self.assertTrue(r["open"].startswith(f"{R}/r/tasks/open/"))
         self.assertTrue(r["open"].endswith("_untitled.md"))
         self.assertNotIn("status:", (self.root / r["open"]).read_text())
         self.assertIn(
-            "unknown repo", work.item_new("task", "x", "nope")["toast"]["title"]
+            "unknown repo", work.item_new("x", "nope")["toast"]["title"]
         )
 
 
 class Targets(Base):
-    """item_target makes agent targets for tasks."""
+    """task_target makes agent targets for tasks."""
 
     def test_workspace(self) -> None:
         self.write(f"{T}/done/2026-01-02_fix-it.md", "x")
@@ -790,9 +805,7 @@ class Routes(Base):
         self.assertEqual(
             P["/item/status"]({"path": rel, "state": "doing"})["moved"]["to"], "doing"
         )
-        self.assertEqual(P["/item/move"]({"path": rel})["toast"]["kind"], "ok")
-        self.assertFalse(p.exists())
-        self.assertIn("open", P["/item/new"]({"kind": "task", "title": "n"}))
+        self.assertIn("open", P["/item/new"]({"title": "n"}))
         self.assertIn("open", P["/kb/new"]({"title": "pg"}))
         up = P["/kb/upload"]({"name": "f.txt", "b64": base64.b64encode(b"x").decode()})
         self.assertEqual(P["/kb/remove"]({"path": up["open"]})["toast"]["kind"], "ok")

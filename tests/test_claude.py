@@ -259,6 +259,7 @@ class Outside(unittest.TestCase):
                 "x": 1,
             }
         ]
+        core._cache.pop("outside", None)  # the route caches for a few seconds
         with mock.patch.object(claude, "outside", return_value=rows):
             out = claude.GET["/claude/outside"]({})
         self.assertEqual(

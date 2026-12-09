@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -117,10 +118,10 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 60) -> tuple[int
         return 1, str(e)
 
 
-def cached(key: str, fn, fresh: bool):
-    """Return fn() result, reusing it for CACHE_TTL seconds."""
+def cached(key: str, fn, fresh: bool, ttl: int = CACHE_TTL):
+    """Return fn() result, reusing it for ttl seconds."""
     hit = _cache.get(key)
-    if hit and not fresh and time.time() - hit[0] < CACHE_TTL:
+    if hit and not fresh and time.time() - hit[0] < ttl:
         return hit[1]
     val = fn()
     _cache[key] = (time.time(), val)
@@ -144,12 +145,6 @@ def ago(ts: float) -> str:
     return "just now" if m < 1 else f"{m} min ago" if m < 60 else f"{m // 60} h ago"
 
 
-def span(sec: float) -> str:
-    """A duration as '40 s', '12 min', '5 h' or '3 days'."""
-    return (f"{round(sec)} s" if sec < 90 else f"{round(sec / 60)} min" if sec < 5400
-            else f"{round(sec / 3600)} h" if sec < 172800 else f"{round(sec / 86400)} days")
-
-
 def clean(text: str) -> str:
     """Drop lines that look like secrets."""
     return "\n".join(l for l in text.splitlines() if not is_secret(l))
@@ -160,7 +155,8 @@ def inline(text: str) -> str:
     out, pos = [], 0
     for m in LINK.finditer(text):
         out.append(esc(text[pos : m.start()]))
-        out.append(f'<a href="{esc(m[2])}" target=_blank>{esc(m[1])}</a>')
+        safe = re.match(r"(https?:|mailto:|/|#)", m[2], re.IGNORECASE)  # no javascript: or data: links from PR or page text
+        out.append(f'<a href="{esc(m[2])}" target=_blank>{esc(m[1])}</a>' if safe else esc(m[0]))
         pos = m.end()
     out.append(esc(text[pos:]))
     s = "".join(out)
@@ -172,26 +168,6 @@ def inline(text: str) -> str:
         s,
     )
     return s
-
-
-def form(
-    action: str,
-    label: str,
-    prompt_box: bool = False,
-    primary: bool = False,
-    **fields: str,
-) -> str:
-    """Small form; the page script posts it as JSON with the token."""
-    hidden = "".join(
-        f"<input type=hidden name={k} value='{esc(v)}'>" for k, v in fields.items()
-    )
-    box = (
-        "<input name=extra placeholder='extra instructions (optional)'>"
-        if prompt_box
-        else ""
-    )
-    cls = " class=primary" if primary else ""
-    return f"<form action={action} class=act>{hidden}{box}<button{cls}>{label}</button></form>"
 
 
 def render_md(rows: list[tuple[int, str]]) -> str:
@@ -376,8 +352,8 @@ def set_setting(key: str, value) -> None:
 # ---- events to the page: one condition wakes every open event stream ----
 
 COND = threading.Condition()
-_state = {"version": 0}
-NOTICES: list[dict] = []  # toasts pushed to every open page
+_state = {"version": 0, "notes": 0}  # notes: notices sent so far
+NOTICES: deque[tuple[int, dict]] = deque(maxlen=100)  # the newest toasts pushed to every open page, with their number
 
 
 def bump() -> None:
@@ -389,7 +365,8 @@ def bump() -> None:
 def notify(kind: str, title: str, body: str = "") -> None:
     """Show a toast on every open page."""
     with COND:
-        NOTICES.append({"kind": kind, "title": title, "body": body})
+        _state["notes"] += 1
+        NOTICES.append((_state["notes"], {"kind": kind, "title": title, "body": body}))
         bump()
 
 
@@ -508,7 +485,7 @@ def restore() -> None:
             state = json.load(f)
         os.unlink(path)
         TOKEN = state["token"]  # open pages keep working
-        saved = state.get("ext") or {"terminals": state}  # the one-file dashboard saved terminals at the top level
+        saved = state.get("ext", {})
         for m in EXTS:
             if short(m) in saved and hasattr(m, "restore_state"):
                 m.restore_state(saved[short(m)])
@@ -613,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
         client: dict = {}  # per-connection state the extensions keep (what this page already has)
         seen = -1
         with COND:
-            note = len(NOTICES)  # only notices from now on
+            note = _state["notes"]  # only notices from now on
             web = WEB
         try:
             self.wfile.write(f"event: hello\ndata: {json.dumps({'build': BUILD, 'web': web})}\n\n".encode())
@@ -621,8 +598,8 @@ class Handler(BaseHTTPRequestHandler):
                 with COND:
                     COND.wait_for(lambda s=seen: _state["version"] != s, timeout=15)
                     seen = _state["version"]
-                    msgs = [x for f in hook("sse") for x in f(client)] + [("notice", n) for n in NOTICES[note:]]
-                    note = len(NOTICES)
+                    msgs = [x for f in hook("sse") for x in f(client)] + [("notice", n) for i, n in NOTICES if i > note]
+                    note = _state["notes"]
                     if WEB != web:  # web/ changed: the page reloads
                         web = WEB
                         msgs.append(("hello", {"build": BUILD, "web": web}))

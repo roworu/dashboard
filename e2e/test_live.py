@@ -9,6 +9,7 @@ from e2e.test_repos import git
 from e2e.test_tasks import TaskTest
 
 LIVE = 8_000  # ms: the server looks at the folders every 2 s
+SHOWN = "#terms .term:not([hidden])"  # the tab on screen
 
 
 class LiveTest(TaskTest):
@@ -91,17 +92,23 @@ class SideTest(PageTest):
             "side", {}
         )
 
-    def test_only_repo_agent_tabs(self) -> None:
-        self.open_agent("free")
-        expect(self.page.locator("[data-side]")).to_have_count(0)
+    def test_agent_tabs_only(self) -> None:
+        self.open_agent("free")  # the workspace root: the workspace's tasks
+        expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(2)
+        self.page.locator(f"{SHOWN} [data-side=tasks]").click()
+        expect(self.page.locator(f"{SHOWN} .side h3")).to_have_text("workspace · tasks")
         self.open_agent()
-        expect(self.page.locator("[data-side]")).to_have_count(2)
+        expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(2)
+        tid = self.page.evaluate("post('/shell').then(r => (handle(r), r.term))")
+        self.addCleanup(lambda: self.post("/term/close", {"id": tid}))
+        self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
+        expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(0)  # a shell: none
 
     def test_tasks_live_and_kept(self) -> None:
         self.task("Side one")
         self.task("Side gone", "done")
         tid = self.open_agent()
-        btn = self.page.locator("[data-side=tasks]")
+        btn = self.page.locator(f"{SHOWN} [data-side=tasks]")
         btn.click()
         expect(btn).to_have_class(re.compile(r"\bon\b"))
         side = self.page.locator("#terms .term:not([hidden]) .side")
@@ -117,7 +124,7 @@ class SideTest(PageTest):
         self.page.reload()  # the panel comes back open
         self.page.locator(f"#tabs a.tab[data-v='term:{tid}']").click()
         expect(side.locator("details.card", has_text="Side one")).to_be_visible()
-        self.page.locator("[data-side=tasks]").click()  # again: hides it
+        self.page.locator(f"{SHOWN} [data-side=tasks]").click()  # again: hides it
         expect(side).to_have_count(0)
         self.page.wait_for_function("id => !(id in side.open)", arg=tid)
         self.assertNotIn(tid, self.saved())
@@ -128,7 +135,7 @@ class SideTest(PageTest):
             "# Side page\n\nAbout it, see [[other]].\n",
         )
         self.open_agent()
-        self.page.locator("[data-side=notes]").click()
+        self.page.locator(f"{SHOWN} [data-side=notes]").click()
         side = self.page.locator("#terms .term:not([hidden]) .side")
         expect(side.locator("h3")).to_have_text(f"{self.name} · notes")
         side.locator("a.sl", has_text="Side page").click()
@@ -139,7 +146,7 @@ class SideTest(PageTest):
     def test_empty(self) -> None:
         self.open_agent()
         side = self.page.locator("#terms .term:not([hidden]) .side")
-        self.page.locator("[data-side=tasks]").click()
+        self.page.locator(f"{SHOWN} [data-side=tasks]").click()
         expect(side).to_contain_text("No open tasks.")
-        self.page.locator("[data-side=notes]").click()
+        self.page.locator(f"{SHOWN} [data-side=notes]").click()
         expect(side).to_contain_text("No pages.")

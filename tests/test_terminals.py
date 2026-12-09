@@ -237,8 +237,8 @@ class Spawn(Base):
         out = (
             "tab-2\tknown\t/x\tclaude\t\t\n"  # already attached
             "tab-9\tpi\t/w\tpi\tnm\tx:h\n"
-            "tab-4\tshell\t\t\t\t\n"  # before @agent: a shell
-            "tab-5\told\t/y\n"  # before @agent: claude, short line
+            "tab-4\tshell\t\t\t\t\n"  # no agent, no path
+            "tab-5\told\t/y\n"  # short line
             "tab-6\tsh\t/z\t-\t\t\n"  # "-" = no agent
             "other\tx\t/q\tclaude\t\t"  # not ours
         )
@@ -264,7 +264,7 @@ class Spawn(Base):
         )
         self.assertEqual(calls[4][2], core.ROOT)  # no path: the root
         self.assertEqual(calls[4][5], "")
-        self.assertEqual(calls[5][5], "claude")
+        self.assertEqual(calls[5][5], "")
         self.assertEqual(calls[6][5], "")
         self.assertEqual(tm._state["seq"], 9)
 
@@ -587,22 +587,6 @@ class Input(Base):
 
     def test_close_unknown(self) -> None:
         self.assertEqual(tm.term_close(99), {})
-
-    def test_target(self) -> None:
-        d = HOME / "proj"
-        d.mkdir(exist_ok=True)
-        t = self.add(cwd=WS)
-        self.assertEqual(tm.term_target(str(t.id)).cwd, WS)
-        t.path = "~/proj"
-        tg = tm.term_target(str(t.id))
-        self.assertEqual((tg.cwd, tg.title), (d, "proj"))
-        t.path = "~/missing"
-        with self.assertRaises(ValueError):
-            tm.term_target(str(t.id))
-        for n in ["x", "99"]:
-            with self.assertRaises(ValueError):
-                tm.term_target(n)
-        self.assertIs(core.TARGETS["term"], tm.term_target)
 
 
 class Status(Base):

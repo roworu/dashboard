@@ -1,6 +1,6 @@
 // Tasks (kanban from /api/items) and Pages (/api/docs, /kb/doc): new, edit (raw markdown), agent, remove; 'work' events
-// redraw them. Repo agent tabs get a side panel with that repo's tasks or notes (/api/side).
-PATHS.tasks = 'M3 3h18v18H3zM9 3v18M15 3v18';
+// redraw them. Agent tabs get a side panel with the tasks or notes of their repo or the workspace (/api/side).
+PATHS.tasks = 'M20 6L9 17l-5-5';
 PATHS.pages = 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5';
 PATHS.edit = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
 PATHS.plus = 'M12 5v14M5 12h14';
@@ -41,7 +41,7 @@ function taskCard(i) {
 }
 VIEWS.push({id: 'tasks', label: 'Tasks', icon: 'tasks', order: 30, async draw() {
   await loadWork();
-  const tasks = items.filter(i => i.kind === 'task').sort((a, b) => b.mtime - a.mtime);
+  const tasks = [...items].sort((a, b) => b.mtime - a.mtime);
   return head(ic('tasks') + 'Tasks', `${tasks.filter(i => i.state !== 'done').length} open`)
     + `<div class=tools>${scopeSel()}<button data-new=task>${ic('plus')}New task</button></div>` + edHtml() + '<div class=kanban>' + STATES.map(s => {
     const list = tasks.filter(i => i.state === s), cut = s === 'done' ? list.slice(0, DONE_SHOWN) : list;
@@ -79,7 +79,7 @@ $('#view').addEventListener('click', async e => {
   const d = el.dataset;
   if (d.doc) { doc = d.doc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
   else if (d.new) { const t = prompt(`New ${d.new} in ${W.scope || 'the workspace'}: title`); if (t && t.trim())
-    post(d.new === 'task' ? '/item/new' : '/kb/new', {kind: 'task', title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
+    post(d.new === 'task' ? '/item/new' : '/kb/new', {title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
   else if (d.edit) startEdit(d.edit);
   else if (d.ed === 'cancel') { if (ed.text === ed.orig || confirm('Discard your changes?')) { ed = null; draw(); } }
   else if (d.ed === 'save') {
@@ -104,32 +104,39 @@ $('#view').addEventListener('change', async e => {
 });
 addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.preventDefault(); });
 
-// ---- side panel of a repo agent tab: that repo's open tasks or its pages, right of the terminal ----
+// ---- side panel of an agent tab: the open tasks or the pages of its repo or the workspace, right of the terminal ----
 let side = {repos: {}, open: {}};
-const sideRepo = t => t.agent && !t.tag ? Object.keys(side.repos).find(n => t.cwd === side.repos[n] || t.cwd?.startsWith(side.repos[n] + '/')) : undefined;
-TAB_ACTS.push(() => {
-  const t = activeTerm(), repo = t && sideRepo(t); if (!repo) return '';
-  const cur = side.open[view.slice(5)];
-  return ['tasks', 'notes'].map(v => `<button data-side=${v} class="${cur === v ? 'on' : ''}" title="${v === 'tasks' ? 'open tasks' : 'pages'} of ${esc(repo)}">${ic(v === 'tasks' ? 'tasks' : 'pages')}${v}</button>`).join('');
-});
-$('#bar').addEventListener('click', e => {
+// An agent tab's scope: its repo, '' (the workspace) in the workspace folder, else undefined (no panel).
+const sideScope = t => {
+  if (!t.agent || t.tag) return undefined;
+  const r = Object.keys(side.repos).find(n => t.cwd === side.repos[n] || t.cwd?.startsWith(side.repos[n] + '/'));
+  return r ?? (t.cwd === ROOT || t.cwd?.startsWith(ROOT + '/') ? '' : undefined);
+};
+function sideBtns(t, id) {  // the tasks and notes switches at the right edge of the tab, where the panel opens
+  const sc = sideScope(t); let b = t.el.querySelector('.sbtns');
+  if (sc === undefined) { b?.remove(); return; }
+  if (!b) { b = Object.assign(document.createElement('div'), {className: 'sbtns'}); t.el.append(b); }
+  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'open tasks' : 'pages'} of ${esc(sc || 'the workspace')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
+}
+$('#terms').addEventListener('click', e => {
   const b = e.target.closest('[data-side]'); if (!b) return;
   const id = view.slice(5), v = side.open[id] === b.dataset.side ? '' : b.dataset.side;
   if (v) side.open[id] = v; else delete side.open[id];
-  post('/side', {id: +id, view: v}); sideRender(); bar();
+  post('/side', {id: +id, view: v}); sideRender();
 });
 async function sideRender() {
-  const t = activeTerm(), id = view.slice(5), v = t && side.open[id], repo = t && sideRepo(t);
+  const t = activeTerm(), id = view.slice(5), v = t && side.open[id], repo = t && sideScope(t);
   for (const x of Object.values(terms)) if (x !== t) x.el.classList.remove('hasside');
   if (!t) return;
+  sideBtns(t, id);
   let p = t.el.querySelector('.side');
-  if (!v || !repo) { if (p) { p.remove(); t.el.classList.remove('hasside'); t.fit.fit(); } return; }
-  if (!p) { p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.append(p); }
+  if (!v || repo === undefined) { if (p) { p.remove(); t.el.classList.remove('hasside'); t.fit.fit(); } return; }
+  if (!p) { p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.insertBefore(p, t.el.querySelector('.sbtns')); }
   t.el.classList.add('hasside'); t.fit.fit();
   await loadWork();
   const sd = p.dataset.doc && docs.find(d => d.path === p.dataset.doc);
-  p.innerHTML = `<h3>${esc(repo)} · ${v}</h3>` + (v === 'tasks'
-    ? items.filter(i => i.scope === repo && i.kind === 'task' && i.state !== 'done').sort((a, b) => STATES.indexOf(b.state) - STATES.indexOf(a.state) || b.mtime - a.mtime).map(taskCard).join('') || '<p class=dim>No open tasks.</p>'
+  p.innerHTML = `<h3>${esc(repo || 'workspace')} · ${v}</h3>` + (v === 'tasks'
+    ? items.filter(i => i.scope === repo && i.state !== 'done').sort((a, b) => STATES.indexOf(b.state) - STATES.indexOf(a.state) || b.mtime - a.mtime).map(taskCard).join('') || '<p class=dim>No open tasks.</p>'
     : sd ? `<p><a href="#" data-sdoc="">← pages</a></p><div class=doc>${wiki((await getJSON('/kb/doc?path=' + encodeURIComponent(sd.path))).html || '', repo)}</div>`
     : docs.filter(d => d.scope === repo && d.ext === '.md').map(d => `<a href="#" class=sl data-sdoc="${esc(d.path)}">${esc(d.title || d.name)}</a>`).join('') || '<p class=dim>No pages.</p>');
 }
@@ -149,4 +156,4 @@ $('#terms').addEventListener('change', e => {
 TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
 loadSide();
-TERM_ADD.push(t => { if (t.agent && !sideRepo(t)) loadSide(); });  // a repo made after the page loaded
+TERM_ADD.push(t => { if (t.agent && sideScope(t) === undefined) loadSide(); });  // a repo made after the page loaded

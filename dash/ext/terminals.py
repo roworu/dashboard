@@ -24,7 +24,6 @@ from dash.core import (
     RULES,
     SLUG,
     TOOLS,
-    Target,
     agent,
     bump,
     conf,
@@ -156,7 +155,7 @@ def adopt() -> None:
     known = {t.session for t in TERMS.values()}
     for line in out.splitlines():
         name, title, cwd, ag, label, tag = (line.split("\t") + [""] * 5)[:6]
-        ag = "" if ag == "-" else ag or ("" if title == "shell" else "claude")  # tabs from before @agent were claude
+        ag = "" if ag == "-" else ag
         m = re.fullmatch(rf"{re.escape(PREFIX)}(\d+)", name)
         if m and name not in known:
             _state["seq"] = max(_state["seq"], int(m[1]))
@@ -217,15 +216,6 @@ def start_agent(kind: str, name: str, extra: str, which: str = "") -> dict:
         cmd = f(ag.name, cmd)
     tid = spawn(title, cwd, cmd, ag.name)
     return toast("info", f"Started {ag.label}: {title}", str(cwd), term=tid)
-
-
-def term_target(name: str) -> Target:
-    """A terminal tab's current folder (for 'Open folder in VS Code')."""
-    t = TERMS.get(int(name)) if name.isdigit() else None
-    p = Path(os.path.expanduser(t.path)) if t and t.path else t.cwd if t else None
-    if not (p and p.is_dir()):
-        raise ValueError(f"no folder for tab {name}")
-    return Target(p, p.name)
 
 
 # Replies xterm.js sends by itself to terminal queries (DA1/DA2, DECRPM, cursor position, OSC colors, DCS).
@@ -480,7 +470,6 @@ def start() -> None:
         print("tabs, if the page fails (detach: Ctrl+b d):\n" + "\n".join(map(attach_line, tabs)), flush=True)
 
 THREADS = [status_loop]
-TARGETS = {"term": term_target}
 POST = {
     "/agent": lambda q: start_agent(q.get("kind", ""), q.get("name", ""), q.get("extra", ""), q.get("agent", "")),
     "/shell": lambda q: start_shell(),

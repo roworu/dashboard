@@ -135,7 +135,7 @@ class RunTest(unittest.TestCase):
 
 
 class TextTest(unittest.TestCase):
-    """esc, toast, ago, span, form, inline."""
+    """esc, toast, ago, inline."""
 
     def test_esc(self) -> None:
         self.assertEqual(core.esc("<a href='x'>&"), "&lt;a href=&#x27;x&#x27;&gt;&amp;")
@@ -153,29 +153,15 @@ class TextTest(unittest.TestCase):
         self.assertEqual(core.ago(now - 600), "10 min ago")
         self.assertEqual(core.ago(now - 7300), "2 h ago")
 
-    def test_span(self) -> None:
-        self.assertEqual(core.span(40), "40 s")
-        self.assertEqual(core.span(89), "89 s")
-        self.assertEqual(core.span(120), "2 min")
-        self.assertEqual(core.span(7200), "2 h")
-        self.assertEqual(core.span(172800), "2 days")
-
-    def test_form(self) -> None:
-        f = core.form("/x", "Go", repo="a'b")
-        self.assertEqual(
-            f,
-            "<form action=/x class=act><input type=hidden name=repo value='a&#x27;b'><button>Go</button></form>",
-        )
-        f = core.form("/x", "Go", prompt_box=True, primary=True)
-        self.assertIn("<input name=extra", f)
-        self.assertIn("<button class=primary>Go</button>", f)
-
     def test_inline(self) -> None:
         with mock.patch.object(core, "EXTS", []):
             self.assertEqual(
                 core.inline("a <b> [x](http://u) c"),
                 'a &lt;b&gt; <a href="http://u" target=_blank>x</a> c',
             )
+            self.assertEqual(core.inline("[x](javascript:alert`1`)"), "[x](javascript:alert`1`)".replace("`1`", "<code>1</code>"))
+            self.assertEqual(core.inline("[x](DATA:text/html,hi)"), "[x](DATA:text/html,hi)")
+            self.assertIn('href="/kb/a"', core.inline("[x](/kb/a)"))
             self.assertEqual(
                 core.inline("`c` and **b**"), "<code>c</code> and <b>b</b>"
             )
@@ -366,12 +352,13 @@ class EventsTest(unittest.TestCase):
 
     def test_notify(self) -> None:
         v = core._state["version"]
-        with mock.patch.object(core, "NOTICES", []):
+        with mock.patch.object(core, "NOTICES", core.deque(maxlen=2)):
             core.notify("info", "T", "b")
-            self.assertEqual(
-                core.NOTICES, [{"kind": "info", "title": "T", "body": "b"}]
-            )
-        self.assertEqual(core._state["version"], v + 1)
+            self.assertEqual(core.NOTICES[-1], (core._state["notes"], {"kind": "info", "title": "T", "body": "b"}))
+            core.notify("info", "2")
+            core.notify("info", "3")
+            self.assertEqual(len(core.NOTICES), 2)  # old ones drop out
+        self.assertEqual(core._state["version"], v + 3)
 
 
 class ExtensionsTest(unittest.TestCase):
@@ -488,23 +475,6 @@ class ReloadTest(unittest.TestCase):
         token = core.TOKEN
         core.restore()
         self.assertEqual(core.TOKEN, token)
-
-    def test_restore_old_format(self) -> None:
-        saved = []
-        token = core.TOKEN
-        self.addCleanup(setattr, core, "TOKEN", token)
-        fd, path = tempfile.mkstemp()
-        os.write(fd, json.dumps({"token": "t1", "terms": [1]}).encode())
-        os.close(fd)
-        with (
-            mock.patch.dict(os.environ, {core.STATE_ENV: path}),
-            mock.patch.object(
-                core, "EXTS", [ext("terminals", restore_state=saved.append)]
-            ),
-        ):
-            core.restore()
-        self.assertEqual(core.TOKEN, "t1")
-        self.assertEqual(saved, [{"token": "t1", "terms": [1]}])
 
     def test_restore_bad(self) -> None:
         token = core.TOKEN

@@ -52,13 +52,13 @@ def task_list(repo: str | None = None, all: bool = False) -> str:
 
 def task_new(title: str, repo: str = "", status: str = "", tags: str = "", body: str = "") -> str:
     """Write a new task; return its number and path."""
-    res = work.item_new("task", title, scope_of(repo), status)
+    res = work.item_new(title, scope_of(repo), status)
     fail(res)
     p = ROOT / res["open"]
     body = body.strip("\n")
     text = p.read_text().replace("tags: []", f"tags: [{clean_tags(tags)}]")
     p.write_text(text.removesuffix("- [ ] \n") + (body + "\n" if body else "- [ ] \n"))
-    return f"#{front(text)['id']} {res['open']}"
+    return f"#{work.front(text)[0]['id']} {res['open']}"
 
 
 def task_status(task: str, state: str) -> str:
@@ -119,17 +119,6 @@ def link_home(scope: str, name: str, summary: str) -> None:
     home.write_text(work.touch_edited(f"{text}{sep}- [[{name}]]: {summary}\n"))
 
 
-def front(text: str) -> dict | None:
-    """Frontmatter keys and values, or None if there is none."""
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
-    return {
-        k.strip(): v.strip() for k, _, v in (l.partition(":") for l in lines[1:end])
-    }
-
-
 def fix_dates(p: Path, meta: dict, keys: tuple[str, ...]) -> list[str]:
     """Add missing frontmatter keys and set `edited` to the file time if that is later; return what changed."""
     text, out = p.read_text(), []
@@ -149,7 +138,7 @@ def fix_dates(p: Path, meta: dict, keys: tuple[str, ...]) -> list[str]:
 def check_task(p: Path, fix: bool) -> list[tuple[str, bool]]:
     """Problems of one task file: (text, fixed)."""
     out, text = [], p.read_text(errors="replace")
-    meta = front(text)
+    meta = work.front(text)[0]
     if not DATE.fullmatch(p.name):
         out.append(("name is not YYYY-MM-DD_topic-words.md", False))
     if meta is None:
@@ -181,7 +170,7 @@ def check_page(
 ) -> list[tuple[str, bool]]:
     """Problems of one knowledge base page: (text, fixed). Pages without frontmatter are sources and stay as they are."""
     p, out = ROOT / d["path"], []
-    meta = front(p.read_text(errors="replace"))
+    meta = work.front(p.read_text(errors="replace"))[0]
     if meta is None:
         return [
             (
@@ -217,7 +206,7 @@ def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]
     """Tasks with no number or a number another task has; fix numbers the ones without, oldest first."""
     out, seen, missing = {}, {}, []
     for p in paths:
-        meta = front(p.read_text(errors="replace")) or {}
+        meta = work.front(p.read_text(errors="replace"))[0] or {}
         if meta.get("id", "").isdigit():
             seen.setdefault(int(meta["id"]), []).append(p)
         else:
@@ -237,7 +226,7 @@ def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]
 def check(fix: bool = False) -> str:
     """Format problems of every task and page, one `path: problem` line each; fix repairs the safe ones."""
     out = []
-    tasks = [p for dirs in work.scopes().values() for s in ("open", "done") for p in sorted((ROOT / dirs["task"] / s).glob("*.md"))]
+    tasks = [p for d in work.scopes().values() for s in ("open", "done") for p in sorted((ROOT / d / s).glob("*.md"))]
     ids = check_ids(tasks, fix)
     for p in tasks:
         out += report(p.relative_to(ROOT).as_posix(), check_task(p, fix) + ids.get(p, []))
