@@ -6,6 +6,9 @@
 extensions = ["work", "repos", "github", "links", "claude", "pi", "terminals", "vscode", "ai", "settings"]
 agent = "claude"  # default agent until one is picked in the page (AI tab; saved in .dashboard/state.json)
 
+[ui]
+dir = ""  # take the page's CSS and JS from this folder (relative to the workspace) to try a UI copy; files it lacks come from web/
+
 [work]
 task_dir = ".dashboard/tasks"  # each has open/ and done/
 doc_dir = ".dashboard/docs"  # knowledge base: wiki pages (markdown, [[links]]) and files; each repo: <repo_dir>/<repo>/<doc_dir name>

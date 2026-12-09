@@ -45,7 +45,6 @@ def mcp_servers() -> list[dict] | str:
 AGENT.mcp = mcp_servers
 
 
-
 # ---- agent sessions started outside any dashboard (another terminal): listed, and moved into a tab on click ----
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"  # Claude Code writes <pid>.json per running session
 TMUX_DIR = Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}"
@@ -157,53 +156,3 @@ def resume_target(sid: str) -> Target:
 TARGETS = {"claude-session": resume_target}
 GET = {"/claude/outside": outside_json}
 POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", "")))}
-# Footer of the left tab bar (dark like the bar, white with the White page theme).
-CSS = """
-#outs{position:fixed;left:0;bottom:0;width:var(--tw,220px);z-index:5;background:#0f172a;border-top:1px solid #1e293b;border-right:1px solid #1e293b;font-size:12px}
-body.has-outs #tabs{padding-bottom:46px}
-#outs .otog{width:100%;display:flex;align-items:center;gap:6px;background:none;border:0;color:#94a3b8;font:inherit;padding:10px 14px;cursor:pointer;text-align:left}
-#outs .otog:hover{color:#e2e8f0}#outs .otog .i{width:12px;height:12px;margin-left:auto;transition:transform .15s}#outs.open .otog .i{transform:rotate(-90deg)}
-#outs .ol{max-height:50vh;overflow:auto;padding:6px 6px 4px;border-bottom:1px solid #1e293b}
-#outs .orow{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px}#outs .orow:hover{background:#1e293b}
-#outs .ot{flex:1;min-width:0;display:flex;flex-direction:column}#outs .tl,#outs .os{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#outs .tl{color:#e2e8f0}#outs .os{color:#64748b;font-size:11px}
-#outs .odot{flex:none;width:7px;height:7px;border-radius:50%;background:#475569}#outs .odot.busy{background:#f59e0b}
-#outs .mv{flex:none;font:inherit;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;cursor:pointer}
-#outs .mv:hover{border-color:#6366f1;color:#fff}#outs .mv:disabled{opacity:.6;cursor:default}
-body.white #outs,body.white #outs .ol{background:var(--n50);border-color:var(--n200)}body.white #outs .otog{color:var(--n500)}
-body.white #outs .otog:hover,body.white #outs .tl{color:var(--n900)}body.white #outs .orow:hover{background:var(--n100)}
-body.white #outs .mv{background:var(--surface);border-color:var(--n200);color:var(--n700)}body.white #outs .mv:hover{color:var(--n900)}"""
-JS = r"""
-// Agent sessions running outside any dashboard: a count at the bottom of the tab bar; click to list them.
-// Move = stop it there and resume it here in a new tab.
-const outs = {open: false, list: [], key: ''};
-const outsEl = document.createElement('div'); outsEl.id = 'outs'; outsEl.hidden = true; document.body.append(outsEl);
-function renderOuts() {
-  const n = outs.list.length;
-  if (!n) outs.open = false;
-  outsEl.hidden = !n; outsEl.classList.toggle('open', outs.open); document.body.classList.toggle('has-outs', !!n);
-  outsEl.innerHTML = (outs.open ? '<div class=ol>' + outs.list.map(s => `<div class=orow title="${esc(s.cwd)}"><span class="odot ${esc(s.status)}"></span>`
-      + `<span class=ot><span class=tl>${esc(s.name)}</span><span class=os>${esc(AGENTS[s.agent]?.label || s.agent)} · ${esc(s.cwd)}${s.status === '?' ? '' : ' · ' + esc(s.status)} · started ${esc(s.started)}</span></span>`
-      + `<button class=mv data-sid="${esc(s.sid)}" data-agent="${esc(s.agent)}" data-busy="${s.status === 'busy' ? 1 : 0}" title="stop it there and resume it in a tab here">Move</button></div>`).join('') + '</div>' : '')
-    + `<button class=otog title="agent sessions not in a dashboard tab">${n} outside session${n === 1 ? '' : 's'}<i class="i i-chev"></i></button>`;
-}
-async function loadOuts() {
-  try { outs.list = await (await fetch('/claude/outside')).json(); } catch (e) { return; }
-  const key = JSON.stringify(outs.list.map(s => [s.sid, s.name, s.status, s.started]));
-  if (key !== outs.key) { outs.key = key; renderOuts(); }  // no repaint while nothing changed (keeps a pending Move)
-}
-loadOuts(); setInterval(loadOuts, 5000);
-outsEl.addEventListener('click', e => {
-  e.stopPropagation();  // the document click handler would close the confirm popover at once
-  if (e.target.closest('.otog')) { outs.open = !outs.open; renderOuts(); return; }
-  const b = e.target.closest('.mv'); if (!b) return;
-  const go = async () => {
-    b.disabled = true; b.textContent = 'moving…';
-    const r = await post('/claude/stop', {sid: b.dataset.sid});
-    if (r.ok) await handle(await post('/agent', {kind: 'claude-session', name: b.dataset.sid, agent: b.dataset.agent}));
-    else handle(r);
-    outs.key = ''; loadOuts();
-  };
-  if (b.dataset.busy === '1') confirmClose(b, b.closest('.orow'), go); else go();
-});
-"""

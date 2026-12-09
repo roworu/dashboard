@@ -78,9 +78,9 @@ vendored for the grid).
 
 ## Extensions
 
-Each feature is one file in `dash/ext/` (Python, CSS and JS together), enabled by the `extensions` list. Agents are
+Each feature is a Python file in `dash/ext/` with its CSS and JS in `web/<name>.css` and `web/<name>.js`, enabled by the `extensions` list. Agents are
 extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI agent picks the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`); the MCP servers panel (`ai.mcp`) shows them in one row per installed agent. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
-hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
+hooks, self-reload) and `dash/page.py` (page shell and constants; its CSS and JS are `web/page.css`, `page.js`, `board.js`, `end.js`). A change in `dash/` restarts the server; a change in `web/` only reloads open pages. `web/API.md` lists the routes, panel data and events the page uses. To try a UI copy against the same server, set `[ui] dir` to its folder; files it lacks come from `web/`.
 
 ## AI agent
 

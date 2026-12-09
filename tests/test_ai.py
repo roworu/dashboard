@@ -626,34 +626,31 @@ class AgentCmd(Base):
 
 
 class Mcp(unittest.TestCase):
-    """mcp_html: one row per installed agent that lists MCP servers."""
+    """mcp_servers: one entry per installed agent that lists MCP servers."""
 
     def agents(self, **res) -> dict:
         return {n: core.Agent(n, n.title(), lambda t, p: [], (n,), mcp=(lambda r=r: r)) for n, r in res.items()}
 
-    def html(self, ags: dict, have=("a", "b")) -> str:
+    def data(self, ags: dict, have=("a", "b")) -> dict:
         core._cache.clear()
         self.addCleanup(core._cache.clear)
         with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", side_effect=lambda c: c in have):
-            return ai.mcp_html(True)
+            return ai.mcp_servers(True)
 
     def test_rows(self) -> None:
-        h = self.html(self.agents(
-            a=[{"name": "fs", "ok": True, "detail": "up"}, {"name": "<x>", "ok": False, "detail": "down"}],
-            b=[], c=[{"name": "hidden", "ok": True, "detail": ""}]))
-        self.assertIn("<b>A</b><div><span class='badge ok' title='up'>fs</span><details><summary class=meta>1 not connected</summary>"
-                      "<span class='badge dim' title='down'>&lt;x&gt;</span></details>", h)
-        self.assertIn("<b>B</b><div><span class=meta>none</span>", h)
-        self.assertNotIn("hidden", h)  # c is not installed
+        fs = [{"name": "fs", "ok": True, "detail": "up"}]
+        d = self.data(self.agents(a=fs, b=[], c=[{"name": "hidden", "ok": True, "detail": ""}]))
+        self.assertEqual(d, {"agents": [{"label": "A", "servers": fs}, {"label": "B", "servers": []}]})  # c is not installed
 
     def test_error_and_none(self) -> None:
-        self.assertIn("<pre class=err>boom &lt;</pre>", self.html(self.agents(a="boom <")))
-        self.assertIn("No installed agent", self.html({}))
+        self.assertEqual(self.data(self.agents(a="boom")), {"agents": [{"label": "A", "error": "boom"}]})
+        self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
 
     def test_source(self) -> None:
-        with mock.patch.object(ai, "mcp_html", return_value="x") as m:
-            self.assertEqual(core.SOURCES["ai.mcp"].fn({"fresh": True}), {"html": "x"})
+        with mock.patch.object(ai, "mcp_servers", return_value={"agents": []}) as m:
+            self.assertEqual(core.SOURCES["ai.mcp"].fn({"fresh": True}), {"agents": []})
         m.assert_called_once_with(True)
+        self.assertEqual(core.SOURCES["ai.mcp"].viz, "mcp")
         self.assertNotIn("claude.mcp", core.SOURCES)
 
 

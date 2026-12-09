@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import shutil
 import types
 import unittest
 import urllib.parse
@@ -65,6 +67,23 @@ class HelpersTest(unittest.TestCase):
         )
         with self.assertRaises(KeyError):
             page.hbtn("nope", "", "")
+
+
+class WebTest(unittest.TestCase):
+    """Page files: [ui] dir first, then web/."""
+
+    def test_override_and_fallback(self) -> None:
+        ui = WS / "ui-copy"
+        ui.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, ui)
+        (ui / "links.js").write_text("// copy")
+        with mock.patch.object(core, "WEB_DIRS", [ui, core.TOOLS / "web"]):
+            self.assertEqual(page.web("links.js"), "// copy")
+            self.assertIn("hooks.viz.repos", page.web("repos.js"))  # not in the copy: from web/
+            self.assertEqual(page.web("nope.js"), "")
+            t = float(core.web_build()) + 5
+            os.utime(ui / "links.js", (t, t))
+            self.assertEqual(core.web_build(), str(t))
 
 
 class ShellTest(unittest.TestCase):

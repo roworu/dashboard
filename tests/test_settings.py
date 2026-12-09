@@ -12,8 +12,10 @@ class Page(unittest.TestCase):
         self.assertEqual(settings.PAGE["id"], "settings")
         self.assertEqual(settings.PAGE["label"], "Settings")
         self.assertIn("id=setpage", settings.PAGE["html"])
-        self.assertIn("hooks.settings", settings.JS)
-        self.assertIn("main#settings", settings.CSS)
+        from dash import page
+
+        self.assertIn("hooks.settings", page.web("settings.js"))
+        self.assertIn("main#settings", page.web("settings.css"))
         self.assertIn(settings, core.EXTS)
 
     def test_rendered(self) -> None:

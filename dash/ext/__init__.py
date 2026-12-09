@@ -5,7 +5,7 @@ Every name below is optional; core and page.py pick up what a module defines.
 Python (server):
   conf(__name__)            its table from dashboard.toml (core.conf)
   SOURCES                   {key: core.Source}: data for panels on boards (dash/boards.py), as "<extension>.<key>";
-                            Source.fn(options) returns the data its visualization draws (shapes in page.py BOARD_JS);
+                            Source.fn(options) returns the data its visualization draws (shapes in web/API.md);
                             options["fresh"] asks to skip caches; Source.board puts it on a default board
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
@@ -20,7 +20,9 @@ Python (server):
   STATIC                    {path: content type} files served under /vendor/, from <workspace>/.dashboard, vendor/ or the assets dir
 
 Page (browser):
-  CSS, JS                   added after the core page CSS/JS; JS sees core globals ($, post, handle, show, hooks, ...)
+  web/<name>.css, .js        its CSS and JS (name = module name), added after the core page's web/page.css, page.js, board.js;
+                            JS sees core globals ($, post, handle, show, hooks, ...)
+  JS                        JS built in Python, put before web/<name>.js (constants like GH_SVG)
   ASSETS                    vendor files to load: "x.css" as <link>, "x.js" as <script>
   ICONS                     {name: svg path} for header buttons and pages
   GLYPHS                    {name: svg path} for <i class="i i-name"></i>

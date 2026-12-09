@@ -236,51 +236,23 @@ class InfoTest(unittest.TestCase):
 
 
 class RowTest(unittest.TestCase):
-    """One PR row and its parts."""
+    """One PR and its parts."""
 
-    def test_status_full(self) -> None:
-        out = github.pr_status(pr(mergeable="CONFLICTING"))
-        self.assertIn("✓ approved", out)
-        self.assertIn("✓ checks", out)
-        self.assertIn("⚠ conflict", out)
-        self.assertIn("+10", out)
-        self.assertIn("−2</b> · 3 files", out)
-        self.assertIn("i-msg'></i>4", out)
+    def test_item(self) -> None:
+        d = github.pr_item(pr(mergeable="CONFLICTING"))
+        seen = d.pop("seen")
+        self.assertEqual(seen, github.pr_state(pr(mergeable="CONFLICTING")))
+        self.assertEqual(d, {
+            "name": "acme/app#7", "title": "Fix ABC-1 <bug>", "url": "https://github.com/acme/app/pull/7", "st": "open",
+            "repo": "app", "number": 7, "who": "ann", "head": "fix", "base": "main", "updated": "5 min ago",
+            "review": "APPROVED", "checks": "SUCCESS", "conflict": True, "add": 10, "del": 2, "files": 3, "comments": 4,
+            "last": {"url": "https://github.com/acme/app/pull/7#r1", "who": "cat", "when": "10 min ago", "text": "approved"},
+        })
 
-    def test_status_variants(self) -> None:
-        def commit(state: str | None) -> dict:
-            return {
-                "nodes": [
-                    {
-                        "commit": {
-                            "statusCheckRollup": {"state": state} if state else None
-                        }
-                    }
-                ]
-            }
-
-        self.assertIn(
-            "✗ changes requested",
-            github.pr_status(pr(reviewDecision="CHANGES_REQUESTED")),
-        )
-        self.assertIn(
-            "○ needs review", github.pr_status(pr(reviewDecision="REVIEW_REQUIRED"))
-        )
-        self.assertIn("✗ checks", github.pr_status(pr(commits=commit("FAILURE"))))
-        self.assertIn("✗ checks", github.pr_status(pr(commits=commit("ERROR"))))
-        self.assertIn("● checks", github.pr_status(pr(commits=commit("PENDING"))))
-        out = github.pr_status(
-            pr(reviewDecision=None, commits=commit(None), totalCommentsCount=0)
-        )
-        self.assertNotIn("checks", out)
-        self.assertNotIn("review'", out)
-        self.assertNotIn("i-msg", out)
-        self.assertNotIn("checks", github.pr_status(pr(commits={"nodes": []})))
-
-    def test_last_comment_newest(self) -> None:
-        out = github.pr_last_comment(pr())
-        self.assertIn("<b>cat</b> · 10 min ago", out)
-        self.assertIn("approved", out)  # empty review body: its state
+    def test_item_draft_and_merged(self) -> None:
+        self.assertEqual(github.pr_item(pr(isDraft=True))["st"], "draft")
+        d = github.pr_item(pr(state="MERGED", author=None, reviewDecision=None, commits={"nodes": []}))
+        self.assertEqual((d["st"], d["who"], d["review"], d["checks"]), ("merged", "?", "", ""))
 
     def test_last_comment_text(self) -> None:
         p = pr(
@@ -296,9 +268,8 @@ class RowTest(unittest.TestCase):
                 ]
             }
         )
-        out = github.pr_last_comment(p)
-        self.assertIn("<b>bob</b>", out)
-        self.assertIn("looks good", out)
+        c = github.pr_last_comment(p)
+        self.assertEqual((c["who"], c["text"]), ("bob", "looks good"))
         long = pr(
             comments={
                 "nodes": [
@@ -312,18 +283,14 @@ class RowTest(unittest.TestCase):
             },
             reviews={"nodes": []},
         )
-        out = github.pr_last_comment(long)
-        self.assertIn("<b>?</b>", out)
-        self.assertIn("x" * 160 + "…", out)
+        c = github.pr_last_comment(long)
+        self.assertEqual((c["who"], c["text"]), ("?", "x" * 160 + "…"))
 
     def test_last_comment_none(self) -> None:
-        self.assertEqual(
-            github.pr_last_comment(pr(comments={"nodes": []}, reviews={"nodes": []})),
-            "",
-        )
+        self.assertIsNone(github.pr_last_comment(pr(comments={"nodes": []}, reviews={"nodes": []})))
 
     def test_state(self) -> None:
-        s = json.loads(github.pr_state(pr(mergeable="CONFLICTING")))
+        s = github.pr_state(pr(mergeable="CONFLICTING"))
         self.assertEqual(
             s,
             {
@@ -345,37 +312,17 @@ class RowTest(unittest.TestCase):
             reviewDecision=None,
         )
         self.assertEqual(
-            json.loads(github.pr_state(p)),
+            github.pr_state(p),
             {"c": "", "ca": "", "m": "", "mw": "", "k": "", "r": "", "x": False},
         )
 
-    def test_row(self) -> None:
-        out = github.pr_row(pr())
-        self.assertIn("data-pr='acme/app#7'", out)
-        self.assertIn("class='pst open'", out)
-        self.assertIn("Fix ABC-1 &lt;bug&gt;", out)
-        self.assertIn("app #7", out)
-        self.assertIn("github.com/ann.png", out)
-        self.assertIn("<code>fix</code> → <code>main</code>", out)
-        self.assertIn("5 min ago", out)
-        self.assertNotIn("pst-l", out)
-        self.assertIn("action=/agent", out)
-        self.assertIn("action=/code", out)
-
-    def test_row_draft_and_merged(self) -> None:
-        self.assertIn(
-            "<span class='pst-l draft'>draft</span>", github.pr_row(pr(isDraft=True))
-        )
-        out = github.pr_row(pr(state="MERGED", author=None))
-        self.assertIn("pst-l merged", out)
-        self.assertIn("github.com/?.png", out)
-
-    def test_buttons_off(self) -> None:
+    def test_buttons(self) -> None:
+        self.assertEqual(github.buttons(), {"agent": True, "code": True})
         with (
             mock.patch.object(github, "agent", return_value=None),
             mock.patch.object(github, "enabled", return_value=False),
         ):
-            self.assertEqual(github.pr_buttons("acme/app#7"), "")
+            self.assertEqual(github.buttons(), {"agent": False, "code": False})
 
 
 class ListTest(unittest.TestCase):
@@ -398,14 +345,10 @@ class ListTest(unittest.TestCase):
             github.pr_query("is:pr", 5)
 
     def test_not_logged_in(self) -> None:
-        with mock.patch.object(
-            github, "run", return_value=(1, "gh auth login <required>")
-        ):
-            self.assertEqual(
-                github.prs_html(), "<p class=err>gh: gh auth login &lt;required&gt;</p>"
-            )
+        with mock.patch.object(github, "run", return_value=(1, "gh auth login <required>")):
+            self.assertEqual(github.prs_data(), {"gh_error": "gh auth login <required>"})
 
-    def test_html(self) -> None:
+    def test_data(self) -> None:
         fake = Runs(
             [
                 ("api user", (0, "ann")),
@@ -418,17 +361,17 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "ORG", "acme"),
             mock.patch.object(github, "USER", "ann"),
         ):
-            out = github.prs_html()
-        self.assertIn("Involving me (1)", out)
-        self.assertIn("Awaiting my review (0)", out)
-        self.assertIn("<tr><td class=meta>none</td></tr>", out)
-        self.assertIn("data-me='ann'", out)
-        self.assertNotIn("class=err", out)
+            d = github.prs_data()
+        self.assertEqual((d["user"], d["want"], d["agent"], d["code"]), ("ann", "", True, True))
+        mine, review = d["groups"]
+        self.assertEqual((mine["key"], mine["label"], [p["name"] for p in mine["prs"]], mine["hidden"]),
+                         ("mine", "Involving me", ["acme/app#7"], []))
+        self.assertEqual((review["key"], review["label"], review["prs"]), ("review", "Awaiting my review", []))
         self.assertIn(
             "q=org:acme is:pr is:open involves:ann sort:updated-desc", fake.calls[1]
         )
 
-    def test_html_wrong_user_and_error(self) -> None:
+    def test_data_wrong_user_and_error(self) -> None:
         fake = Runs(
             [
                 ("api user", (0, "bob")),
@@ -441,13 +384,12 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "ORG", ""),
             mock.patch.object(github, "USER", "ann"),
         ):
-            out = github.prs_html()
-        self.assertIn("logged in as <b>bob</b>, not ann", out)
-        self.assertIn("<p class=err>rate limited</p>", out)
-        self.assertNotIn("Involving me", out)
+            d = github.prs_data()
+        self.assertEqual((d["user"], d["want"]), ("bob", "ann"))
+        self.assertEqual(d["groups"][0], {"key": "mine", "error": "rate limited"})
         self.assertIn("q=is:pr is:open involves:bob", " ".join(fake.calls[1]))
 
-    def test_html_hidden(self) -> None:
+    def test_data_hidden(self) -> None:
         other = pr(number=8, title="Other <x>")
         fake = Runs(
             [
@@ -461,33 +403,11 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "USER", ""),
             mock.patch.object(github, "setting", return_value=["acme/app#7"]),
         ):
-            out = github.prs_html()
-        mine, review = out.split("data-g=pr-review")
-        self.assertIn("Involving me (1)", mine)
-        self.assertIn("data-pr='acme/app#8'", mine)
-        self.assertNotIn("data-pr='acme/app#7'", mine)
-        self.assertIn("<summary class=btn>Show hidden (1)</summary>", mine)
-        self.assertIn("<div class=prhr data-hid='acme/app#7'><b>acme/app#7</b>", mine)
-        self.assertIn("<span class=meta>Fix ABC-1 &lt;bug&gt;</span>", mine)
-        self.assertIn("<form action=/prhide class=act><input type=hidden name=pr value='acme/app#7'><button>Show</button>", mine)
-        self.assertEqual(mine.count("title='hide from this list'"), 1)
-        # "Awaiting my review" keeps the PR and has no Hide button
-        self.assertIn("Awaiting my review (1)", review)
-        self.assertIn("data-pr='acme/app#7'", review)
-        self.assertNotIn("prhid", review)
-        self.assertNotIn("/prhide", review)
-
-    def test_hidden_html_empty(self) -> None:
-        self.assertEqual(github.pr_hidden_html([]), "")
-
-    def test_row_hide(self) -> None:
-        self.assertNotIn("/prhide", github.pr_row(pr()))
-        out = github.pr_row(pr(), True)
-        self.assertIn(
-            "<form action=/prhide class=act><input type=hidden name=pr value='acme/app#7'>"
-            "<input type=hidden name=hide value=1><button title='hide from this list'>",
-            out,
-        )
+            mine, review = github.prs_data()["groups"]
+        self.assertEqual([p["name"] for p in mine["prs"]], ["acme/app#8"])
+        self.assertEqual(mine["hidden"], [{"name": "acme/app#7", "title": "Fix ABC-1 <bug>"}])
+        # "Awaiting my review" keeps the PR
+        self.assertEqual(([p["name"] for p in review["prs"]], review["hidden"]), (["acme/app#7"], []))
 
     def test_hide_and_show(self) -> None:
         state = WS / "hide-state.json"
@@ -506,8 +426,8 @@ class ListTest(unittest.TestCase):
             self.assertEqual(core.setting(github.HIDDEN), ["a/b#1"])
 
     def test_source(self) -> None:
-        with mock.patch.object(github, "prs_html", return_value="X"):
-            self.assertEqual(github.SOURCES["prs"].fn({}), {"html": "X"})
+        with mock.patch.object(github, "prs_data", return_value={"groups": []}):
+            self.assertEqual(github.SOURCES["prs"].fn({}), {"groups": []})
 
 
 class SearchTest(unittest.TestCase):
@@ -525,13 +445,14 @@ class SearchTest(unittest.TestCase):
         self.assertIn("o=acme", args)
         self.assertIn("r=app", args)
         self.assertIn("n=7", args)
-        self.assertIn("data-pr='acme/app#7'", out["html"])
+        self.assertEqual([p["name"] for p in out["prs"]], ["acme/app#7"])
+        self.assertEqual((out["agent"], out["code"]), (True, True))
 
     def test_name(self) -> None:
         with mock.patch.object(github, "run", return_value=(0, self.one(None))):
             self.assertEqual(
                 github.pr_search("acme/app#9"),
-                {"html": "<p class=meta>No PR found.</p>"},
+                {"prs": [], "agent": True, "code": True},
             )
 
     def test_repo_missing(self) -> None:
@@ -539,7 +460,7 @@ class SearchTest(unittest.TestCase):
             github, "run", return_value=(0, json.dumps({"data": None}))
         ):
             self.assertEqual(
-                github.pr_search("acme/app#9")["html"], "<p class=meta>No PR found.</p>"
+                github.pr_search("acme/app#9")["prs"], []
             )
 
     def test_not_found(self) -> None:
@@ -547,18 +468,18 @@ class SearchTest(unittest.TestCase):
             github, "run", return_value=(1, "GraphQL: Could not resolve (NOT_FOUND)")
         ):
             self.assertEqual(
-                github.pr_search("acme/app#9")["html"], "<p class=meta>No PR found.</p>"
+                github.pr_search("acme/app#9")["prs"], []
             )
 
     def test_error(self) -> None:
         with mock.patch.object(github, "run", return_value=(1, "HTTP 500")):
             self.assertEqual(
-                github.pr_search("acme/app#9"), {"html": "<p class=err>HTTP 500</p>"}
+                github.pr_search("acme/app#9"), {"error": "HTTP 500"}
             )
 
     def test_bad_json(self) -> None:
         with mock.patch.object(github, "run", return_value=(0, "nope")):
-            self.assertIn("class=err", github.pr_search("acme/app#9")["html"])
+            self.assertIn("error", github.pr_search("acme/app#9"))
 
     def test_words(self) -> None:
         with (
@@ -570,7 +491,7 @@ class SearchTest(unittest.TestCase):
             out = github.pr_search("fix login")
         self.assertIn("q=org:acme is:pr fix login sort:updated-desc", r.call_args[0][0])
         self.assertIn("n=10", r.call_args[0][0])
-        self.assertTrue(out["html"].startswith("<table class=prs>"))
+        self.assertEqual(out["prs"][0]["name"], "acme/app#7")
 
 
 class TargetTest(unittest.TestCase):

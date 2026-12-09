@@ -1,0 +1,16 @@
+
+table.repos td{padding:9px 6px;vertical-align:middle}table.repos td:first-child{width:100%;max-width:0}
+.rh{display:flex;align-items:center;gap:8px;min-width:0}.rn{font-size:13.5px;white-space:nowrap}
+.rdot{flex:none;width:9px;height:9px;border-radius:50%;background:#22c55e}.rdot.warn{background:#f59e0b}.rdot.bad{background:#ef4444}.rdot.dim{background:#94a3b8}
+.rb{margin-left:auto;display:flex;gap:4px;flex:none}.rb .badge{margin:0}
+details.rc{margin:3px 0 0 17px}details.rc>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rc code{font:11px "JetBrainsMono NF",ui-monospace,monospace;opacity:.8}.rw{opacity:.75}
+select.branch{min-width:0;max-width:220px;font-size:12px;padding:1px 4px;border:1px solid transparent;border-radius:6px;background:#f1f5f9;cursor:pointer}select.branch:hover{border-color:#cbd5e1}
+details.rpop{position:relative;min-width:0}details.rpop>summary{list-style:none;cursor:pointer;display:flex;gap:4px;align-items:center}details.rpop>summary::-webkit-details-marker{display:none}
+details.rc>summary{display:block}details.rname{flex:none}.rb details.rpop .badge{cursor:pointer}
+.rpb{position:absolute;top:100%;left:0;z-index:3;margin-top:4px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:4px 10px 8px;width:max-content;max-width:min(520px,80vw);box-shadow:0 4px 14px #0f172a1f;color:inherit;font-size:12px}
+.rb .rpb{left:auto;right:0}.rpb h5{margin:6px 0 2px;font-size:11.5px}.rpb pre{margin:0;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto}.rpb p{margin:6px 0 0}
+table.repos td.acts .act{display:inline-flex;margin:0 0 0 4px}tr.r-bad td:first-child{box-shadow:inset 3px 0 #ef4444}table.repos td:first-child{padding-left:10px}
+.rstat{display:inline-flex;align-items:center;gap:6px}.rstat .spin{width:10px;height:10px;border:2px solid #94a3b8;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@media (prefers-color-scheme:dark){
+select.branch{background:#202023;color:#e2e8f0}select.branch:hover{border-color:#38383b}.rpb{background:#1a1a1d;border-color:#38383b}
+}

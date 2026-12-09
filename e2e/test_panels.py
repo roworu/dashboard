@@ -681,6 +681,6 @@ class BoardsFileTest(PageTest):
 
     def test_bad_requests(self) -> None:
         r = self.page.evaluate("fetch('/data?src=links.links&opts=%7Bbad').then(r => r.json())")
-        self.assertIn("html", r)
+        self.assertIn("items", r)
         r = self.post("/boards/save", {"boards": "nope"})
         self.assertEqual(r["toast"]["title"], "Boards not saved")

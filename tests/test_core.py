@@ -584,18 +584,25 @@ class ReloadTest(unittest.TestCase):
 
     def test_watch_self(self) -> None:
         notes = []
+
+        def stop() -> None:
+            notes.append(core.WEB)  # the web/ change was taken without a restart
+            raise Stop
+
         with (
             mock.patch.object(core, "build", side_effect=list("aabcccdd")),
+            mock.patch.object(core, "web_build", side_effect=["w1"] + ["w2"] * 9),
+            mock.patch.object(core, "WEB", "w0"),
             mock.patch.object(core.time, "sleep"),
             mock.patch.object(core, "check_code", side_effect=["err", None]),
             mock.patch.object(
                 core, "notify", side_effect=lambda k, t, b="": notes.append((k, b))
             ),
-            mock.patch.object(core, "exec_self", side_effect=Stop),
+            mock.patch.object(core, "exec_self", side_effect=stop),
             self.assertRaises(Stop),
         ):
             core.watch_self()
-        self.assertEqual(notes, [("err", "err"), ("info", "Terminals are kept.")])
+        self.assertEqual(notes, [("err", "err"), ("info", "Terminals are kept."), "w2"])
 
 
 class HttpTest(unittest.TestCase):
@@ -701,7 +708,7 @@ class HttpTest(unittest.TestCase):
                 buf += f.readline()
             self.assertIn(b"text/event-stream", buf)
             self.assertIn(
-                b"event: hello\ndata: " + json.dumps({"build": core.BUILD}).encode(),
+                b"event: hello\ndata: " + json.dumps({"build": core.BUILD, "web": core.WEB}).encode(),
                 buf,
             )
             core.notify("info", "hi")
@@ -709,6 +716,13 @@ class HttpTest(unittest.TestCase):
             while b"event: notice" not in buf:
                 buf += f.readline()
             self.assertIn(b'"title": "hi"', f.readline())
+            with mock.patch.object(core, "WEB", "new"):  # a web/ change: hello again, so the page reloads
+                with core.COND:
+                    core.bump()
+                buf = b""
+                while b"event: hello" not in buf:
+                    buf += f.readline()
+                self.assertIn(b'"web": "new"', f.readline())
             f.close()
             s.close()
             core.notify("info", "after close")  # the stream ends on the broken pipe

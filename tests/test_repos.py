@@ -107,22 +107,6 @@ class BranchTest(GitCase):
         self.assertEqual(sorted(local), ["local-only", "main"])
         self.assertEqual(remote, ["origin/feature"])
 
-    def test_select(self) -> None:
-        out = repos.branch_select(self.app)
-        self.assertIn("data-repo='app'", out)
-        self.assertIn("<option selected>main</option>", out)
-        self.assertIn(
-            "<optgroup label='remote only'><option>origin/feature</option>", out
-        )
-        self.assertNotIn("detached", out)
-
-    def test_select_detached_no_remote(self) -> None:
-        git(self.app, "checkout", "-q", "--detach")
-        with mock.patch.object(repos, "branches", return_value=("", ["main"], [])):
-            out = repos.branch_select(self.app)
-        self.assertIn("(detached)", out)
-        self.assertNotIn("remote only", out)
-
     def test_checkout_local(self) -> None:
         r = repos.POST["/checkout"]({"repo": "app", "branch": "local-only"})
         self.assertEqual(r["toast"]["kind"], "ok")
@@ -180,69 +164,40 @@ class RowTest(GitCase):
     """One repo row."""
 
     def test_up_to_date(self) -> None:
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-ok", out)
-        self.assertIn("✓ up to date", out)
-        self.assertIn("add a.txt", out)
-        self.assertIn("data-k='app:branch'><summary><b class=rn>app</b>", out)
-        self.assertIn("<pre>main\nHEAD ", out)
-        self.assertIn(f"<h5>Folder</h5><pre>{self.app}</pre>", out)
-        self.assertIn("data-k='app:commit'", out)
-        self.assertIn("Author: Ann &lt;ann@x.test&gt;", out)
-        self.assertNotIn("data-k='app:changes'", out)
-        self.assertIn("· Ann ·", out)
-        self.assertNotIn("action=/pull", out)
-        self.assertIn("action=/agent", out)
-        self.assertIn("action=/code", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual(r["lvl"], "ok")
+        self.assertEqual((r["name"], r["path"], r["head"], r["upstream"]), ("app", str(self.app), "main", "origin/main"))
+        self.assertEqual(r["oid"], git(self.app, "rev-parse", "HEAD"))
+        self.assertEqual((r["ahead"], r["behind"], r["tracking"], r["fetch"]), (0, 0, True, None))
+        self.assertEqual(r["branch"], {"cur": "main", "local": ["main"], "remote": []})
+        self.assertEqual((r["commit"]["subj"], r["commit"]["who"], r["commit"]["mail"]), ("add a.txt", "Ann", "ann@x.test"))
+        self.assertEqual((r["staged"], r["unstaged"], r["untracked"], r["conflicts"], r["stash"]), ([], [], [], [], 0))
 
     def test_behind(self) -> None:
         self.push_new("b.txt")
         git(self.app, "fetch", "-q")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-bad", out)
-        self.assertIn("↓ 1 behind", out)
-        self.assertIn("<h5>Incoming (1)</h5><pre>", out)
-        self.assertIn("add b.txt · Ann", out)
-        self.assertNotIn("Outgoing", out)
-        self.assertIn("action=/pull", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["behind"], r["outgoing"]), ("bad", 1, []))
+        self.assertRegex(r["incoming"][0], r"^\w+ add b.txt · Ann, ")
 
     def test_ahead_dirty(self) -> None:
         commit(self.app, "c.txt")
         (self.app / "a.txt").write_text("changed")
         (self.app / "u.txt").write_text("new")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-warn", out)
-        self.assertIn("↑ 1 ahead", out)
-        self.assertIn("● 1 modified", out)
-        self.assertIn("? 1 untracked", out)
-        self.assertIn("<h5>Modified (1)</h5><pre>M a.txt</pre><h5>Untracked (1)</h5><pre>u.txt</pre>", out)
-        self.assertIn("<h5>Outgoing (1)</h5><pre>", out)
-        self.assertIn("add c.txt · Ann", out)
-        self.assertNotIn("staged", out)
-        self.assertNotIn("up to date", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["ahead"], r["unstaged"], r["untracked"], r["staged"]), ("warn", 1, ["M a.txt"], ["u.txt"], []))
+        self.assertRegex(r["outgoing"][0], r"^\w+ add c.txt · Ann, ")
 
     def test_no_upstream(self) -> None:
         git(self.home, "init", "-q", "solo")
-        out = repos.repo_row(self.home / "solo")
-        self.assertIn("class=r-dim", out)
-        self.assertIn("no upstream", out)
-        self.assertIn("none: this branch tracks nothing", out)
-        self.assertIn("last fetch: not yet", out)
+        r = repos.repo_row(self.home / "solo")
+        self.assertEqual((r["lvl"], r["tracking"], r["upstream"], r["fetch"]), ("dim", False, "", None))
 
     def test_fetch_failed(self) -> None:
         repos._fetched["app"] = (time.time(), False, "could not read <host>")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-bad", out)
-        self.assertIn("<span class='badge bad'>fetch failed</span>", out)
-        self.assertIn("<h5>Fetch error</h5><pre>could not read &lt;host&gt;</pre>", out)
-        self.assertIn("last fetch: just now", out)
-
-    def test_no_buttons(self) -> None:
-        with (
-            mock.patch.object(repos, "agent", return_value=None),
-            mock.patch.object(repos, "enabled", return_value=False),
-        ):
-            self.assertIn("<td class=acts></td>", repos.repo_row(self.app))
+        r = repos.repo_row(self.app)
+        self.assertEqual(r["lvl"], "bad")
+        self.assertEqual(r["fetch"], {"ago": "just now", "ok": False, "error": "could not read <host>"})
 
     def test_cached_row(self) -> None:
         with mock.patch.object(
@@ -252,8 +207,8 @@ class RowTest(GitCase):
             self.assertEqual(repos.cached_row(self.app), "one")
             commit(self.app, "c.txt")  # git's files change
             self.assertEqual(repos.cached_row(self.app), "two")
-            sig, _, html = repos._rows["app"]
-            repos._rows["app"] = (sig, time.time() - repos.ROW_TTL - 1, html)
+            sig, _, row = repos._rows["app"]
+            repos._rows["app"] = (sig, time.time() - repos.ROW_TTL - 1, row)
             self.assertEqual(repos.cached_row(self.app), "three")
         self.assertEqual(r.call_count, 3)
 
@@ -272,20 +227,15 @@ class RowTest(GitCase):
         git(self.app, "stash", "-q")
         git(self.app, "stash", "apply", "-q")
         git(self.app, "add", "a.txt")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-warn", out)
-        self.assertIn("+ 1 staged", out)
-        self.assertIn("≡ 1 stashed", out)
-        self.assertIn("<h5>Stashes (1)</h5><pre>stash@{0} WIP on main", out)
-        self.assertIn("✓ up to date", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["staged"], r["stash"]), ("warn", ["M a.txt"], 1))
+        self.assertTrue(r["stashes"][0].startswith("stash@{0} WIP on main"))
 
     def test_stash_only(self) -> None:
         (self.app / "a.txt").write_text("wip")
         git(self.app, "stash", "-q")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-ok", out)
-        self.assertIn("≡ 1 stashed", out)
-        self.assertNotIn("modified", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["stash"], r["unstaged"]), ("ok", 1, []))
 
     def test_conflicts(self) -> None:
         git(self.app, "switch", "-qc", "side")
@@ -297,43 +247,48 @@ class RowTest(GitCase):
         commit(self.app, "b.txt", "side")
         with self.assertRaises(subprocess.CalledProcessError):
             git(self.app, "merge", "-q", "main")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-bad", out)
-        self.assertIn("⚠ 2 conflicts", out)
-        self.assertIn("<h5>Conflicts (2)</h5><pre>a.txt\nb.txt</pre>", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["conflicts"]), ("bad", ["a.txt", "b.txt"]))
         git(self.app, "add", "b.txt")
-        self.assertIn("⚠ 1 conflict<", repos.repo_row(self.app))
+        self.assertEqual(repos.repo_row(self.app)["conflicts"], ["a.txt"])
 
     def test_detached_and_body(self) -> None:
         (self.app / "a.txt").write_text("y")
         git(self.app, "commit", "-qam", "subject line", "-m", "body <b>text</b>")
         git(self.app, "checkout", "-q", "--detach")
         oid = git(self.app, "rev-parse", "HEAD")
-        out = repos.repo_row(self.app)
-        self.assertIn(f"<pre>detached at {oid[:9]}\nHEAD {oid}\nupstream none</pre>", out)
-        self.assertIn("subject line\n\nbody &lt;b&gt;text&lt;/b&gt;</pre>", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["head"], r["upstream"], r["branch"]["cur"]), (f"detached at {oid[:9]}", "", ""))
+        self.assertEqual((r["commit"]["subj"], r["commit"]["body"]), ("subject line", "body <b>text</b>"))
 
     def test_upstream_gone(self) -> None:
         git(self.app, "switch", "-qc", "topic")
         git(self.app, "push", "-qu", "origin", "topic")
         git(self.seed, "push", "-q", str(self.origin), "--delete", "topic")
         git(self.app, "fetch", "-q", "--prune")
-        out = repos.repo_row(self.app)
-        self.assertIn("class=r-dim", out)
-        self.assertIn("upstream gone", out)
-        self.assertIn("<h5>Upstream</h5><pre>origin/topic</pre>", out)
+        r = repos.repo_row(self.app)
+        self.assertEqual((r["lvl"], r["tracking"], r["upstream"]), ("dim", False, "origin/topic"))
 
-    def test_html_and_source(self) -> None:
+    def test_data_and_source(self) -> None:
         git(self.home, "init", "-q", "solo")
-        out = repos.repos_html()
-        self.assertTrue(out.startswith("<table class=repos>"))
-        self.assertLess(out.index(">app<"), out.index(">solo<"))
-        d = repos.SOURCES["repos"].fn({})
-        self.assertIn("remotes not checked yet", d["act"])
+        d = repos.repos_data()
+        self.assertEqual([r["name"] for r in d["repos"]], ["app", "solo"])
+        self.assertEqual(d["fetch"], {"on": False, "every": repos.FETCH_EVERY // 60, "ago": None})
+        self.assertTrue(d["agent"])
+        self.assertTrue(d["code"])
+        self.assertEqual(repos.SOURCES["repos"].viz, "repos")
+        with (
+            mock.patch.object(repos, "agent", return_value=None),
+            mock.patch.object(repos, "enabled", return_value=False),
+        ):
+            d = repos.SOURCES["repos"].fn({})
+        self.assertEqual((d["agent"], d["code"]), (False, False))
+        repos._fetched["app"] = (time.time(), True, "")
+        self.assertEqual(repos.repos_data()["fetch"]["ago"], "just now")
 
 
 class StateTest(GitCase):
-    """git_state() parses one `git status`; popups and their sections."""
+    """git_state() parses one `git status`."""
 
     def test_files(self) -> None:
         commit(self.app, "old name.txt")
@@ -357,21 +312,6 @@ class StateTest(GitCase):
         s = repos.git_state(self.dir)
         self.assertEqual((s["head"], s["ab"], s["staged"], s["untracked"]), ("", None, [], []))
 
-    def test_section_cap(self) -> None:
-        with mock.patch.object(repos, "FILES_SHOWN", 2):
-            self.assertEqual(
-                repos.section("Files <x>", ["a", "b", "c<"]),
-                "<h5>Files &lt;x&gt; (3)</h5><pre>a\nb\n… and 1 more</pre>",
-            )
-            self.assertEqual(repos.section("F", ["a<"]), "<h5>F (1)</h5><pre>a&lt;</pre>")
-
-    def test_popup(self) -> None:
-        self.assertEqual(
-            repos.popup("a'b", "<b>s</b>", "body", "x"),
-            "<details class='rpop x' data-k='a&#x27;b'><summary><b>s</b></summary><div class=rpb>body</div></details>",
-        )
-        self.assertIn("<details class='rpop' data-k", repos.popup("k", "s", "b"))
-
 
 class FetchTest(GitCase):
     """Background fetch and the remotes header."""
@@ -381,7 +321,7 @@ class FetchTest(GitCase):
         name, ok, _ = repos.fetch_repo(self.app)
         self.assertEqual((name, ok), ("app", True))
         self.assertTrue(repos._fetched["app"][1])
-        self.assertIn("↓ 1 behind", repos.repo_row(self.app))
+        self.assertEqual(repos.repo_row(self.app)["behind"], 1)
 
     def test_fetch_fails(self) -> None:
         git(self.app, "remote", "set-url", "origin", str(self.dir / "gone.git"))
@@ -389,14 +329,13 @@ class FetchTest(GitCase):
         self.assertFalse(ok)
         self.assertTrue(out)
 
-    def test_act(self) -> None:
-        self.assertIn("not checked yet", repos.remotes_act())
+    def test_fetch_state(self) -> None:
         repos._fetching["on"] = True
-        self.assertIn("checking remotes", repos.remotes_act())
+        self.assertTrue(repos.repos_data()["fetch"]["on"])
         repos._fetching["on"] = False
         repos._fetched["app"] = (time.time() - 600, True, "")
         repos._fetched["b"] = (time.time(), True, "")
-        self.assertIn("remotes checked 10 min ago", repos.remotes_act())
+        self.assertEqual(repos.repos_data()["fetch"]["ago"], "10 min ago")  # the oldest check
 
     def test_loop_one_round(self) -> None:
         seen = []

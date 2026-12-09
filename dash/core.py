@@ -471,6 +471,17 @@ def build() -> str:
 BUILD = build()
 
 
+WEB_DIRS = [ROOT / Path(d).expanduser() for d in [conf("ui").get("dir")] if d] + [TOOLS / "web"]  # page files: [ui] dir first
+
+
+def web_build() -> str:
+    """Page version: newest mtime of the page files. A change there reloads open pages, not the server."""
+    return str(max((p.stat().st_mtime for d in WEB_DIRS for p in d.rglob("*") if p.is_file()), default=0))
+
+
+WEB = web_build()
+
+
 def check_code() -> str | None:
     """Load the current code in a separate python and render the page; return the error, if any."""
     snippet = (
@@ -551,10 +562,15 @@ def update() -> dict:
 
 
 def watch_self() -> None:
-    """Restart when a code file changes and stays unchanged for 2 s (e.g. after Claude edits it)."""
+    """Restart when a code file changes and stays unchanged for 2 s (e.g. after Claude edits it); reload pages on a web/ change."""
+    global WEB
     last = build()
     while True:
         time.sleep(2)
+        if (w := web_build()) != WEB:
+            with COND:
+                WEB = w
+                bump()
         m = build()
         if m == last:
             continue
@@ -618,14 +634,18 @@ class Handler(BaseHTTPRequestHandler):
         seen = -1
         with COND:
             note = len(NOTICES)  # only notices from now on
+            web = WEB
         try:
-            self.wfile.write(f"event: hello\ndata: {json.dumps({'build': BUILD})}\n\n".encode())
+            self.wfile.write(f"event: hello\ndata: {json.dumps({'build': BUILD, 'web': web})}\n\n".encode())
             while True:
                 with COND:
                     COND.wait_for(lambda s=seen: _state["version"] != s, timeout=15)
                     seen = _state["version"]
                     msgs = [x for f in hook("sse") for x in f(client)] + [("notice", n) for n in NOTICES[note:]]
                     note = len(NOTICES)
+                    if WEB != web:  # web/ changed: the page reloads
+                        web = WEB
+                        msgs.append(("hello", {"build": BUILD, "web": web}))
                 out = "".join(f"event: {ev}\ndata: {json.dumps(d)}\n\n" for ev, d in msgs) or ": ping\n\n"
                 self.wfile.write(out.encode())
                 self.wfile.flush()

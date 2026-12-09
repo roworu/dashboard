@@ -1,0 +1,15 @@
+/* Footer of the left tab bar (dark like the bar, white with the White page theme). */
+#outs{position:fixed;left:0;bottom:0;width:var(--tw,220px);z-index:5;background:#0f172a;border-top:1px solid #1e293b;border-right:1px solid #1e293b;font-size:12px}
+body.has-outs #tabs{padding-bottom:46px}
+#outs .otog{width:100%;display:flex;align-items:center;gap:6px;background:none;border:0;color:#94a3b8;font:inherit;padding:10px 14px;cursor:pointer;text-align:left}
+#outs .otog:hover{color:#e2e8f0}#outs .otog .i{width:12px;height:12px;margin-left:auto;transition:transform .15s}#outs.open .otog .i{transform:rotate(-90deg)}
+#outs .ol{max-height:50vh;overflow:auto;padding:6px 6px 4px;border-bottom:1px solid #1e293b}
+#outs .orow{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px}#outs .orow:hover{background:#1e293b}
+#outs .ot{flex:1;min-width:0;display:flex;flex-direction:column}#outs .tl,#outs .os{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outs .tl{color:#e2e8f0}#outs .os{color:#64748b;font-size:11px}
+#outs .odot{flex:none;width:7px;height:7px;border-radius:50%;background:#475569}#outs .odot.busy{background:#f59e0b}
+#outs .mv{flex:none;font:inherit;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;cursor:pointer}
+#outs .mv:hover{border-color:#6366f1;color:#fff}#outs .mv:disabled{opacity:.6;cursor:default}
+body.white #outs,body.white #outs .ol{background:var(--n50);border-color:var(--n200)}body.white #outs .otog{color:var(--n500)}
+body.white #outs .otog:hover,body.white #outs .tl{color:var(--n900)}body.white #outs .orow:hover{background:var(--n100)}
+body.white #outs .mv{background:var(--surface);border-color:var(--n200);color:var(--n700)}body.white #outs .mv:hover{color:var(--n900)}

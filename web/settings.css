@@ -1,0 +1,18 @@
+
+main#settings:not([hidden]){padding:24px 28px 40px;height:calc(100vh - var(--hh));box-sizing:border-box;overflow:auto}
+.sethead,#setpage{max-width:760px;margin:0 auto}.sethead h2{margin:0;font-size:20px;font-weight:600}.sethead p{margin:4px 0 18px}
+#setpage{display:flex;flex-direction:column;gap:16px}
+.setsec{background:var(--pbg,#fff);border:1px solid #e2e8f0;border-radius:14px;padding:0;overflow:hidden}
+.setsec>.seth{padding:14px 20px 10px}.setsec h3{margin:0;font-size:14px;font-weight:600}.setsec>.seth p{margin:2px 0 0}
+.setsec>div:last-child{padding:0 20px 8px}
+.setsec label{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:36px;padding:7px 0;border-top:1px solid #f1f5f9}
+.setsec label>span{display:flex;flex-direction:column}.setsec label small{font-size:11.5px}
+.setsec select,.setsec input:not([type=checkbox]):not([type=range]){width:230px;height:32px;box-sizing:border-box;padding:0 10px;border:1px solid #e2e8f0;border-radius:8px;font:inherit;font-size:13px;background:inherit;color:inherit}
+.setsec input[type=range]{width:230px;accent-color:#6366f1}
+.setsec input[type=checkbox]{appearance:none;width:36px;height:20px;border-radius:999px;background:#cbd5e1;position:relative;cursor:pointer;transition:background .15s;margin:0;flex:none}
+.setsec input[type=checkbox]::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.setsec input[type=checkbox]:checked{background:#6366f1}.setsec input[type=checkbox]:checked::after{transform:translateX(16px)}
+.setsec>div:last-child>p{margin:10px 0}
+body.white .setsec label{border-color:var(--n200)}body.white .setsec :is(select,input:not([type=checkbox]):not([type=range])){border-color:var(--n200);background:var(--surface)}
+@media (prefers-color-scheme:dark){.setsec{border-color:#2f2f32}.setsec label{border-color:#29292c}
+.setsec select,.setsec input:not([type=checkbox]):not([type=range]){border-color:#38383b;background:#202023}.setsec input[type=checkbox]{background:#334155}}
