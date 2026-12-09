@@ -650,7 +650,6 @@ class Mcp(unittest.TestCase):
         with mock.patch.object(ai, "mcp_servers", return_value={"agents": []}) as m:
             self.assertEqual(core.SOURCES["ai.mcp"].fn({"fresh": True}), {"agents": []})
         m.assert_called_once_with(True)
-        self.assertEqual(core.SOURCES["ai.mcp"].viz, "mcp")
         self.assertNotIn("claude.mcp", core.SOURCES)
 
 

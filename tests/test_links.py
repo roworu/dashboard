@@ -16,4 +16,3 @@ class LinksTest(unittest.TestCase):
         with mock.patch.object(links, "LINKS", [("a.ico", "A", "https://a.test", "n")]):
             d = links.SOURCES["links"].fn({})
         self.assertEqual(d, {"items": [{"icon": "a.ico", "name": "A", "url": "https://a.test", "note": "n"}]})
-        self.assertEqual(links.SOURCES["links"].viz, "links")

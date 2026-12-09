@@ -4,9 +4,8 @@ Every name below is optional; core and page.py pick up what a module defines.
 
 Python (server):
   conf(__name__)            its table from dashboard.toml (core.conf)
-  SOURCES                   {key: core.Source}: data for panels on boards (dash/boards.py), as "<extension>.<key>";
-                            Source.fn(options) returns the data its visualization draws (shapes in web/API.md);
-                            options["fresh"] asks to skip caches; Source.board puts it on a default board
+  SOURCES                   {key: core.Source}: data for page views at /data?src=<extension>.<key>;
+                            Source.fn(options) returns it (shapes in web/API.md); options["fresh"] asks to skip caches
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
   AGENT                     core.Agent: a coding agent for terminal tabs (claude, pi); buttons use core.agent()
@@ -20,15 +19,8 @@ Python (server):
   STATIC                    {path: content type} files served under /vendor/, from <workspace>/.dashboard, vendor/ or the assets dir
 
 Page (browser):
-  web/<name>.css, .js        its CSS and JS (name = module name), added after the core page's web/page.css, page.js, board.js;
-                            JS sees core globals ($, post, handle, show, hooks, ...)
-  JS                        JS built in Python, put before web/<name>.js (constants like GH_SVG)
+  web/<name>.css, .js        its CSS and JS (name = module name), added after web/page.css, page.js in web/index.html;
+                            JS adds views (VIEWS), tabs (TABS), bar parts (BAR) and settings (SETTINGS), see web/page.js
   ASSETS                    vendor files to load: "x.css" as <link>, "x.js" as <script>
-  ICONS                     {name: svg path} for header buttons and pages
-  GLYPHS                    {name: svg path} for <i class="i i-name"></i>
-  header() / tools()        header buttons (page.hbtn): main ones / icon-only ones on the right
-  PAGE                      {"id", "icon", "label", "html", "first"}: a fixed tab with its own page (Settings), after the boards; before them if "first"
-  hooks.viz[name] = {label, render(body, data, panel), options}   (JS) a visualization of its own (the Tasks board)
-  hooks.settings / hooks.newtab   (JS) sections of the Settings tab / choices of the New tab button
-  HELP                      [[what, mac keys, linux keys]] rows for the keys dialog
+  HELP                      [[what, mac keys, linux keys]] rows for the keys table in Settings
 """

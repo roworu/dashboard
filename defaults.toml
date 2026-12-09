@@ -3,7 +3,7 @@
 
 # name = "My project"  # page title; default: the workspace folder name
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "links", "claude", "pi", "terminals", "vscode", "ai", "settings"]
+extensions = ["work", "repos", "github", "links", "claude", "pi", "terminals", "vscode", "ai"]
 agent = "claude"  # default agent until one is picked in the page (AI tab; saved in .dashboard/state.json)
 
 [ui]

@@ -2,7 +2,7 @@
 
 A local web dashboard for one workspace at a time: coding agent and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
 Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI agent setting (the agent for all AI actions, with each agent's state: the Claude account, the local model server with its model, context, start/stop and output).
-Python 3.11+ standard library only; xterm.js and gridstack.js are vendored. Runs on macOS and Linux.
+Python 3.11+ standard library only; xterm.js is vendored. Runs on macOS and Linux.
 
 ## Install and run
 
@@ -12,33 +12,31 @@ git clone <this repository> dashboard && cd dashboard
 ./run.sh [--check] dir [port]     # one workspace on its own
 ```
 
-Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`, or click the version (commit) next to the workspace name in the header; a running
+Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`, or click Update under Settings → Dashboard version; a running
 dashboard restarts itself on the new code.
 
-Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / pi (agent tabs), gh (PR panel), git
-(repos panel), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
+Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / pi (agent tabs), gh (PRs view), git
+(Repos view), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
 Hack Nerd Font Mono) into `assets/fonts/` with curl.
 
 The server prints its URL, then one `tmux -L <socket> attach -t <tab>` line per tab (and one per new tab), so tabs stay
 reachable from any terminal when the page fails (detach with Ctrl+b d). Ctrl+C stops the server; the tabs keep running
 in tmux and come back on the next start.
 
-Tabs are grouped in the bar: pinned first, then one section per type (Agents, Shells, Code; with icons), then
-your own groups, each in its own color. Click a section label to fold it (a folded section still shows a dot when a tab in it works or needs you). Drop a tab
-onto the middle of another to make a group of the two (or from a tab's right-click menu), drag tabs onto a group, drag a group's label to move it, right-click it to rename or
-ungroup. The tab bar folds to icons with states (the panel button left of the health light, or drag its edge narrower than
-90 px).
-New tabs open from the New tab button below the tabs: an agent session, a shell or VS Code (extensions add choices
-through `hooks.newtab`). An agent tab inside a repo has Tasks and Notes buttons on its right edge: they open a panel with that
-repo's tasks (search, filter by status) or knowledge base pages; drag its left edge to resize. A task opens in a popup, there and on the Tasks board. The header holds the Ask box for the active agent and, on the right, Board (boards only), Refresh (hover shows
-when panels were last updated) and Help. The Settings tab holds the AI agent and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
-restart); each change applies at once and is kept in the browser.
+The page has a bar on top and a tab column on the left, and shows one view or tab at a time. The bar holds the
+workspace name (click it to switch, open or stop dashboards), the views (Repos, PRs, Tasks, Pages, Links, MCP; extensions
+add more), Tasks and Notes for a repo agent tab, Refresh and Settings. The left column holds the new tab buttons (agent, shell, VS Code) and the tabs; a tab
+shows its state (working, needs you), and the favicon gets a dot when a tab needs you. The × on a tab closes it; right-click a tab to pin or
+rename it. Ctrl+Alt+1..9 (Option+1..9 on a Mac) opens the Nth tab. Tasks and Notes open a side panel with that repo's tasks or
+knowledge base pages. Settings holds the AI agent, the
+theme (System, Light or Dark), the terminal look, the dashboards of this machine, the keys and the dashboard version
+(Update, Restart); page settings are kept in the browser.
 
 The hub on port 8765 is the only address you open: `/` lists the workspaces, and each workspace is a page under it,
 `/<folder name>/` (for example `http://127.0.0.1:8765/myproject/`). Each workspace still runs its own server on a private
 port; the hub forwards its page to it and starts it on the first visit. Each workspace keeps its own page settings
 (browser storage is kept per page). The shared list is `~/.config/dashboard/workspaces.json` (path and port); logs go to
-`~/.local/state/dashboard/`. Click the workspace name in the header to switch, open, stop or remove dashboards. Stopping
+`~/.local/state/dashboard/`. The workspace name (or Settings → Dashboards) switches, opens, stops or removes dashboards. Stopping
 a dashboard there also ends its tabs (agents, shells, the local model server) and VS Code containers; Ctrl+C keeps them. `DASHBOARD_HUB_PORT` moves the hub (workspaces get the next free ports).
 `run.sh dir [port]` still runs one workspace on its own port, without the hub.
 
@@ -67,24 +65,20 @@ dates, status lines, missing task numbers (`id:`, like a ticket number: unique i
 out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
 `--append-system-prompt`); agents started outside the dashboard do not see it.
 
-## Boards
-
-Dashboard and any boards you add are fixed tabs holding a grid of panels, like Grafana dashboards. A panel shows
-one data source (an extension's `SOURCES`) with a visualization (list, table, HTML, or the extension's own) and its
-options. Drag a panel by its title bar, resize it from an edge; its ⋯ menu edits the title, visualization, refresh
-interval and options, duplicates, views or removes it. The header Board button adds panels and
-creates, renames, resets or deletes boards. Boards are saved in `<workspace>/.dashboard/boards.json` (gridstack.js is
-vendored for the grid).
-
 ## Extensions
 
-Each feature is a Python file in `dash/ext/` with its CSS and JS in `web/<name>.css` and `web/<name>.js`, enabled by the `extensions` list. Agents are
-extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI agent picks the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`); the MCP servers panel (`ai.mcp`) shows them in one row per installed agent. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
-hooks, self-reload) and `dash/page.py` (page shell and constants; its CSS and JS are `web/page.css`, `page.js`, `board.js`, `end.js`). A change in `dash/` restarts the server; a change in `web/` only reloads open pages. `web/API.md` lists the routes, panel data and events the page uses. To try a UI copy against the same server, set `[ui] dir` to its folder; files it lacks come from `web/`.
+Each feature is a Python file in `dash/ext/` with its CSS and JS in `web/<name>.css` and `web/<name>.js`, enabled by the
+`extensions` list. Agents are extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI agent picks
+the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`);
+the MCP view shows them. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
+hooks, self-reload) and `dash/page.py` (fills `web/index.html` with the page constants, vendor scripts and the files of
+`web/`: `page.css`, `page.js`, the extensions' files, `end.js`). A change in `dash/` restarts the server; a change in
+`web/` only reloads open pages. `web/API.md` lists the routes, view data and events the page uses. To try a UI copy
+against the same server, set `[ui] dir` to its folder; files it lacks come from `web/`.
 
 ## AI agent
 
-The first section of the Settings tab. Picks the agent for the Ask box, the task and page buttons and new agent tabs
+The first section of Settings. Picks the agent for the task and page buttons and new agent tabs
 (switching to Claude stops this dashboard's model server). Each agent's card shows its state: Claude ready or not logged
 in (`claude auth status`), the local server running or stopped with its model. The selected agent's settings open in a
 card below: "Dashboard tools" (on by default: new tabs of that agent get the dashboard's MCP server), then the Claude

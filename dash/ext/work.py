@@ -6,7 +6,6 @@ The workspace has its own; each repo has its own under <repo_dir>/<repo>/ (same 
 
 import base64
 import csv
-import json
 import mimetypes
 import re
 import threading
@@ -22,7 +21,6 @@ from dash.core import (
     RULES,
     SLUG,
     TOOLS,
-    Source,
     Target,
     bump,
     clean,
@@ -754,39 +752,3 @@ POST = {
     "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
 }
 check = items_json
-HELP = [["Search the tasks board or the knowledge base", "/", "/"]]
-# The board panel is drawn by its own visualization (JS below): it loads /api/items itself and keeps fixed element ids.
-SOURCES = {
-    "board": Source(
-        "Tasks",
-        lambda o: {},
-        "kanban",
-        "dash",
-        12,
-        12,
-        every=0,
-        single=True,
-        order=0,
-        about="tasks as a board: backlog, todo, doing, done; drag a card to change its status",
-    ),
-}
-TASKS_BODY = """<div class=wbar><input id=tq type=search placeholder="Search tasks…  ( / )"><select id=tscope title="workspace or repo"></select>
-<span id=tcount class=meta></span><button class=btn id=newtask>+ Task</button></div>
-<div class=kwrap><div id=kanban><p class=meta>loading…</p></div></div>"""
-PAGE = {  # a fixed tab: the wiki pages and files of the workspace and each repo
-    "id": "kb",
-    "icon": "book",
-    "label": "Knowledge base",
-    "html": """<div class=kb><nav class=kbsp><div class=kbh>Spaces</div><div id=nspaces></div>
-<div class=kbtip>Drop files anywhere on this page to upload them into the picked space.</div></nav>
-<aside class=kblist><div class=kbtop><div class=seg id=ntabs><button data-v=pages>Pages <span class=kn></span></button><button data-v=files>Files <span class=kn></span></button></div>
-<input id=nq type=search placeholder="Search…  ( / )"></div><div id=nlist></div>
-<div class=kbfoot><button class=btn id=kbadd></button><input type=file id=kbfile multiple hidden></div></aside>
-<div id=nread><p class=meta>loading…</p></div></div><div id=kbpop hidden></div>""",
-}
-ICONS = {
-    "book": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"
-}
-GLYPHS = {"up": "M12 20V5M6 11l6-6 6 6"}
-
-JS = f"const TASKS_BODY = {json.dumps(TASKS_BODY)}, SIDE_VIEWS = {json.dumps(SIDE_VIEWS)};\n"

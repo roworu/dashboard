@@ -17,12 +17,13 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 import urllib.parse
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import tomllib
 
 from dash import hub
 
@@ -308,56 +309,38 @@ MCP_SERVER = {"command": sys.executable, "args": [str(TOOLS / "dashboard.py"), "
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order
 
 
-# ---- data sources: what a panel on a board shows (dash/boards.py, page.py draws them) ----
+# ---- data sources: the data of a page view, at /data?src=<extension>.<key> ----
 
 
 @dataclass
 class Source:
-    title: str  # panel title and name in the Add panel list
-    fn: Callable[[dict], dict]  # options -> data for the visualization (see page.py VIZ); options["fresh"]: skip caches
-    viz: str = "list"  # how it is drawn: stat, list, table, bars, html, or one an extension's JS adds (hooks.viz)
-    board: str = ""  # board it starts on when there is no boards.json yet ("dash"); "" = only via Add panel
-    w: int = 4  # size in grid cells: 12 columns, rows of 40 px
-    h: int = 6
-    every: int = 15  # seconds between refreshes while its board is shown; 0 = the visualization loads by itself
-    options: dict = field(default_factory=dict)  # name -> default; the panel editor shows one input per option
-    about: str = ""  # one line in the Add panel list
-    single: bool = False  # at most one panel (the visualization uses fixed element ids)
-    order: int = 50  # place on a default board: lower first, then extension order
+    fn: Callable[[dict], dict]  # options -> data for the view; options["fresh"]: skip caches
+    every: int = 15  # seconds the data is cached
 
 
 SOURCES: dict[str, Source] = {}  # "<extension>.<key>" -> Source
 _data_cache: dict[str, tuple[float, dict]] = {}
 
 
-def source_data(src: str, opts: dict, fresh: bool = False) -> dict:
-    """Data of a source for one panel; options are cast to the types of their defaults, unknown ones dropped."""
+def source_data(src: str, fresh: bool = False) -> dict:
+    """Data of a source, cached for its `every` seconds."""
     s = SOURCES.get(src)
     if not s:
         return {"error": f"unknown source {src}"}
-    o = {}
-    for k, default in s.options.items():
-        v = opts.get(k, default)
-        try:
-            o[k] = v if isinstance(default, str | list) and isinstance(v, type(default)) else type(default)(v)
-        except (TypeError, ValueError):
-            o[k] = default
-    key = src + json.dumps(o, sort_keys=True)
-    hit = _data_cache.get(key)
+    hit = _data_cache.get(src)
     if hit and not fresh and time.time() - hit[0] < max(1, s.every - 1):
         return hit[1]
     try:
-        d = s.fn({**o, "fresh": fresh})
+        d = s.fn({"fresh": fresh})
     except Exception as e:  # noqa: BLE001 (one broken source must not break the page)
         d = {"error": repr(e)}
-    _data_cache[key] = (time.time(), d)
+    _data_cache[src] = (time.time(), d)
     return d
 
 
 def forget(src: str) -> None:
     """Drop the cached data of a source, so the next panel load runs it (after an action that changed it)."""
-    for k in [k for k in _data_cache if k.startswith(src + "{")]:
-        del _data_cache[k]
+    _data_cache.pop(src, None)
 
 
 def agent() -> Agent | None:
@@ -415,7 +398,7 @@ def notify(kind: str, title: str, body: str = "") -> None:
 EXTS: list = []  # loaded extension modules, in config order
 GET: dict = {}  # path -> fn(query dict) -> JSON value, or (bytes, content type)
 POST: dict = {}  # path -> fn(body dict) -> result dict (toast, reload, ...)
-STATIC = {f"fonts/{f}": "font/ttf" for f in FONTS} | {"gridstack-all.js": "text/javascript", "gridstack.min.css": "text/css"}  # files served under /vendor/: path -> content type
+STATIC = {f"fonts/{f}": "font/ttf" for f in FONTS}  # files served under /vendor/: path -> content type
 STATIC_DIRS = [WS_DIR, VENDOR, ASSETS_HOME]  # searched in this order (workspace icons win)
 
 
@@ -446,10 +429,7 @@ def load() -> None:
         if hasattr(m, "AGENT"):
             AGENTS[m.AGENT.name] = m.AGENT
         SOURCES.update({f"{short(m)}.{k}": v for k, v in getattr(m, "SOURCES", {}).items()})
-    from dash import boards  # needs SOURCES
-
-    GET.update(boards.GET)
-    POST.update(boards.POST)
+    GET["/data"] = lambda q: source_data(q.get("src", [""])[0], "fresh" in q)
 
 
 # ---- self reload: exec the new code, keep the terminals ----

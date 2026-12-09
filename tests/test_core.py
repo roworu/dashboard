@@ -282,54 +282,39 @@ class SourceDataTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def add(self, fn=None, every: int = 15, **options) -> None:
+    def add(self, fn=None, every: int = 15) -> None:
         fn = fn or (lambda o: self.calls.append(o) or {"n": len(self.calls)})
-        core.SOURCES["t.x"] = core.Source("T", fn, every=every, options=options)
+        core.SOURCES["t.x"] = core.Source(fn, every=every)
 
     def test_unknown(self) -> None:
-        self.assertEqual(
-            core.source_data("t.none", {}), {"error": "unknown source t.none"}
-        )
-
-    def test_options(self) -> None:
-        self.add(n=5, s="a", l=["x"], b=False)
-        core.source_data("t.x", {"n": "7", "s": 3, "l": ["y"], "b": 1, "junk": 1})
-        self.assertEqual(
-            self.calls[-1], {"n": 7, "s": "3", "l": ["y"], "b": True, "fresh": False}
-        )
-        core.source_data("t.x", {"n": "abc"})
-        self.assertEqual(self.calls[-1]["n"], 5)
-        core.source_data("t.x", {"n": None, "s": "q"})
-        self.assertEqual(self.calls[-1]["n"], 5)
-        self.assertEqual(self.calls[-1]["s"], "q")
+        self.assertEqual(core.source_data("t.none"), {"error": "unknown source t.none"})
 
     def test_cache(self) -> None:
-        self.add(n=1)
-        self.assertEqual(core.source_data("t.x", {}), {"n": 1})
-        self.assertEqual(core.source_data("t.x", {}), {"n": 1})
-        self.assertEqual(core.source_data("t.x", {"n": 2}), {"n": 2})
-        self.assertEqual(core.source_data("t.x", {}, fresh=True), {"n": 3})
+        self.add()
+        self.assertEqual(core.source_data("t.x"), {"n": 1})
+        self.assertEqual(core.source_data("t.x"), {"n": 1})
+        self.assertFalse(self.calls[-1]["fresh"])
+        self.assertEqual(core.source_data("t.x", fresh=True), {"n": 2})
         self.assertTrue(self.calls[-1]["fresh"])
         core.forget("t.x")
         self.assertEqual(core._data_cache, {})
-        self.assertEqual(core.source_data("t.x", {}), {"n": 4})
+        self.assertEqual(core.source_data("t.x"), {"n": 3})
 
     def test_cache_expires(self) -> None:
         self.add(every=1)
-        core.source_data("t.x", {})
-        key = next(iter(core._data_cache))
-        core._data_cache[key] = (time.time() - 2, {"old": 1})
-        self.assertEqual(core.source_data("t.x", {}), {"n": 2})
+        core.source_data("t.x")
+        core._data_cache["t.x"] = (time.time() - 2, {"old": 1})
+        self.assertEqual(core.source_data("t.x"), {"n": 2})
 
     def test_error(self) -> None:
         self.add(fn=lambda o: 1 / 0)
-        self.assertIn("ZeroDivisionError", core.source_data("t.x", {})["error"])
+        self.assertIn("ZeroDivisionError", core.source_data("t.x")["error"])
 
     def test_forget_only_that_source(self) -> None:
-        core._data_cache["t.x{}"] = (0, {})
-        core._data_cache["t.xy{}"] = (0, {})
+        core._data_cache["t.x"] = (0, {})
+        core._data_cache["t.xy"] = (0, {})
         core.forget("t.x")
-        self.assertEqual(list(core._data_cache), ["t.xy{}"])
+        self.assertEqual(list(core._data_cache), ["t.xy"])
 
 
 class SettingsTest(unittest.TestCase):
@@ -394,14 +379,14 @@ class ExtensionsTest(unittest.TestCase):
 
     def test_static_vendor(self) -> None:
         self.assertEqual(
-            core.static_file("gridstack-all.js"), core.VENDOR / "gridstack-all.js"
+            core.static_file("xterm.js"), core.VENDOR / "xterm.js"
         )
 
     def test_static_workspace_wins(self) -> None:
-        f = WS / ".dashboard" / "gridstack.min.css"
+        f = WS / ".dashboard" / "xterm.css"
         f.write_text("x")
         self.addCleanup(f.unlink)
-        self.assertEqual(core.static_file("gridstack.min.css"), f)
+        self.assertEqual(core.static_file("xterm.css"), f)
 
     def test_static_unlisted(self) -> None:
         self.assertIsNone(core.static_file("xterm.js.missing"))
@@ -421,7 +406,6 @@ class ExtensionsTest(unittest.TestCase):
     def test_loaded(self) -> None:
         self.assertEqual([core.short(m) for m in core.EXTS], core.CFG["extensions"])
         self.assertIn("/data", core.GET)
-        self.assertIn("/boards/save", core.POST)
 
     def test_load(self) -> None:
         with (
@@ -432,15 +416,14 @@ class ExtensionsTest(unittest.TestCase):
             mock.patch.object(core, "STATIC", {}),
             mock.patch.object(core, "AGENTS", {}),
             mock.patch.object(core, "SOURCES", {}),
-            mock.patch.dict(core.CFG, {"extensions": ["pi", "links", "settings"]}),
+            mock.patch.dict(core.CFG, {"extensions": ["pi", "links"]}),
         ):
             core.load()
             self.assertEqual(
-                [core.short(m) for m in core.EXTS], ["pi", "links", "settings"]
+                [core.short(m) for m in core.EXTS], ["pi", "links"]
             )
             self.assertEqual(list(core.AGENTS), ["pi"])
             self.assertIn("/data", core.GET)
-            self.assertIn("/boards/save", core.POST)
             self.assertIn("links.links", core.SOURCES)
 
 
@@ -662,6 +645,7 @@ class HttpTest(unittest.TestCase):
                 self.req("GET", "/?x=1", **{"X-Forwarded-Prefix": "/'><script>"})[2],
                 b"page:",
             )
+            self.assertEqual(self.req("GET", "/lite")[0], 404)
         self.assertEqual(sh.call_count, 3)
 
     def test_routes(self) -> None:
@@ -684,9 +668,9 @@ class HttpTest(unittest.TestCase):
         )
 
     def test_static(self) -> None:
-        s, ct, body = self.req("GET", "/vendor/gridstack.min.css")
+        s, ct, body = self.req("GET", "/vendor/xterm.css")
         self.assertEqual((s, ct), (200, "text/css"))
-        self.assertEqual(body, (core.VENDOR / "gridstack.min.css").read_bytes())
+        self.assertEqual(body, (core.VENDOR / "xterm.css").read_bytes())
         self.assertEqual(self.req("GET", "/vendor/../dashboard.py")[0], 404)
         self.assertEqual(self.req("GET", "/nope")[0], 404)
 
@@ -752,8 +736,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(writes[1:], [b": ping\n\n", b": ping\n\n"])
 
     def test_post_token(self) -> None:
-        self.assertEqual(self.req("POST", "/boards/save", {})[0], 403)
-        self.assertEqual(self.req("POST", "/boards/save", {}, token="bad")[0], 403)
+        self.assertEqual(self.req("POST", "/pull", {})[0], 403)
+        self.assertEqual(self.req("POST", "/pull", {}, token="bad")[0], 403)
 
     def test_post(self) -> None:
         with mock.patch.dict(

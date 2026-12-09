@@ -16,7 +16,24 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dash.core import AGENTS, COND, MCP_SERVER, ROOT, RULES, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, setting, target, toast
+from dash.core import (
+    AGENTS,
+    COND,
+    MCP_SERVER,
+    ROOT,
+    RULES,
+    SLUG,
+    TOOLS,
+    Target,
+    agent,
+    bump,
+    conf,
+    hook,
+    set_setting,
+    setting,
+    target,
+    toast,
+)
 
 CONF = conf(__name__)
 TERM_BUFFER = 2_000_000  # bytes of output kept per terminal (plain-PTY tabs from before tmux)
@@ -320,10 +337,10 @@ def status_loop() -> None:
             ag, st, n, sub = AGENTS.get(t.agent), "", 0, 0
             if ag and cmd in ag.commands:  # the agent is in front, not a shell or another program
                 code, screen = tmux("capture-pane", "-p", "-t", t.session)
-                ask, busy = ag.ask and re.search(ag.ask, screen, re.M), ag.busy and re.search(ag.busy, screen, re.M)
+                ask, busy = ag.ask and re.search(ag.ask, screen, re.MULTILINE), ag.busy and re.search(ag.busy, screen, re.MULTILINE)
                 st = "" if code else "ask" if ask else "busy" if busy else "idle"
                 n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in kids.get(pid, []))
-                sub = len(re.findall(ag.subagents, screen, re.M)) if ag.subagents and not code else 0
+                sub = len(re.findall(ag.subagents, screen, re.MULTILINE)) if ag.subagents and not code else 0
                 if st == "idle" and t.status == "busy":
                     t.idle_since = t.idle_since or t.checked
                     if t.checked - t.idle_since < IDLE_HOLD:
@@ -483,14 +500,3 @@ HELP = [
     ["Paste", "Cmd + V", "Ctrl + Shift + V"],
 ]
 
-
-def header() -> str:
-    """Ask box for the active agent (picked in Settings → AI agent)."""
-    ag = agent()
-    ask = (
-        "<form action=/agent class=hform><input type=hidden name=kind value=free>"
-        f"<input name=extra placeholder='Ask {esc(ag.label)} (workspace root)…'>"
-        f"<button class='hbtn' title='start the active agent in the workspace root'><i class='i i-agent'></i>"
-        f"<span class=lbl id=aglbl>{esc(ag.label)}</span></button></form>"
-    ) if ag else ""
-    return ask

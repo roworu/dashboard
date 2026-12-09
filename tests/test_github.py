@@ -412,11 +412,11 @@ class ListTest(unittest.TestCase):
     def test_hide_and_show(self) -> None:
         state = WS / "hide-state.json"
         self.addCleanup(state.unlink, missing_ok=True)
-        core._data_cache["github.prs{}"] = (0, {})
+        core._data_cache["github.prs"] = (0, {})
         with mock.patch.object(core, "STATE_FILE", state):
             post = github.POST["/prhide"]
             self.assertEqual(post({"pr": "a/b#1", "hide": "1"}), {"reload": True})
-            self.assertNotIn("github.prs{}", core._data_cache)
+            self.assertNotIn("github.prs", core._data_cache)
             post({"pr": "a/b#2", "hide": "1"})
             post({"pr": "a/b#1", "hide": "1"})  # twice: listed once, last
             self.assertEqual(core.setting(github.HIDDEN), ["a/b#2", "a/b#1"])

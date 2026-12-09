@@ -108,14 +108,6 @@ class Helpers(Base):
         t.name, t.agent = "mine", ""
         self.assertTrue(tm.attach_line(t).endswith("# mine"))
 
-    def test_header(self) -> None:
-        with mock.patch.object(tm, "agent", return_value=core.AGENTS["claude"]):
-            h = tm.header()
-        self.assertIn("Ask Claude", h)
-        self.assertIn("action=/agent", h)
-        with mock.patch.object(tm, "agent", return_value=None):
-            self.assertEqual(tm.header(), "")
-
 
 class Pump(Base):
     """pump copies output, trims the buffer and records the exit code."""

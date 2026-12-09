@@ -1,4 +1,7 @@
-
-ul.links{list-style:none;padding:0;margin:0}ul.links li{display:flex;gap:10px;align-items:baseline;padding:5px 2px;border-bottom:1px solid #f1f5f9}
-ul.links .ic{width:16px;height:16px;align-self:center}ul.links a{font-weight:500;text-decoration:none}
-@media (prefers-color-scheme:dark){ul.links li{border-color:#29292c}}
+/* links */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:8px 0}
+.lcard{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:9px;color:var(--text)}
+.lcard:hover{background:var(--hover);text-decoration:none;border-color:var(--accent)}
+.lcard img{width:22px;height:22px}
+.lcard>span{display:flex;flex-direction:column;min-width:0}
+.lcard .dim{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

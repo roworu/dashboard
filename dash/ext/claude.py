@@ -69,7 +69,7 @@ def proc_cwd(pids: list[int]) -> dict[int, str]:
                 out[p] = os.readlink(f"/proc/{p}/cwd")
         return out
     raw = run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, pids))])[1]
-    return {int(p): n for p, n in re.findall(r"^p(\d+)\n(?:[^n].*\n)*n(.*)$", raw, re.M)}
+    return {int(p): n for p, n in re.findall(r"^p(\d+)\n(?:[^n].*\n)*n(.*)$", raw, re.MULTILINE)}
 
 
 def secs(etime: str) -> int:

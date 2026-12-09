@@ -1,5 +1,2 @@
-
-.tab[data-kind=code] .ticon{color:#3b82f6}
-.term.code iframe{flex:1;border:0;width:100%;background:#fff}
-.term.code{background:transparent}.edwait{margin:auto;text-align:center;max-width:560px;padding:20px}.edwait h3{margin:14px 0 6px;font-size:15px}.edwait .step{margin:0 0 6px}.edwait .spin{margin:0 auto;width:28px;height:28px;border-radius:50%;border:3px solid #3b82f6;border-top-color:transparent;animation:spin .8s linear infinite}
-.tab[data-kind=code].busy .ticon{animation:spin 1.6s linear infinite}
+.term.code iframe{flex:1;border:0;background:#1e1e1e}
+.edwait{margin:auto;text-align:center}

@@ -4,8 +4,22 @@ import json
 import re
 from datetime import datetime
 
-from dash.core import (Source, Target, agent, ago, cached, conf, enabled, forget, inline, render_md, run, set_setting,
-                       setting, target)
+from dash.core import (
+    Source,
+    Target,
+    agent,
+    ago,
+    cached,
+    conf,
+    enabled,
+    forget,
+    inline,
+    render_md,
+    run,
+    set_setting,
+    setting,
+    target,
+)
 
 CONF = conf(__name__)
 ORG = CONF.get("org", "")  # limits the PR block to one org, and is the owner of PRs named just <repo>#<n>
@@ -74,7 +88,6 @@ PR_FIELDS = """number title url state isDraft updatedAt reviewDecision mergeable
   reviews(last: 1) { nodes { author { login } bodyText submittedAt state url } }"""
 PR_QUERY = "query($q: String!, $n: Int!) { search(query: $q, type: ISSUE, first: $n) { nodes { ... on PullRequest { %s } } } }" % PR_FIELDS
 PR_ONE = "query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $n) { %s } } }" % PR_FIELDS
-GH_SVG = ("<svg class=gh viewBox='0 0 16 16'><path d='M8 0a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7 0-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.5 7.5 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.8-3.6 4 .3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 0z'/></svg>")
 PR_URL = re.compile(r"github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)")
 
 
@@ -202,8 +215,7 @@ def pr_parts(name: str) -> tuple[str, str, str] | None:
 
 
 SOURCES = {
-    "prs": Source("Pull requests", lambda o: prs_data(), "prs", "dash", 5, 5, every=60, order=10,
-                  about="open PRs of the org that involve you; changed ones stand out"),
+    "prs": Source(lambda o: prs_data(), every=60),  # open PRs of the org that involve you
 }
 TARGETS = {"pr": pr_target}
 GET = {
@@ -211,5 +223,3 @@ GET = {
     "/prsearch": lambda q: pr_search(q.get("q", [""])[0]),
 }
 POST = {"/prhide": lambda q: pr_hide(str(q.get("pr", "")), bool(q.get("hide")))}
-
-JS = f"const GH_SVG = {json.dumps(GH_SVG)};\n"

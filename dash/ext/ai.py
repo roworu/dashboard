@@ -13,11 +13,22 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from concurrent.futures import ThreadPoolExecutor
-
-from dash.core import AGENTS, ROOT, TOOLS, Source, agent, cached, conf, run, set_setting, setting, toast
+from dash.core import (
+    AGENTS,
+    ROOT,
+    TOOLS,
+    Source,
+    agent,
+    cached,
+    conf,
+    run,
+    set_setting,
+    setting,
+    toast,
+)
 from dash.ext import terminals
 
 CONF = conf(__name__)
@@ -266,24 +277,8 @@ def mcp_servers(fresh: bool = False) -> dict:
 
 
 SOURCES = {
-    "mcp": Source("MCP servers", lambda o: mcp_servers(o["fresh"]), "mcp", "dash", 6, 4, every=300, order=50,
-                  about="MCP servers of each agent (claude mcp list, pi mcp list)"),
+    "mcp": Source(lambda o: mcp_servers(o["fresh"]), every=300),  # MCP servers of each agent
 }
 GET = {"/ai/status": status}
 POST = {"/ai/start": lambda q: start_server(), "/ai/stop": lambda q: stop(), "/ai/settings": save, "/ai/reset": lambda q: reset(), "/ai/agent": lambda q: use(str(q.get("agent", ""))),
         "/ai/mcp": lambda q: mcp_set(str(q.get("agent", "")), bool(q.get("on"))), "/ai/presets": save_presets, "/ai/pi": save_pi}
-HTML = ("<p class=meta>Used by the Ask box, the task and page buttons, and new agent tabs. Pick one to use it; its settings open below.</p>"
-        "<div class=aiags id=aiagents></div><div class=aipanel id=aipanel hidden><h3 id=aiph></h3>"
-        "<label class=aimcp><span>Dashboard tools<small class=meta id=aimcpt></small></span><input type=checkbox id=aimcp></label>"
-        "<div id=aiacct hidden><h4>Account</h4><div id=aiacctbody></div></div>"
-        "<div id=aisrv hidden><h4>Local model server</h4><div class=aibar>"
-        "<span class=aidot id=aidot></span><b id=aistate>…</b><span class=meta id=aihint></span><span class=grow></span>"
-        "<button class='btn primary' id=aistart onclick=\"aiAct('/ai/start')\">Start</button>"
-        "<button class=btn id=aistop onclick=\"aiAct('/ai/stop')\">Stop</button></div>"
-        "<ul class='kv aikv' id=aisrvkv></ul>"
-        "<form id=aiform class=aiform onsubmit='return false'></form><details id=aipre><summary class=meta>Edit presets</summary><div></div></details>"
-        "<details id=aiout><summary class=meta>Server output</summary>"
-        "<div id=aiterm><p class=meta>The output shows here once the server runs from this dashboard.</p></div></details></div>"
-        "<div id=aipi hidden><h4>pi options</h4><div></div></div></div>")
-
-JS = f"const AI_HTML = {json.dumps(HTML)};\n"

@@ -13,21 +13,17 @@ without touching Python. Field lists marked "see" are long: the named function i
 
 ## Page constants
 
-`dash/page.py` writes these as `let` globals before the page JS:
+`dash/page.py` writes these as `let` globals where `{{head}}` stands in `web/index.html`:
 
 | name | value |
 |---|---|
-| `ROOT` | workspace folder |
+| `ROOT`, `NAME`, `VERSION` | workspace folder, its name, the dashboard version |
 | `HUB`, `BASE` | hub port; the `/<slug>` prefix, or `""` |
 | `TOKEN` | for POST and `/events` |
 | `BUILD`, `WEB` | code and `web/` versions; `hello` compares them |
-| `BOARDS`, `DEFAULT_BOARDS` | boards (see Boards) |
-| `SOURCES` | `{"<ext>.<key>": {title, viz, w, h, every, options, about, single, group}}` (boards.catalog) |
 | `EXT` | enabled extension names, in load order |
 | `HELP` | `[[what, mac keys, linux keys]]` |
 | `AGENTS`, `AGENT` | `{name: {label, commands, icon, color}}`; the active agent `{name, label}` or `null` |
-
-Extensions add their own in their Python `JS`: `GH_SVG` (github), `TASKS_BODY`, `SIDE_VIEWS` (work), `AI_HTML` (ai).
 
 ## Core routes
 
@@ -37,8 +33,7 @@ Extensions add their own in their Python `JS`: `GH_SVG` (github), `TASKS_BODY`, 
 | `GET /whoami` | `{root, pid}` |
 | `GET /events?token=` | the event stream (see Events) |
 | `GET /vendor/<path>` | static files listed in an extension's `STATIC` |
-| `GET /data?src=<id>&opts=<json>[&fresh=1]` | data of one panel (see Panel data) |
-| `POST /boards/save` `{boards}` | `{}`, or a toast if the shape is wrong |
+| `GET /data?src=<id>[&fresh=1]` | data of one view (see View data) |
 | `POST /reload` | restart the server on the current code |
 | `POST /update` | `git pull --ff-only` of the dashboard code |
 | `GET /workspaces` | `[{path, short, name, slug, port, running, exists, ...}]` (hub.listing) |
@@ -49,26 +44,21 @@ Extensions add their own in their Python `JS`: `GH_SVG` (github), `TASKS_BODY`, 
 Every POST answers a JSON object. `handle()` (web/page.js) acts on these keys; others are ignored:
 
 - `toast: {kind: info|ok|warn|err, title, body}`: a notice
-- `reload: true`: reload the panels
+- `reload: true`: redraw the view
 - `term: id` / `editor: id`: show that tab (once it exists)
 - `items`, `docs`: reload tasks and pages; `open: path` opens one, `edit: true` in the editor (work.js)
 
-## Panel data
+## View data
 
-`/data` calls the source's `fn(options)`; options are cast to the types of their defaults. Any answer may be
-`{error}` or `{empty}` (the panel shows the text) and may carry `act` (header HTML). The viz named by the source
-draws the rest:
+`/data` calls the source's `fn(options)` and caches the answer for its `every` seconds (`fresh` skips the cache). Any
+answer may be `{error}`.
 
-| source | viz | shape |
-|---|---|---|
-| `links.links` | `links` | `{items: [{icon, name, url, note}]}` |
-| `ai.mcp` | `mcp` | `{agents: [{label, servers: [{name, ok, detail}]} or {label, error}]}` |
-| `repos.repos` | `repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row |
-| `github.prs` | `prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
-| `work.board` | `kanban` | `{}`: the board loads `/api/items` itself |
-
-Generic shapes (web/board.js): `list` `{items: [{lvl, name, value, hint, cmd, title, post}], none}`, `table` `{cols, rows}`,
-`html` `{html}`.
+| source | shape |
+|---|---|
+| `links.links` | `{items: [{icon, name, url, note}]}` |
+| `ai.mcp` | `{agents: [{label, servers: [{name, ok, detail}]} or {label, error}]}` |
+| `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row |
+| `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 
 `agent` and `code` say whether to show the agent and VS Code buttons.
 
@@ -84,7 +74,7 @@ Generic shapes (web/board.js): `list` `{items: [{lvl, name, value, hint, cmd, ti
 | `GET /prinfo?pr=<owner/repo#n>[&fresh]` | PR bar: `{title (HTML), url, state, author, head, base, review, add, del, files, updated, checks, html}` or `{error}` |
 | `GET /prsearch?q=` | `{prs: [PR], agent, code}` or `{error}` |
 | `POST /prhide` `{pr, hide}` | hide or show a PR in "Involving me" |
-| `POST /pull` `{repo}`, `/checkout` `{repo, branch}` | git actions |
+| `POST /pull` `{repo}` | `git pull --ff-only` |
 | `POST /agent` `{kind, name, extra, agent}`, `/shell` | new agent or shell tab: `{term}` |
 | `POST /agent/use` `{agent}` | the active agent |
 | `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/redraw` `{id}` | terminal tabs |

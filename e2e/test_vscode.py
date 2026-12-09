@@ -97,23 +97,18 @@ class CodeTest(PageTest):
         for e in self.page.evaluate("Object.keys(eds)"):
             self.post("/code/stop", {"id": e})
 
-    def new_code(self) -> None:
-        self.page.click("#tabs .newtab")
-        self.page.locator("#tabmenu .ntitem", has_text="Code").click()
-
     def tab(self):
-        return self.page.locator("#tabs .tab[data-kind=code]")
+        return self.page.locator("#tabs a.tab[data-v^='code:']")
+
+    def frame(self):
+        return self.page.frame_locator("#terms .term.code iframe").locator("h1")
 
     def test_start_and_stop(self) -> None:
-        self.new_code()
-        tab = self.tab()
-        expect(tab.locator(".sub")).to_have_text("VS Code")
-        frame = self.page.frame_locator(".term.code iframe")
-        expect(frame.locator("h1")).to_have_text("fake vscode")
-        src = self.page.locator(".term.code iframe").get_attribute("src")
-        self.assertRegex(
-            src, r"^http://127\.0\.0\.1:\d+/\?folder=/home/workspace/ws&tkn="
-        )
+        self.page.click("[data-code]")
+        expect(self.tab()).to_contain_text("ws")
+        expect(self.frame()).to_have_text("fake vscode")
+        src = self.page.locator("#terms .term.code iframe").get_attribute("src")
+        self.assertRegex(src, r"^http://127\.0\.0\.1:\d+/\?folder=/home/workspace/ws&tkn=")
         run = next(c for c in self.dk.calls() if c[0] == "run")
         self.assertIn("dash.title=ws", run)
         self.assertIn(f"{WS}:/home/workspace/ws", run)
@@ -121,21 +116,19 @@ class CodeTest(PageTest):
         self.assertIn("label=disable", run)
         self.assertIn("--init", run)
         self.assertNotIn("--userns=keep-id:uid=1000,gid=1000", run)
-        self.new_code()  # the same folder: the open editor, no second tab
-        expect(tab).to_have_count(1)
-        tab.locator(".x").click()
-        self.page.locator(
-            "#tabmenu [data-a=yes], #tabmenu button", has_text="Stop"
-        ).first.click()
-        expect(tab).to_have_count(0)
+        self.page.click("[data-code]")  # the same folder: the open editor, no second tab
+        expect(self.tab()).to_have_count(1)
+        self.page.once("dialog", lambda d: d.accept())
+        self.tab().locator(".tclose").click()
+        expect(self.tab()).to_have_count(0)
         self.assertTrue(any(c[:2] == ["rm", "-f"] for c in self.dk.calls()[-2:]))
 
     def test_podman(self) -> None:
-        # no docker: podman runs the editor as the image user, with no SELinux label on the folder mount
+        """No docker: podman runs the editor as the image user, with no SELinux label on the folder mount."""
         self.fake("docker", "#!/bin/sh\nexit 1\n")
         self.fake("podman", self.dk.script)
-        self.new_code()
-        expect(self.tab().locator(".sub")).to_have_text("VS Code")
+        self.page.click("[data-code]")
+        expect(self.frame()).to_have_text("fake vscode")
         run = next(c for c in self.dk.calls() if c[0] == "run")
         self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
         self.assertIn("label=disable", run)
@@ -143,53 +136,32 @@ class CodeTest(PageTest):
 
     def test_pull_steps(self) -> None:
         self.dk.set(pull=True, slow={"pull": 0.4})
-        self.new_code()
-        wait = self.page.locator(".term.code .edwait")
+        self.page.click("[data-code]")
+        wait = self.page.locator("#terms .term.code .edwait")
         expect(wait.locator("h3")).to_have_text("Starting VS Code: ws")
-        expect(wait.locator(".step")).to_contain_text(
-            "Pulling docker.io/gitpod/openvscode-server:latest (first time only)"
-        )
+        expect(wait.locator(".step")).to_contain_text("Pulling docker.io/gitpod/openvscode-server:latest (first time only)")
         expect(wait.locator(".step")).to_contain_text(re.compile(r"\d of 2 layers"))
-        expect(self.tab()).to_have_class(re.compile(r"\bbusy\b"))
-        expect(self.tab().locator(".sub")).to_have_text("starting…")
+        expect(self.tab()).to_contain_text("(starting)")
         expect(wait.locator(".el")).to_have_text(re.compile(r"^\d+ s$"))
-        expect(self.page.frame_locator(".term.code iframe").locator("h1")).to_have_text(
-            "fake vscode", timeout=15000
-        )
-        expect(self.tab()).not_to_have_class(re.compile(r"\bbusy\b"))
+        expect(self.frame()).to_have_text("fake vscode", timeout=15000)
+        expect(self.tab()).not_to_contain_text("(starting)")
 
-    def test_pull_fails(self) -> None:
-        self.dk.set(pull="fail")
-        self.new_code()
-        expect(self.page.locator("#toasts .toast.err")).to_contain_text(
-            "pulling docker.io/gitpod/openvscode-server:latest failed"
-        )
-        expect(self.tab()).to_have_count(0)
-
-    def test_run_fails(self) -> None:
-        self.dk.set(run="fail")
-        self.new_code()
-        t = self.page.locator("#toasts .toast.err")
-        expect(t).to_contain_text("VS Code failed: ws")
-        expect(t).to_contain_text("port is already allocated")
-        expect(self.tab()).to_have_count(0)
-
-    def test_folder_not_shared(self) -> None:
-        self.dk.set(unshared=True)
-        self.new_code()
-        expect(self.page.locator("#toasts .toast.err")).to_contain_text(
-            "is not shared with the container engine"
-        )
-        expect(self.tab()).to_have_count(0)
+    def test_start_fails(self) -> None:
+        """A failed pull or run, or a folder the engine cannot see: an error and no tab."""
+        for mode, text in (({"pull": "fail"}, "pulling docker.io/gitpod/openvscode-server:latest failed"),
+                           ({"run": "fail"}, "port is already allocated"), ({"unshared": True}, "is not shared with the container engine")):
+            self.dk.set(**mode)
+            self.page.click("[data-code]")
+            expect(self.page.locator("#msg.err")).to_contain_text(text)
+            expect(self.tab()).to_have_count(0)
+            self.page.evaluate("say(null)")
 
     def test_close_while_starting(self) -> None:
         self.dk.set(slow={"mount": 2})
-        self.new_code()
-        expect(self.page.locator(".term.code .edwait .step")).to_contain_text(
-            "Checking the folder mount"
-        )
-        self.tab().locator(".x").click()
-        self.page.click("#tabmenu [data-a=yes]")
+        self.page.click("[data-code]")
+        expect(self.page.locator("#terms .term.code .edwait .step")).to_contain_text("Checking the folder mount")
+        self.page.once("dialog", lambda d: d.accept())
+        self.tab().locator(".tclose").click()
         expect(self.tab()).to_have_count(0)
         end = time.time() + 10  # the start thread notices after the slow step and removes the container
         while not (self.dk.calls()[-1][:2] == ["rm", "-f"] and any(c[0] == "exec" for c in self.dk.calls())):
@@ -201,53 +173,24 @@ class CodeTest(PageTest):
         name = "vc" + uuid.uuid4().hex[:6]
         repo = WS / name
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        subprocess.run(
-            ["git", "-C", str(repo), "config", "user.name", "Ann Dev"], check=True
-        )
-        subprocess.run(
-            ["git", "-C", str(repo), "config", "user.email", "ann@x.io"], check=True
-        )
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Ann Dev"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "ann@x.io"], check=True)
         write(repo / "a.txt", "x")
         self.addCleanup(subprocess.run, ["rm", "-rf", str(repo)], check=False)
-        self.page.click("#refbtn")
-        row = self.page.locator("table.repos tr", has_text=name)
-        row.locator("form[action='/code'] button").click()
-        expect(self.tab().locator(".tl")).to_have_text(name)
-        expect(self.page.frame_locator(".term.code iframe").locator("h1")).to_have_text(
-            "fake vscode"
-        )
+        self.page.click("#bar a[data-v=repos]")
+        self.page.click("#bar [data-refresh]")
+        self.page.locator("#view .row", has_text=name).locator("button[data-post='/code']").click()
+        expect(self.tab()).to_contain_text(name)
+        expect(self.frame()).to_have_text("fake vscode")
         run = next(c for c in self.dk.calls() if c[0] == "run")
-        self.assertIn(
-            "GIT_AUTHOR_NAME=Ann Dev", run
-        )  # commits in the container use the host's identity
+        self.assertIn("GIT_AUTHOR_NAME=Ann Dev", run)  # commits in the container use the host's identity
         self.assertIn("GIT_COMMITTER_EMAIL=ann@x.io", run)
 
-    def test_terminal_tab_folder(self) -> None:
-        before = set(self.page.evaluate("Object.keys(terms)"))
-        self.page.click("#tabs .newtab")
-        self.page.locator("#tabmenu .ntitem", has_text="Shell").click()
-        self.page.wait_for_function(
-            "n => Object.keys(terms).length > n", arg=len(before)
-        )
-        tid = next(
-            i for i in self.page.evaluate("Object.keys(terms)") if i not in before
-        )
-        self.addCleanup(lambda: self.post("/term/close", {"id": int(tid)}))
-        self.page.locator(f"#tabs .tab[data-id='{tid}']").click(button="right")
-        self.page.locator("#tabmenu button", has_text="Open folder in VS Code").click()
-        expect(self.page.frame_locator(".term.code iframe").locator("h1")).to_have_text(
-            "fake vscode"
-        )
-
-    def test_pr_without_folder(self) -> None:
-        r = self.post(
-            "/code", {"kind": "pr", "name": "acme/notcloned#1"}
-        )  # the PR row's button sends this
+    def test_bad_requests(self) -> None:
+        r = self.post("/code", {"kind": "pr", "name": "acme/notcloned#1"})  # the PR row's button sends this
         self.assertEqual(r["toast"]["title"], "no folder for pr acme/notcloned#1")
-        r = self.post("/code", {"kind": "nope", "name": "x"})
-        self.assertEqual(r["toast"]["kind"], "err")
-        r = self.post("/code/stop", {"id": "gone"})
-        self.assertEqual(r["toast"]["title"], "unknown editor: gone")
+        self.assertEqual(self.post("/code", {"kind": "nope", "name": "x"})["toast"]["kind"], "err")
+        self.assertEqual(self.post("/code/stop", {"id": "gone"})["toast"]["title"], "unknown editor: gone")
 
 
 class AdoptTest(OwnPageTest):
@@ -307,10 +250,10 @@ class AdoptTest(OwnPageTest):
         cls.restore()
 
     def test_adopt_then_shutdown(self) -> None:
-        tab = self.page.locator("#tabs .tab[data-kind=code]")
-        expect(tab.locator(".tl")).to_have_text("old editor")
+        tab = self.page.locator("#tabs a.tab[data-v^='code:']")
+        expect(tab).to_contain_text("old editor")
         tab.click()
-        expect(self.page.frame_locator(".term.code iframe").locator("h1")).to_have_text(
+        expect(self.page.frame_locator("#terms .term.code iframe").locator("h1")).to_have_text(
             "fake vscode"
         )
         self.ctx.close()

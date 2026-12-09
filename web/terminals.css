@@ -1,8 +1,5 @@
-
-.tab[data-kind=shell] .ticon{color:#94a3b8}
-.i-agent{--i:var(--agent-i);background:var(--agent-c,currentColor)}.hbtn.pri .i-agent{background:currentColor}.hbtn .i{width:15px;height:15px}
-.tl1{display:flex;align-items:center;gap:5px;min-width:0}.tl1 .tl{overflow:hidden;text-overflow:ellipsis}
-.tbadge{flex:none;font-size:9px;font-weight:700;letter-spacing:.04em;line-height:14px;padding:0 4px;border-radius:3px;background:#0c4a6e;color:#7dd3fc}.tbadge:empty{display:none}
-body.nosb .term .xterm-scrollable-element>.scrollbar{display:none!important}
-.term .xterm{padding:6px}
-.term .xterm,.term .xterm-viewport,.term .xterm-screen{background:var(--tbg)!important}
+/* terminals */
+.term{display:flex;gap:8px;height:calc(100vh - 44px);padding:4px;background:var(--surface);box-sizing:border-box}
+.term[hidden]{display:none}
+.term .tx{flex:1;min-height:0}
+.term .tcol{flex:1;min-width:0;display:flex;flex-direction:column}

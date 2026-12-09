@@ -5,7 +5,18 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from dash.core import ROOT, Source, Target, agent, ago, conf, enabled, forget, run, toast
+from dash.core import (
+    ROOT,
+    Source,
+    Target,
+    agent,
+    ago,
+    conf,
+    enabled,
+    forget,
+    run,
+    toast,
+)
 
 CONF = conf(__name__)
 REPOS = ROOT / CONF.get("dir", "repos")
@@ -29,33 +40,6 @@ def repo_dir(name: str) -> Path | None:
     """Return <repos>/<name> if it is a real repo, else None."""
     p = REPOS / name
     return p if name and "/" not in name and (p / ".git").exists() else None
-
-
-def branches(repo: Path) -> tuple[str, list[str], list[str]]:
-    """(current branch, local branches, remote-only branches), newest first."""
-    _, cur = run(["git", "branch", "--show-current"], repo)
-    fmt = "--format=%(refname:short)"
-    _, loc = run(
-        ["git", "for-each-ref", "--sort=-committerdate", fmt, "refs/heads"], repo
-    )
-    _, rem = run(
-        [
-            "git",
-            "for-each-ref",
-            "--sort=-committerdate",
-            "--count=60",
-            fmt,
-            "refs/remotes/origin",
-        ],
-        repo,
-    )
-    local = loc.splitlines()
-    remote = [
-        r
-        for r in rem.splitlines()
-        if r not in ("origin", "origin/HEAD") and r[7:] not in local
-    ]
-    return cur, local, remote
 
 
 def git_sig(repo: Path) -> tuple:
@@ -105,6 +89,12 @@ def git_state(repo: Path) -> dict:
     return s
 
 
+def web_url(remote: str) -> str:
+    """Browser URL of a git remote (https or scp-like ssh), or ''."""
+    m = re.fullmatch(r"(?:https?://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|[^@/:]+@)([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?/?", remote.strip())
+    return f"https://{m[1]}/{m[2]}" if m else ""
+
+
 def repo_row(repo: Path) -> dict:
     """One repo for the panel (web/repos.js draws it): state level, branch, changes, state against the remote
     (as of the last fetch), last commit."""
@@ -115,13 +105,13 @@ def repo_row(repo: Path) -> dict:
     f = _fetched.get(n)
     lines = lambda *a: run(["git", *a], repo)[1].splitlines()
     log = lambda rng: lines("log", "--format=%h %s · %an, %cr", "-n", "15", rng)
-    cur, local, remote = branches(repo)
+    _, cur = run(["git", "branch", "--show-current"], repo)
     lvl = ("bad" if behind or s["conflicts"] or (f and not f[1]) else "warn" if ahead or s["staged"] or s["unstaged"] or s["untracked"]
            else "dim" if not s["ab"] else "ok")
     return {
-        "name": n, "path": str(repo), "lvl": lvl, "oid": s["oid"], "upstream": s["upstream"],
+        "name": n, "path": str(repo), "url": web_url(run(["git", "remote", "get-url", "origin"], repo)[1]), "lvl": lvl, "oid": s["oid"], "upstream": s["upstream"],
         "head": s["head"] if s["head"] != "(detached)" else f"detached at {s['oid'][:9]}",
-        "branch": {"cur": cur, "local": local, "remote": remote},
+        "branch": cur,
         **{k: s[k] for k in ("conflicts", "staged", "unstaged", "untracked", "stash")},
         "stashes": lines("stash", "list", "--format=%gd %s · %cr") if s["stash"] else [],
         "ahead": ahead, "behind": behind, "tracking": s["ab"] is not None,
@@ -174,38 +164,6 @@ def git_pull(name: str) -> dict:
     )
 
 
-def git_checkout(name: str, branch: str) -> dict:
-    """Switch a repo to a local branch, or create a tracking branch for a remote-only one."""
-    repo = repo_dir(name)
-    if not repo:
-        return toast("err", f"unknown repo: {name}")
-    cur, local, remote = branches(repo)
-    if branch == cur:
-        return toast("info", f"{name}: already on {branch}")
-    if branch in local:
-        cmd = ["git", "switch", branch]
-    elif branch in remote:
-        cmd = ["git", "switch", "--track", branch]
-    else:
-        return toast("err", f"{name}: unknown branch {branch}", reload=True)
-    _, changes = run(["git", "status", "--porcelain", "--untracked-files=no"], repo)
-    if changes:
-        n = len(changes.splitlines())
-        return toast(
-            "err",
-            f"{name}: {n} uncommitted change(s)",
-            f"Commit or stash first.\n\n{changes}",
-            reload=True,
-        )
-    code, out = run(cmd, repo)
-    forget("repos.repos")
-    if code:
-        return toast("err", f"{name}: switch failed", out, reload=True)
-    _, now = run(["git", "branch", "--show-current"], repo)
-    _, last = run(["git", "log", "-1", "--format=%h %s · %an, %cr"], repo)
-    return toast("ok", f"{name}: now on {now}", f"{last}\n{out}", reload=True)
-
-
 def fetch_loop() -> None:
     """Fetch all repos every FETCH_EVERY seconds so 'behind remote' stays current."""
     while True:
@@ -224,11 +182,9 @@ def repo_target(name: str) -> Target:
     return Target(p, name)
 
 
-SOURCES = {"repos": Source("Repos", lambda o: repos_data(),
-                          "repos", "dash", 5, 6, every=5, order=20, about="branches, changes and remote state of the workspace repos")}
+SOURCES = {"repos": Source(lambda o: repos_data(), every=5)}
 TARGETS = {"repo": repo_target}
 POST = {
     "/pull": lambda q: git_pull(q.get("repo", "")),
-    "/checkout": lambda q: git_checkout(q.get("repo", ""), q.get("branch", "")),
 }
 THREADS = [fetch_loop]

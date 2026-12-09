@@ -90,74 +90,14 @@ class ListTest(GitCase):
             repos.repo_target("nope")
 
 
-class BranchTest(GitCase):
-    """Branches and the branch dropdown."""
+class WebUrlTest(unittest.TestCase):
+    """web_url: a remote as a browser URL."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        git(self.seed, "switch", "-qc", "feature")
-        commit(self.seed, "f.txt")
-        git(self.seed, "push", "-q", "origin", "feature")
-        git(self.app, "fetch", "-q")
-        git(self.app, "branch", "local-only")
-
-    def test_branches(self) -> None:
-        cur, local, remote = repos.branches(self.app)
-        self.assertEqual(cur, "main")
-        self.assertEqual(sorted(local), ["local-only", "main"])
-        self.assertEqual(remote, ["origin/feature"])
-
-    def test_checkout_local(self) -> None:
-        r = repos.POST["/checkout"]({"repo": "app", "branch": "local-only"})
-        self.assertEqual(r["toast"]["kind"], "ok")
-        self.assertIn("now on local-only", r["toast"]["title"])
-        self.assertEqual(git(self.app, "branch", "--show-current"), "local-only")
-
-    def test_checkout_remote(self) -> None:
-        r = repos.git_checkout("app", "origin/feature")
-        self.assertEqual(r["toast"]["kind"], "ok")
-        self.assertEqual(git(self.app, "branch", "--show-current"), "feature")
-        self.assertEqual(
-            git(self.app, "rev-parse", "--abbrev-ref", "@{u}"), "origin/feature"
-        )
-
-    def test_checkout_same(self) -> None:
-        self.assertEqual(
-            repos.git_checkout("app", "main")["toast"]["title"], "app: already on main"
-        )
-
-    def test_checkout_unknown(self) -> None:
-        self.assertIn(
-            "unknown branch", repos.git_checkout("app", "zzz")["toast"]["title"]
-        )
-        self.assertEqual(
-            repos.git_checkout("nope", "main")["toast"]["title"], "unknown repo: nope"
-        )
-
-    def test_checkout_dirty(self) -> None:
-        (self.app / "a.txt").write_text("changed")
-        r = repos.git_checkout("app", "local-only")
-        self.assertEqual(r["toast"]["title"], "app: 1 uncommitted change(s)")
-        self.assertEqual(git(self.app, "branch", "--show-current"), "main")
-
-    def test_checkout_untracked_ok(self) -> None:
-        (self.app / "new.txt").write_text("x")
-        self.assertEqual(repos.git_checkout("app", "local-only")["toast"]["kind"], "ok")
-
-    def test_checkout_fails(self) -> None:
-        real = repos.run
-
-        def run(cmd: list[str], cwd=None, timeout: int = 60) -> tuple[int, str]:
-            return (
-                (1, "fatal: boom")
-                if cmd[:2] == ["git", "switch"]
-                else real(cmd, cwd, timeout)
-            )
-
-        with mock.patch.object(repos, "run", run):
-            r = repos.git_checkout("app", "local-only")
-        self.assertEqual(r["toast"]["title"], "app: switch failed")
-        self.assertEqual(r["toast"]["body"], "fatal: boom")
+    def test_web_url(self) -> None:
+        for remote, url in [("git@github.com:o/r.git", "https://github.com/o/r"), ("https://github.com/o/r.git\n", "https://github.com/o/r"),
+                            ("https://tok@github.com/o/r/", "https://github.com/o/r"), ("ssh://git@gl.x:2222/g/r.git", "https://gl.x/g/r"),
+                            ("/local/path", ""), ("", ""), ("error: No such remote 'origin'", "")]:
+            self.assertEqual(repos.web_url(remote), url, remote)
 
 
 class RowTest(GitCase):
@@ -169,7 +109,7 @@ class RowTest(GitCase):
         self.assertEqual((r["name"], r["path"], r["head"], r["upstream"]), ("app", str(self.app), "main", "origin/main"))
         self.assertEqual(r["oid"], git(self.app, "rev-parse", "HEAD"))
         self.assertEqual((r["ahead"], r["behind"], r["tracking"], r["fetch"]), (0, 0, True, None))
-        self.assertEqual(r["branch"], {"cur": "main", "local": ["main"], "remote": []})
+        self.assertEqual(r["branch"], "main")
         self.assertEqual((r["commit"]["subj"], r["commit"]["who"], r["commit"]["mail"]), ("add a.txt", "Ann", "ann@x.test"))
         self.assertEqual((r["staged"], r["unstaged"], r["untracked"], r["conflicts"], r["stash"]), ([], [], [], [], 0))
 
@@ -258,7 +198,7 @@ class RowTest(GitCase):
         git(self.app, "checkout", "-q", "--detach")
         oid = git(self.app, "rev-parse", "HEAD")
         r = repos.repo_row(self.app)
-        self.assertEqual((r["head"], r["upstream"], r["branch"]["cur"]), (f"detached at {oid[:9]}", "", ""))
+        self.assertEqual((r["head"], r["upstream"], r["branch"]), (f"detached at {oid[:9]}", "", ""))
         self.assertEqual((r["commit"]["subj"], r["commit"]["body"]), ("subject line", "body <b>text</b>"))
 
     def test_upstream_gone(self) -> None:
@@ -276,7 +216,6 @@ class RowTest(GitCase):
         self.assertEqual(d["fetch"], {"on": False, "every": repos.FETCH_EVERY // 60, "ago": None})
         self.assertTrue(d["agent"])
         self.assertTrue(d["code"])
-        self.assertEqual(repos.SOURCES["repos"].viz, "repos")
         with (
             mock.patch.object(repos, "agent", return_value=None),
             mock.patch.object(repos, "enabled", return_value=False),
@@ -375,13 +314,13 @@ class PullTest(GitCase):
     def test_new_commits(self) -> None:
         self.push_new("b.txt")
         self.push_new("c.txt")
-        core._data_cache["repos.repos{}"] = (time.time(), {})
+        core._data_cache["repos.repos"] = (time.time(), {})
         r = repos.git_pull("app")
         self.assertEqual(r["toast"]["kind"], "ok")
         self.assertEqual(r["toast"]["title"], "app: pulled 2 new commit(s)")
         self.assertIn("2 files changed", r["toast"]["body"])
         self.assertIn("add c.txt · Ann", r["toast"]["body"])
-        self.assertNotIn("repos.repos{}", core._data_cache)
+        self.assertNotIn("repos.repos", core._data_cache)
         self.assertTrue((self.app / "c.txt").exists())
 
     def test_diverged(self) -> None:

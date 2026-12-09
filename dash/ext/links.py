@@ -10,5 +10,5 @@ def links() -> dict:
     return {"items": [{"icon": i, "name": n, "url": u, "note": d} for i, n, u, d in LINKS]}
 
 
-SOURCES = {"links": Source("Links", lambda o: links(), "links", "dash", 6, 4, every=3600, order=40, about="[[links.items]] from the config")}
+SOURCES = {"links": Source(lambda o: links(), every=3600)}
 STATIC = {f"icons/{i}": "image/png" if i.endswith(".png") else "image/x-icon" for i, *_ in LINKS if i}

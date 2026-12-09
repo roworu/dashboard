@@ -805,17 +805,5 @@ class Routes(Base):
             work.POST["/item/save"]({"path": "x", "text": "", "mtime": "nan?"})
 
 
-class Page(unittest.TestCase):
-    """Static page parts the extension exports."""
-
-    def test_parts(self) -> None:
-        self.assertEqual(work.SOURCES["board"].viz, "kanban")
-        self.assertEqual(work.SOURCES["board"].fn({}), {})
-        self.assertTrue(work.JS.startswith("const TASKS_BODY = "))
-        self.assertIn('SIDE_VIEWS = ["tasks", "notes"]', work.JS)
-        self.assertEqual(work.PAGE["id"], "kb")
-        self.assertIn("doc", work.TARGETS)
-
-
 if __name__ == "__main__":
     unittest.main()
