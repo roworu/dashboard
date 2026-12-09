@@ -7,7 +7,7 @@ import sys
 import time
 import uuid
 
-from e2e import TMP, WS, PageTest, expect, fake, server, write
+from e2e import HOME, TMP, WS, PageTest, expect, fake, server, write
 from e2e.own import Dash, OwnPageTest, offline
 
 # Fake docker/podman engine; behavior from mode.json in its folder, every call logged to calls.log.
@@ -24,12 +24,13 @@ def slow(step):
 if a[0] == "info":
     sys.exit(0 if M.get("engine", True) else 1)
 if a[:2] == ["image", "inspect"]:
-    sys.exit(1 if M.get("pull") else 0)
-if a[0] == "pull":
-    for i, l in enumerate(["0123456789ab: Pulling fs layer", "ba9876543210: Pulling fs layer", "0123456789ab: Pull complete",
-                           "ba9876543210: Already exists", "Digest: sha256:x"]):
-        print(l, flush=True); slow("pull")
-    sys.exit(1 if M.get("pull") == "fail" else 0)
+    sys.exit(1 if M.get("build") else 0)
+if a[0] == "build":
+    for l in ["STEP 1/3: FROM docker.io/gitpod/openvscode-server:latest", "STEP 2/3: RUN apt-get install", "STEP 3/3: USER x"]:
+        print(l, flush=True); slow("build")
+    if M.get("build") == "fail":
+        print("E: Unable to locate package nope"); sys.exit(1)
+    sys.exit(0)
 if a[0] == "run":
     if M.get("run") == "fail":
         sys.stderr.write("docker: port is already allocated\\n"); sys.exit(125)
@@ -132,23 +133,23 @@ class CodeTest(PageTest):
         run = next(c for c in self.dk.calls() if c[0] == "run")
         self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
         self.assertIn("label=disable", run)
-        self.assertTrue(run[run.index("--entrypoint") + 2].startswith("docker.io/"))
+        self.assertTrue(run[run.index("--entrypoint") + 2].startswith("localhost/dashboard-vscode:"))
 
-    def test_pull_steps(self) -> None:
-        self.dk.set(pull=True, slow={"pull": 0.4})
+    def test_build_steps(self) -> None:
+        self.dk.set(build=True, slow={"build": 0.4})
         self.page.click("[data-code]")
         wait = self.page.locator("#terms .term.code .edwait")
         expect(wait.locator("h3")).to_have_text("Starting VS Code: ws")
-        expect(wait.locator(".step")).to_contain_text("Pulling docker.io/gitpod/openvscode-server:latest (first time only)")
-        expect(wait.locator(".step")).to_contain_text(re.compile(r"\d of 2 layers"))
+        expect(wait.locator(".step")).to_contain_text("Building the editor image (first time only)")
+        expect(wait.locator(".step")).to_contain_text(re.compile(r"step \d of 3"))
         expect(self.tab()).to_contain_text("(starting)")
         expect(wait.locator(".el")).to_have_text(re.compile(r"^\d+ s$"))
         expect(self.frame()).to_have_text("fake vscode", timeout=15000)
         expect(self.tab()).not_to_contain_text("(starting)")
 
     def test_start_fails(self) -> None:
-        """A failed pull or run, or a folder the engine cannot see: an error and no tab."""
-        for mode, text in (({"pull": "fail"}, "pulling docker.io/gitpod/openvscode-server:latest failed"),
+        """A failed build or run, or a folder the engine cannot see: an error and no tab."""
+        for mode, text in (({"build": "fail"}, "Unable to locate package nope"),
                            ({"run": "fail"}, "port is already allocated"), ({"unshared": True}, "is not shared with the container engine")):
             self.dk.set(**mode)
             self.page.click("[data-code]")
@@ -185,6 +186,41 @@ class CodeTest(PageTest):
         run = next(c for c in self.dk.calls() if c[0] == "run")
         self.assertIn("GIT_AUTHOR_NAME=Ann Dev", run)  # commits in the container use the host's identity
         self.assertIn("GIT_COMMITTER_EMAIL=ann@x.io", run)
+
+    def test_settings_setup(self) -> None:
+        """Settings → VS Code saves the setup; the next editor's build and run use it; Reset goes back to the config."""
+        saved = HOME / ".local" / "state" / "dashboard" / "vscode.json"
+        self.addCleanup(saved.unlink, missing_ok=True)
+        self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=vscode]")
+        f = self.page.locator("form[data-form=vscode]")
+        expect(f.locator("[data-vs=ssh_agent]")).to_be_checked()
+        expect(f.locator("[data-vs=gh_token]")).not_to_be_checked()
+        expect(f.locator("[data-vs=editor]")).to_have_value(re.compile("window.commandCenter"))
+        f.locator("[data-vs=editor]").fill("{oops")
+        f.locator("[data-vsact=save]").click()
+        expect(self.page.locator("#msg.err")).to_contain_text("not JSON")
+        f.locator("[data-vs=editor]").fill('{"editor.fontSize": 15}')
+        f.locator("[data-vs=packages]").fill("ripgrep  jq")
+        f.locator("[data-vs=ssh_agent]").uncheck()
+        f.locator("[data-vsact=save]").click()
+        expect(self.page.locator("#msg")).to_contain_text("VS Code setup saved")
+        self.assertEqual(json.loads(saved.read_text())["packages"], ["ripgrep", "jq"])
+        self.dk.set(build=True)
+        self.page.click("[data-code]")
+        expect(self.frame()).to_have_text("fake vscode")
+        calls = self.dk.calls()
+        build = next(c for c in calls if c[0] == "build")
+        self.assertIn("PACKAGES=ripgrep jq", build)
+        run = next(c for c in calls if c[0] == "run")
+        self.assertEqual(run[run.index("--entrypoint") + 2], build[build.index("-t") + 1])
+        self.assertNotIn("SSH_AUTH_SOCK=/ssh-agent", run)
+        ex = next(c for c in calls if c[0] == "exec" and "-e" in c)
+        self.assertEqual(json.loads(ex[-1]), {"editor.fontSize": 15})
+        self.page.click("#bar a[data-v=settings]")
+        f.locator("[data-vsact=reset]").click()
+        expect(f.locator("[data-vs=packages]")).to_have_value("")
+        self.assertFalse(saved.exists())
 
     def test_bad_requests(self) -> None:
         r = self.post("/code", {"kind": "pr", "name": "acme/notcloned#1"})  # the PR row's button sends this

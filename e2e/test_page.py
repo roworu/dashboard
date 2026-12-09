@@ -11,6 +11,7 @@ class ViewsTest(PageTest):
         p.locator("#bar a", has_text="Tasks").click()
         expect(p.locator(".kanban .col h3")).to_have_count(4)
         p.click("#bar a[data-v=settings]")
+        p.click("[data-setpane=look]")
         p.select_option("[data-set=theme]", "dark")
         expect(p.locator("html")).to_have_attribute("data-theme", "dark")
         p.click("[data-new=shell]")
@@ -68,8 +69,15 @@ class ViewsTest(PageTest):
         """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""
         p = self.page
         p.click("#bar a[data-v=settings]")
-        expect(p.locator("#view table.keys")).to_contain_text("Ctrl + Alt + 1…9")
+        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "VS Code", "About"])
+        expect(p.locator(".setnav a.on")).to_have_text("AI agent")
+        p.click("[data-setpane=about]")
+        expect(p.locator("#view .srow.key").first).to_contain_text("Ctrl + Alt + 1…9")
+        expect(p.locator("#view .aipanel")).to_have_count(0)  # one section at a time
         expect(p.locator("#view button[data-post='/update']")).to_be_visible()
+        p.reload()
+        p.click("#bar a[data-v=settings]")
+        expect(p.locator(".setnav a.on")).to_have_text("About")  # the browser keeps the section
         p.click("#bar a[data-v=prs]")
         p.click("#bar [data-refresh]")  # skip the server cache: other tests may have filled it with fake PR data
         expect(p.locator("#view .err")).to_contain_text("gh: not available in e2e")

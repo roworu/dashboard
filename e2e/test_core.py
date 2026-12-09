@@ -274,6 +274,8 @@ class CodeChangeTest(PageTest):
             "Dashboard code changed but does not load", timeout=60000
         )
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=about]")
+        self.page.evaluate("say(null)")  # the notice would cover the button
         self.page.locator(".form label", has_text="Server").locator(
             "button", has_text="Restart"
         ).click()
@@ -309,6 +311,7 @@ class CodeChangeTest(PageTest):
         git("remote", "set-url", "origin", str(bare))
         old = self.page.evaluate("VERSION")
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=about]")
         ver = self.page.locator(".form label", has_text="Version").locator("button", has_text="Update")
         msg = self.page.locator("#msg")
         ver.click()
@@ -342,6 +345,7 @@ class ProcessTest(OwnDashTest):
         page = self.open(d)
         expect(page.locator("#bar a.ws")).to_contain_text("ws")
         page.click("#bar a[data-v=settings]")
+        page.click("[data-setpane=about]")
         restart = page.locator(".form label", has_text="Server").locator(
             "button", has_text="Restart"
         )

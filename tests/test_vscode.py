@@ -18,6 +18,9 @@ class Base(unittest.TestCase):
         self.addCleanup(p.stop)
         self.folder = TMP / "vs" / "My Proj"
         self.folder.mkdir(parents=True, exist_ok=True)
+        p = mock.patch.object(vscode, "SAVED", TMP / "vs" / "state" / "vscode.json")
+        p.start()
+        self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, TMP / "vs", ignore_errors=True)
 
 
@@ -198,11 +201,21 @@ class RunCode(Base):
         run = self.ran("podman", "run")[0]
         self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
         self.assertIn("label=disable", run)
-        self.assertEqual(run[run.index("--entrypoint") + 2], vscode.CODE_IMAGE)
+        self.assertEqual(run[run.index("--entrypoint") + 2], vscode.image([]))
 
     def test_image_fully_qualified(self) -> None:
         # podman's enforcing short-name mode cannot ask which registry without a TTY
-        self.assertTrue(vscode.CODE_IMAGE.startswith("docker.io/"))
+        self.assertRegex(vscode.image([]), r"^localhost/dashboard-vscode:[0-9a-f]{12}$")
+        self.assertNotEqual(vscode.image([]), vscode.image(["ripgrep"]))  # a new package list builds again
+        self.assertIn("FROM docker.io/", vscode.CONTAINERFILE.read_text())
+
+    def test_settings_merged(self) -> None:
+        with mock.patch("urllib.request.urlopen"):
+            vscode.run_code("c", "t", self.folder)
+        ex = next(c for c in self.ran("docker", "exec") if "-e" in c)
+        self.assertEqual(ex[2:5], ["c", "/home/.openvscode-server/node", "-e"])
+        self.assertEqual(ex[6:], [vscode.EDITOR_FILE, json.dumps(vscode.setup()["editor"])])
+        self.assertIs(vscode.setup()["editor"]["chat.disableAIFeatures"], True)
 
     def test_http_error_means_up(self) -> None:
         with mock.patch(
@@ -226,20 +239,19 @@ class RunCode(Base):
         self.assertEqual(uo.call_count, 120)
         self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
 
-    def test_pull(self) -> None:
+    def test_build(self) -> None:
         self.results["image inspect"] = (1, "")
         lines = [
-            "abcdef012345: Pulling fs layer\n",
-            "abcdef012345: Pull complete\n",
-            "111111111111: Already exists\n",
-            "Digest: sha256:x\n",
+            "STEP 1/7: FROM docker.io/gitpod/openvscode-server:latest\n",
+            "#7 [stage-1 2/4] RUN apt-get update\n",
+            "Successfully tagged x\n",
         ]
         p = mock.Mock(stdout=iter(lines))
         p.wait.return_value = 0
         steps = []
         real = vscode.code_step
         with (
-            mock.patch("subprocess.Popen", return_value=p),
+            mock.patch("subprocess.Popen", return_value=p) as po,
             mock.patch("urllib.request.urlopen"),
             mock.patch.object(
                 vscode,
@@ -248,25 +260,26 @@ class RunCode(Base):
             ),
         ):
             vscode.run_code("c", "t", self.folder)
-        self.assertIn(
-            f"Pulling {vscode.CODE_IMAGE} (first time only): 2 of 2 layers", steps
-        )
-        self.assertIn(
-            f"Pulling {vscode.CODE_IMAGE} (first time only): 1 of 1 layers", steps
-        )
+        cmd = po.call_args[0][0]
+        self.assertEqual(cmd[:4], ["docker", "build", "-t", vscode.image([])])
+        self.assertEqual(cmd[-3:], ["-f", str(vscode.CONTAINERFILE), str(vscode.CONTAINERFILE.parent)])
+        b = "Building the editor image (first time only)"
+        self.assertEqual(steps[:3], [b, f"{b}: step 1 of 7", f"{b}: step 2 of 4"])
         self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
 
-    def test_pull_fails(self) -> None:
+    def test_build_fails(self) -> None:
         self.results["image inspect"] = (1, "")
-        p = mock.Mock(stdout=iter([]))
+        p = mock.Mock(stdout=iter(["E: Unable to locate package nope\n"]))
         p.wait.return_value = 1
         with mock.patch("subprocess.Popen", return_value=p):
             vscode.run_code("c", "t", self.folder)
         self.assertNotIn("c", vscode.EDITORS)
-        self.assertIn("pulling", self.notify.call_args[0][1])
+        self.notify.assert_called_once_with(
+            "err", "VS Code: building the editor image failed", "E: Unable to locate package nope\n"
+        )
         self.assertFalse(self.ran("docker", "run"))
 
-    def test_closed_before_pull(self) -> None:
+    def test_closed_before_build(self) -> None:
         self.results["image inspect"] = (1, "")
         del vscode.EDITORS["c"]
         with mock.patch("subprocess.Popen") as po:
@@ -329,6 +342,95 @@ class RunCode(Base):
             vscode.run_code("c", "t", self.folder)
         self.assertNotIn("c", vscode.EDITORS)
         self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "c"])
+
+
+class HostArgs(Base):
+    """host_args() brings in the host's ssh agent, known_hosts, git config and gh token, as the setup allows."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.home = TMP / "vs" / "home"
+        for f in (".ssh/known_hosts", ".gitconfig", ".config/git/config"):
+            (self.home / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.home / f).write_text("x")
+        self.sock = self.home / "agent.sock"
+        self.sock.write_text("")
+        for p in (
+            mock.patch("pathlib.Path.home", return_value=self.home),
+            mock.patch.dict("os.environ", {"SSH_AUTH_SOCK": str(self.sock)}),
+            mock.patch.object(vscode.sys, "platform", "linux"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.su = dict(ssh_agent=True, known_hosts=True, gitconfig=True, gh_token=False)
+
+    def test_all(self) -> None:
+        h = self.home.resolve()
+        self.assertEqual(vscode.host_args("docker", self.su), [
+            "-v", f"{self.sock}:/ssh-agent", "-e", "SSH_AUTH_SOCK=/ssh-agent",
+            "-v", f"{h}/.ssh/known_hosts:/etc/ssh/ssh_known_hosts:ro",
+            "-v", f"{h}/.gitconfig:/etc/dashboard-git/gitconfig:ro",
+            "-v", f"{h}/.config/git:/etc/dashboard-git/xdg:ro",
+        ])
+
+    def test_missing_files_and_agent(self) -> None:
+        shutil.rmtree(self.home)
+        self.assertEqual(vscode.host_args("docker", self.su), [])
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(vscode.agent_sock("docker"), "")
+
+    def test_switched_off(self) -> None:
+        self.su = dict(ssh_agent=False, known_hosts=False, gitconfig=False, gh_token=False)
+        self.assertEqual(vscode.host_args("podman", self.su), [])
+
+    def test_macos(self) -> None:
+        with mock.patch.object(vscode.sys, "platform", "darwin"):
+            self.assertEqual(vscode.agent_sock("docker"), "/run/host-services/ssh-auth.sock")
+            self.assertEqual(vscode.agent_sock("podman"), "")
+
+    def test_gh_token(self) -> None:
+        self.su = dict(ssh_agent=False, known_hosts=False, gitconfig=False, gh_token=True)
+        with (
+            mock.patch("shutil.which", return_value="/x"),
+            mock.patch.object(vscode, "run", return_value=(0, "gho_abc")) as r,
+        ):
+            self.assertEqual(vscode.host_args("docker", self.su), ["-e", "GH_TOKEN=gho_abc"])
+            r.assert_called_once_with(["gh", "auth", "token"], timeout=10)
+            r.return_value = (1, "not logged in")
+            self.assertEqual(vscode.host_args("docker", self.su), [])
+
+
+class Setup(Base):
+    """setup() reads [vscode] with the Settings copy over it; save_setup() checks and writes it; reset_setup() drops it."""
+
+    def test_defaults(self) -> None:
+        d = vscode.setup()
+        self.assertEqual({k: d[k] for k in vscode.SWITCHES}, dict(ssh_agent=True, known_hosts=True, gitconfig=True, gh_token=False))
+        self.assertEqual(d["packages"], [])
+        self.assertIs(d["editor"]["window.commandCenter"], False)
+        self.assertEqual(vscode.GET["/vscode/setup"]({})["image"], vscode.image([]))
+
+    def test_save_and_reset(self) -> None:
+        q = dict(ssh_agent=False, known_hosts=True, gitconfig=True, gh_token=True, packages=["ripgrep", "python3-venv"], editor={"a.b": 1})
+        self.assertEqual(vscode.POST["/vscode/setup"](q)["toast"]["kind"], "ok")
+        self.assertEqual(vscode.setup(), q)
+        self.assertEqual(vscode.GET["/vscode/setup"]({})["image"], vscode.image(["ripgrep", "python3-venv"]))
+        self.assertEqual(vscode.POST["/vscode/reset"]({})["toast"]["kind"], "ok")
+        self.assertFalse(vscode.SAVED.exists())
+        self.assertEqual(vscode.setup()["packages"], [])
+        vscode.reset_setup()  # nothing saved: still fine
+
+    def test_bad(self) -> None:
+        for q in ({"packages": ["x; rm -rf /"], "editor": {}}, {"packages": "x", "editor": {}}, {"packages": [], "editor": []}):
+            self.assertEqual(vscode.save_setup(q)["toast"]["kind"], "err")
+        self.assertFalse(vscode.SAVED.exists())
+
+    def test_broken_file(self) -> None:
+        vscode.SAVED.parent.mkdir(parents=True, exist_ok=True)
+        for text in ("{", "[1]", '{"packages": ["x"], "other": 1}'):
+            vscode.SAVED.write_text(text)
+            self.assertEqual(vscode.setup()["packages"], ["x"] if "other" in text else [])
+            self.assertNotIn("other", vscode.setup())
 
 
 class StopCode(Base):

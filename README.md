@@ -28,9 +28,9 @@ workspace name (click it to switch, open or stop dashboards), the views (Repos, 
 add more), Refresh and Settings. The left column holds the new tab buttons (agent, shell, VS Code) and the tabs; a tab
 shows its state (working, needs you), and the favicon gets a dot when a tab needs you. The × on a tab closes it; right-click a tab to pin or
 rename it. Ctrl+Alt+1..9 (Option+1..9 on a Mac) opens the Nth tab. An agent tab has Tasks and Notes switches at its right edge: they open a side panel with the tasks or
-knowledge base pages of its repo or the workspace. Settings holds the AI agent, the
-theme (System, Light or Dark), the terminal look, the dashboards of this machine, the keys and the dashboard version
-(Update, Restart); page settings are kept in the browser.
+knowledge base pages of its repo or the workspace. Settings has two panes, like macOS and KDE Plasma settings: the sections on the left (AI agent,
+Appearance with the theme: System, Light or Dark, Terminal, VS Code, About with the dashboard version, Update, Restart
+and the keys), the picked one on the right, its rows in rounded groups. Page settings, and the picked section, are kept in the browser.
 
 The hub on port 8765 is the only address you open: `/` lists the workspaces, and each workspace is a page under it,
 `/<folder name>/` (for example `http://127.0.0.1:8765/myproject/`). Each workspace still runs its own server on a private
@@ -98,3 +98,19 @@ server takes; pi hides the rest).
 Settings are machine-wide, in `~/.local/state/dashboard/ai.json`. The server runs in a hidden tmux tab of the dashboard
 that started it, with its output in the section; other dashboards only see that it runs.
 
+
+## VS Code
+
+The VS Code button opens a folder in openvscode-server, in a docker or podman container per folder, shown in a tab. The
+image is built on first use from `templates/vscode.Containerfile`: openvscode-server with git, ssh, gh, uv, make and the
+`[vscode] packages`; a change to either builds it again. The editor's home (settings, extensions) is the named volume
+`[vscode] volume`. Commits use the host's `user.name`/`user.email` for that folder. As `[vscode]` allows, the container
+gets the host's ssh agent (`ssh_agent`; on macOS Docker Desktop, or `colima start --ssh-agent`; not podman machine),
+`~/.ssh/known_hosts` (`known_hosts`), `~/.gitconfig` and `~/.config/git/` read-only (`gitconfig`; path-based includes
+do not match inside, and host-only helpers or signing programs fail there) and, off by default, a `GH_TOKEN` from
+`gh auth token` (`gh_token`; gh and git over https to github.com). Each start adds missing keys to the editor's
+settings: follow the system light/dark mode, AI features off, no command center or layout buttons; keys already there
+stay. The chat panel still shows: this build cannot hide it.
+Settings → VS Code changes the switches, the packages and the editor settings (`[vscode.editor]`) in the page; it
+saves them in `~/.local/state/dashboard/vscode.json` (for every workspace on this machine, like the image and the volume),
+over the config. Reset goes back to the config. New VS Code tabs use them.

@@ -4,16 +4,17 @@ button.aiag{gap:10px;height:auto;padding:10px 14px;border-radius:var(--R);text-a
 .aiag small{font-size:11.5px;color:var(--muted)}
 .aiag.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .aiag .ic{width:20px;height:20px}
-.aipanel{border:1px solid var(--border);border-radius:var(--R);padding:2px 16px 10px;margin:10px 0}
-.aipanel h4{margin:16px 0 6px}
-.aibar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.aibar{flex-wrap:wrap}
 .grow{flex:1}
-table.kv td,table.kv th{border:0;padding:3px 12px 3px 0;text-align:left;font-weight:normal}
-table.kv input{width:100%}
-.aipanel form>label{display:flex;flex-direction:column;gap:4px;margin:8px 0;padding:0;border:0}
-.aipanel form input:not([type=checkbox]){width:100%}
-.chips{display:flex;flex-wrap:wrap;gap:10px}
-label.chk{display:inline-flex;gap:4px;align-items:center;padding:0;border:0}
+table.kv{width:100%;border-collapse:collapse}
+table.kv td,table.kv th{border:0;padding:6px 6px 0;text-align:left;font-weight:normal}
+table.kv td:first-child,table.kv th:first-child{padding-left:14px}
+table.kv input{width:100%;box-sizing:border-box}
+.group>.srow.end{border-top:0}
+.group>table+template+.srow{border-top:0}
+details.more>summary{cursor:pointer;color:var(--muted);margin:10px 2px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 14px;color:var(--text)}
+label.chk{display:inline-flex;gap:5px;align-items:center}
 .badge.own{background:var(--accentbg);color:var(--accent)}
 .badge.own.off{background:var(--dimbg);color:var(--muted)}
 .top .sep{width:1px;align-self:stretch;background:var(--border);margin:0 4px}

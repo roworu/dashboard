@@ -101,7 +101,7 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
         self.panel = self.page.locator(".aipanel")
 
     def kv(self, key: str):
-        return self.panel.locator("table.kv tr", has=self.page.locator(f"td:text-is('{key}')"))
+        return self.panel.locator(".srow.kv", has=self.page.locator(f".rh:text-is('{key}')"))
 
     def state(self):
         return self.panel.locator(".aibar .badge")
@@ -294,7 +294,7 @@ class AccountTest(OwnDashTest):
                          "loginExpiresAt": "2030-01-02T03:04:05Z"}) + "'\n")
         for k, v in (("Logged in", "dev@example.com"), ("Organization", "Acme"), ("Plan", "max"), ("Valid until", "2030"),
                      ("Login method", "claude.ai"), ("Provider", "firstParty")):
-            expect(p.locator("tr", has_text=k)).to_contain_text(v)
+            expect(p.locator(".srow.kv", has_text=k)).to_contain_text(v)
         expect(p.page.locator(".aiag[data-aiag=claude]")).to_contain_text("ready")
 
     def test_unreadable_answer(self) -> None:

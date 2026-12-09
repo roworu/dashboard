@@ -32,7 +32,6 @@ article .path{font:12px "JetBrainsMono NF",ui-monospace,monospace;margin:4px 0 0
 @media (max-width:900px){.kanban{grid-template-columns:repeat(2,minmax(200px,1fr))}.split{grid-template-columns:1fr}.toc{position:static;max-height:none;border:0}}
 /* new, edit, actions */
 .tools{display:flex;gap:6px;align-items:center;margin:0 0 12px}
-.cact{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
 .editor{border:1px solid var(--border);border-radius:var(--R);margin:0 0 12px;overflow:hidden}
 .edh{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;background:var(--bg);border-bottom:1px solid var(--border);font-size:12.5px}
 .edh .right{margin-left:auto;display:flex;gap:6px}

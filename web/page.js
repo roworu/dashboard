@@ -32,6 +32,8 @@ const PATHS = {
   msg: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
   x: 'M18 6L6 18M6 6l12 12',
   code: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
+  look: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',
+  info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
 };
 const ic = (name, color = '') => `<svg class=ic viewBox="0 0 24 24"${color ? ` style="color:${esc(color)}"` : ''}><path d="${PATHS[name] || name}"/></svg>`;
 const badge = (lvl, text, title = '') => `<span class="badge ${lvl}"${title ? ` title="${esc(title)}"` : ''}>${text}</span>`;
@@ -46,7 +48,7 @@ const codeBtn = (d, kind, name) => d.code ? btn('/code', {kind, name}, ic('code'
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
 const TABS = {};      // key -> {el, name, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs after the views ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the tabs in the left column
-const SETTINGS = [];  // {order, html() -> html (may be async)}: parts of the Settings view; inputs carry data-set=<key>
+const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}: sections of the Settings view, listed on its left; inputs carry data-set=<key>
 const SETTERS = {};   // key -> fn(input): a Settings input changed
 const TAB_SHOW = [];  // fn() after a view or tab was shown
 const terms = {};     // terminal id -> its tab (terminals.js)
@@ -62,12 +64,24 @@ const THEME = [];  // fn() after the theme changed
 function applyTheme() { document.documentElement.dataset.theme = SET.theme; for (const f of THEME) f(); }
 darkOS.addEventListener('change', applyTheme);
 const opt = (v, l, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
-const setRow = (title, about, input) => `<label><span>${title}<small class=dim>${about}</small></span>${input}</label>`;
-SETTINGS.push({order: 10, html: () => '<h3>Appearance</h3>' + setRow('Theme', "System follows the computer's light or dark setting",
-  '<select data-set=theme>' + [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => opt(v, l, SET.theme)).join('') + '</select>')});
+// Settings rows (macOS / Plasma style): a title with an optional line under it, the control on the right; rows sit in rounded groups.
+const rowHead = (title, about) => `<span class=rh>${title}${about ? `<small class=dim>${about}</small>` : ''}</span>`;
+const setRow = (title, about, input) => `<label>${rowHead(title, about)}${input}</label>`;  // one control: clicking the title uses it
+const infoRow = (title, about, html, cls = '') => `<div class="srow${cls ? ' ' + cls : ''}">${rowHead(title, about)}<span class=rval>${html}</span></div>`;
+const group = (...rows) => `<div class=group>${rows.join('')}</div>`;
+SETTINGS.push({id: 'look', label: 'Appearance', icon: 'look', order: 10, html: () => '<h3>Appearance</h3>' + group(setRow('Theme', "System follows the computer's light or dark setting",
+  '<select data-set=theme>' + [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => opt(v, l, SET.theme)).join('') + '</select>'))});
 SETTERS.theme = el => { SET.theme = el.value; saveSet(); applyTheme(); };
-VIEWS.push({id: 'settings', label: '', icon: 'settings', order: 1000, draw: async () => head(ic('settings') + 'Settings')
-  + '<div class=form>' + (await Promise.all(SETTINGS.sort((a, b) => a.order - b.order).map(s => s.html()))).join('') + '</div>'});
+VIEWS.push({id: 'settings', label: '', icon: 'settings', order: 1000, draw: async () => {  // two panes: the sections, then the one picked (kept in the browser)
+  const ss = SETTINGS.sort((a, b) => a.order - b.order), cur = ss.find(s => s.id === SET.setPane) || ss[0];
+  return head(ic('settings') + 'Settings') + '<div class=setwrap><nav class=setnav>'
+    + ss.map(s => `<a href="#" data-setpane="${esc(s.id)}"${s === cur ? ' class=on' : ''}>${ic(s.icon || 'settings')}${esc(s.label)}</a>`).join('')
+    + `</nav><div class=form data-pane="${esc(cur.id)}">${await cur.html()}</div></div>`;
+}});
+$('#view').addEventListener('click', e => {
+  const a = e.target.closest('[data-setpane]'); if (!a) return;
+  e.preventDefault(); SET.setPane = a.dataset.setpane; saveSet(); draw(true);
+});
 // Dashboards (the hub's list: go, stop, forget, open a folder): in Settings and in the picker under the workspace name.
 const wsGo = w => location.href = w ? (BASE ? `/${w.slug}/` : `http://${location.hostname}:${w.port}/`) : (BASE ? '/' : `http://${location.hostname}:${HUB}/`);
 async function wsRows() {
@@ -85,12 +99,12 @@ async function wsPickOpen(a) {
   wsPick.innerHTML = await wsRows();
 }
 addEventListener('click', e => { if (!e.target.closest('#wspick, [data-wspick]')) wsPick.hidden = true; });
-// Keys, version and restart.
-SETTINGS.push({order: 900, html: async () => '<h3>Dashboards</h3>' + await wsRows()
-    + '<h3>Keys</h3><table class=keys>' + [['Go to tab 1…9', IS_MAC ? 'Option + 1…9' : 'Ctrl + Alt + 1…9'], ['Pin or rename a tab', 'right-click it'],
-      ...HELP.map(([w, mac, lin]) => [w, IS_MAC ? mac : lin])].map(([w, k]) => `<tr><td>${esc(w)}</td><td><kbd>${esc(k)}</kbd></td></tr>`).join('') + '</table>'
-    + `<h3>Dashboard</h3>` + setRow('Version ' + esc(VERSION), 'pull the dashboard code (fast-forward only); it restarts by itself',
-      btn('/update', {}, 'Update')) + setRow('Server', 'restart on the current code; tabs keep running in tmux', btn('/reload', {}, 'Restart'))});
+// About: version, restart and the keys.
+SETTINGS.push({id: 'about', label: 'About', icon: 'info', order: 920, html: () => '<h3>About</h3>'
+  + group(setRow('Version ' + esc(VERSION), 'pull the dashboard code (fast-forward only); it restarts by itself', btn('/update', {}, 'Update')),
+    setRow('Server', 'restart on the current code; tabs keep running in tmux', btn('/reload', {}, 'Restart')))
+  + '<h4>Keys</h4>' + group(...[['Go to tab 1…9', IS_MAC ? 'Option + 1…9' : 'Ctrl + Alt + 1…9'], ['Pin or rename a tab', 'right-click it'],
+    ...HELP.map(([w, mac, lin]) => [w, IS_MAC ? mac : lin])].map(([w, k]) => infoRow(esc(w), '', `<kbd>${esc(k)}</kbd>`, 'key')))});
 addEventListener('click', async e => {
   const a = e.target.closest('[data-ws]'); if (!a) return;
   e.preventDefault();

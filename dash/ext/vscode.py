@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -14,10 +16,53 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from dash.core import COND, SLUG, bump, conf, notify, run, target, toast
+from dash.core import COND, SLUG, TOOLS, bump, conf, notify, run, target, toast
 
 CONF = conf(__name__)
-CODE_IMAGE = "docker.io/gitpod/openvscode-server:latest"  # full name: podman cannot ask which registry without a TTY
+CONTAINERFILE = TOOLS / "templates" / "vscode.Containerfile"
+# the setup saved in Settings, machine-wide like the image and the volume; over [vscode]
+SAVED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "vscode.json"
+SWITCHES = ("ssh_agent", "known_hosts", "gitconfig", "gh_token")
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9.+-]*")  # an apt package name
+EDITOR_FILE = "/home/workspace/.openvscode-server/data/Machine/settings.json"
+MERGE = ("const fs=require('fs'),[p,d]=process.argv.slice(1);let s={};"
+         "try{s=JSON.parse(fs.readFileSync(p,'utf8'))}catch(e){if(e.code!=='ENOENT')process.exit()}"  # JSON with comments: leave it
+         "fs.mkdirSync(p.replace(/[^/]+$/,''),{recursive:true});fs.writeFileSync(p,JSON.stringify({...JSON.parse(d),...s},null,2))")
+
+
+def setup() -> dict:
+    """The container setup: switches, packages and editor settings from [vscode], with the ones saved in Settings over them."""
+    d = {k: bool(CONF.get(k, k != "gh_token")) for k in SWITCHES} | {"packages": list(CONF.get("packages") or []), "editor": dict(CONF.get("editor") or {})}
+    try:
+        saved = json.loads(SAVED.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    return d | {k: v for k, v in saved.items() if k in d} if isinstance(saved, dict) else d
+
+
+def image(packages: list[str]) -> str:
+    """The image tag for this recipe; full name: podman cannot ask which registry without a TTY."""
+    return "localhost/dashboard-vscode:" + hashlib.sha1((CONTAINERFILE.read_text() + " ".join(packages)).encode()).hexdigest()[:12]
+
+
+def save_setup(q: dict) -> dict:
+    """Save the setup from Settings; new VS Code tabs use it."""
+    pk, ed = q.get("packages"), q.get("editor")
+    if not isinstance(pk, list) or not all(isinstance(x, str) and PACKAGE.fullmatch(x) for x in pk) or len(pk) > 100:
+        return toast("err", "VS Code setup not saved", "packages: apt package names, like ripgrep or python3-venv")
+    if not isinstance(ed, dict):
+        return toast("err", "VS Code setup not saved", "editor settings: a JSON object")
+    SAVED.parent.mkdir(parents=True, exist_ok=True)
+    SAVED.write_text(json.dumps({k: bool(q.get(k)) for k in SWITCHES} | {"packages": pk, "editor": ed}, indent=2) + "\n")
+    return toast("ok", "VS Code setup saved", "New VS Code tabs use it; a changed package list builds the image again.")
+
+
+def reset_setup() -> dict:
+    """Forget the setup saved in Settings: back to [vscode]."""
+    SAVED.unlink(missing_ok=True)
+    return toast("ok", "VS Code setup reset", "back to the config file")
+
+
 CODE_LABEL = CONF.get("label") or f"dashboard-{SLUG}"  # containers we started carry it, so a restart finds them again
 VOLUME = CONF.get("volume") or "dashboard-vscode"  # editor home: settings and extensions
 EDITORS: dict[str, dict] = {}  # container name -> {id, title, folder, url}
@@ -36,6 +81,31 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def agent_sock(rt: str) -> str:
+    """The ssh agent socket the engine can mount, or ""."""
+    if sys.platform == "darwin":  # the engine runs in a VM: Docker Desktop and colima (start --ssh-agent) forward the agent here
+        return "" if rt == "podman" else "/run/host-services/ssh-auth.sock"
+    s = os.environ.get("SSH_AUTH_SOCK", "")
+    return s if s and Path(s).exists() else ""
+
+
+def host_args(rt: str, su: dict) -> list[str]:
+    """Run args that bring the host's ssh agent, known_hosts, git config and gh token in, as the setup allows."""
+    args, home = [], Path.home()
+    sock = agent_sock(rt) if su["ssh_agent"] else ""
+    if sock:
+        args += ["-v", f"{sock}:/ssh-agent", "-e", "SSH_AUTH_SOCK=/ssh-agent"]
+    ro = [(home / ".ssh" / "known_hosts", "/etc/ssh/ssh_known_hosts")] if su["known_hosts"] else []
+    if su["gitconfig"]:  # the image's /etc/gitconfig includes these
+        ro += [(home / ".gitconfig", "/etc/dashboard-git/gitconfig"), (home / ".config" / "git", "/etc/dashboard-git/xdg")]
+    args += [x for src, dst in ro if src.exists() for x in ("-v", f"{src.resolve()}:{dst}:ro")]
+    if su["gh_token"] and shutil.which("gh"):
+        code, tok = run(["gh", "auth", "token"], timeout=10)
+        if not code and tok and "\n" not in tok:
+            args += ["-e", f"GH_TOKEN={tok}"]
+    return args
 
 
 def start_code(kind: str, name: str) -> dict:
@@ -79,26 +149,28 @@ def run_code(cname: str, title: str, folder: Path) -> None:
     rt = runtime()
     if not rt:
         return code_fail(cname, "VS Code: no container engine", "Start one in your terminal: colima start (or podman machine start), then try again.")
-    if run([rt, "image", "inspect", CODE_IMAGE], timeout=30)[0]:
-        if not code_step(cname, f"Pulling {CODE_IMAGE} (first time only)"):
+    su = setup()
+    img = image(su["packages"])
+    if run([rt, "image", "inspect", img], timeout=30)[0]:
+        step = "Building the editor image (first time only)"
+        if not code_step(cname, step):
             return
-        p = subprocess.Popen([rt, "pull", CODE_IMAGE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        layers, done = set(), set()
-        for line in p.stdout:  # "<layer>: Pulling fs layer" ... "<layer>: Pull complete"
-            m = re.match(r"([0-9a-f]{12}): (.+)", line.strip())
+        p = subprocess.Popen([rt, "build", "-t", img, "--build-arg", f"PACKAGES={' '.join(su['packages'])}", "-f", str(CONTAINERFILE), str(CONTAINERFILE.parent)],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        tail: list[str] = []
+        for line in p.stdout:  # podman "STEP 2/6: ...", docker "#7 [2/4] RUN ..."
+            tail = (tail + [line])[-15:]
+            m = re.search(r"(?i)\bstep (\d+)/(\d+)|\[(?:[\w-]+ )?(\d+)/(\d+)\]", line)
             if m:
-                layers.add(m[1])
-                if m[2] in ("Pull complete", "Already exists", "Download complete"):
-                    done.add(m[1])
-                code_step(cname, f"Pulling {CODE_IMAGE} (first time only): {len(done)} of {len(layers)} layers")
+                code_step(cname, f"{step}: step {m[1] or m[3]} of {m[2] or m[4]}")
         if p.wait():
-            return code_fail(cname, f"VS Code: pulling {CODE_IMAGE} failed", "Check the network, then try again.")
+            return code_fail(cname, "VS Code: building the editor image failed", "".join(tail)[-600:])
     if not code_step(cname, "Starting the container"):
         return
     port, tkn = free_port(), secrets.token_urlsafe(16)
     ws = f"/home/workspace/{folder.name}"
     url = f"http://127.0.0.1:{port}/?folder={urllib.parse.quote(ws)}&tkn={tkn}"
-    # Commit identity as the host sees it in this folder (it comes from path-based includes there). No SSH keys: push from the host.
+    # Commit identity as the host sees it in this folder: path-based includes in the host's git config do not match inside.
     ident = {k: run(["git", "-C", str(folder), "config", f"user.{k}"], timeout=10)[1].strip() for k in ("name", "email")}
     genv = [x for k, v in ident.items() if v and "\n" not in v
             for x in ("-e", f"GIT_AUTHOR_{k.upper()}={v}", "-e", f"GIT_COMMITTER_{k.upper()}={v}")]
@@ -110,10 +182,10 @@ def run_code(cname: str, title: str, folder: Path) -> None:
         "-v", f"{VOLUME}:/home/workspace", "-v", f"{folder}:{ws}",
         # SELinux hides an unlabeled bind mount; rootless podman maps your uid to root inside: map it to the image user (1000)
         "--security-opt", "label=disable", *(["--userns=keep-id:uid=1000,gid=1000"] if rt == "podman" else []),
-        *genv,
+        *genv, *host_args(rt, su),
         # the image's entrypoint adds --without-connection-token; call the server directly to use a token
         "--entrypoint", "/home/.openvscode-server/bin/openvscode-server",
-        CODE_IMAGE, "--host", "0.0.0.0", "--connection-token", tkn, "--disable-workspace-trust",
+        img, "--host", "0.0.0.0", "--connection-token", tkn, "--disable-workspace-trust",
     ], timeout=120)
     if code:
         return code_fail(cname, f"VS Code failed: {title}", out[-600:])
@@ -124,9 +196,8 @@ def run_code(cname: str, title: str, folder: Path) -> None:
         run([rt, "rm", "-f", cname], timeout=60)
         return code_fail(cname, f"VS Code: {folder} is not shared with the container engine",
                          "Colima and podman machine share only your home folder by default; add the folder to their mounts.")
-    # first run only: follow the system light/dark mode like the dashboard; later changes in VS Code stay
-    run([rt, "exec", cname, "sh", "-c", "f=~/.openvscode-server/data/Machine/settings.json; [ -f $f ] || "
-         "{ mkdir -p ${f%/*}; echo '{\"window.autoDetectColorScheme\": true}' > $f; }"], timeout=30)
+    # keys already there stay, so changes made in VS Code are kept
+    run([rt, "exec", cname, "/home/.openvscode-server/node", "-e", MERGE, EDITOR_FILE, json.dumps(su["editor"])], timeout=30)
     if not code_step(cname, "Waiting for the editor to answer"):
         run([rt, "rm", "-f", cname], timeout=60)
         return
@@ -195,7 +266,10 @@ def sse(client: dict) -> list[tuple[str, dict]]:
 
 
 THREADS = [adopt_code]
+GET = {"/vscode/setup": lambda q: setup() | {"image": image(setup()["packages"])}}
 POST = {
+    "/vscode/setup": save_setup,
+    "/vscode/reset": lambda q: reset_setup(),
     "/code": lambda q: start_code(q.get("kind", ""), str(q.get("name", ""))),
     "/code/stop": lambda q: stop_code(str(q.get("id", ""))),
 }

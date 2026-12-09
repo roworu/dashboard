@@ -53,6 +53,18 @@ linux = []
 [vscode]
 label = ""  # container label to find this workspace's editors; default: dashboard-<workspace folder>
 volume = "dashboard-vscode"  # editor home: settings and extensions
+packages = []  # extra apt packages in the editor image (templates/vscode.Containerfile); a change builds it again
+ssh_agent = true  # forward the host's ssh agent (git push over ssh); macOS: Docker Desktop, or colima start --ssh-agent
+known_hosts = true  # ~/.ssh/known_hosts, read-only
+gitconfig = true  # ~/.gitconfig and ~/.config/git/, read-only
+gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in the container's env, `docker inspect` shows it
+# Settings → VS Code saves its own copy of these (~/.local/state/dashboard/vscode.json), used over this table
+
+[vscode.editor]  # added to the editor's settings on each start when missing; keys already there stay
+"window.autoDetectColorScheme" = true  # follow the system light/dark mode like the dashboard
+"chat.disableAIFeatures" = true  # turns off Copilot; the chat panel stays (this build has no chat agent to tear down)
+"window.commandCenter" = false  # with it off the web build shows no title bar: the menu is the ☰ button
+"workbench.layoutControl.enabled" = false
 
 [links]
 items = []  # {icon = "github.ico", name = "...", url = "...", note = "..."}; icons from .dashboard/icons/ or vendor/icons/

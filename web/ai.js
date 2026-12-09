@@ -19,7 +19,8 @@ function aiCard(a, d) {  // [level, state, second line]
   const [lvl, txt] = AI_ST[d.state] || ['dim', '?'];
   return [lvl, 'server ' + txt.toLowerCase(), ['local', d.model || d.settings?.cmd].filter(Boolean).join(' · ')];
 }
-const kv = (k, v) => v ? `<tr><td class=dim>${k}</td><td>${esc(v)}</td></tr>` : '';
+const kv = (k, v) => v ? infoRow(k, '', esc(v), 'kv') : '';
+const aiActs = (...b) => `<div class="srow end"><span class=cact>${b.join('')}</span></div>`;
 function aiServer(d, sel) {
   const run = d.state !== 'down' && d.state !== 'exited', [lvl, txt] = AI_ST[d.state] || ['dim', '?'], live = d.term && !d.elsewhere && d.state !== 'exited';
   const hint = !d.ok ? (d.settings.cmd ? `${d.settings.cmd} is not installed` : 'Set a preset or a command below.') : d.elsewhere ? 'Started outside this dashboard: stop it there.'
@@ -27,37 +28,37 @@ function aiServer(d, sel) {
   const cur = d.presets.findIndex(p => p.cmd === d.settings.cmd && (p.args || '') === d.settings.args);
   const prow = p => `<tr><td><input data-f=name value="${esc(p.name || '')}" placeholder="${esc(p.label || '')}"></td><td><input data-f=cmd value="${esc(p.cmd || '')}"></td>`
     + `<td><input data-f=args value="${esc(p.args || '')}"></td><td><button type=button data-ai=pdel title="delete">${ic('x')}</button></td></tr>`;
-  return `<h4>Local model server</h4><div class=aibar>${badge(lvl, txt)}<span class=dim>${esc(hint)}</span><span class=grow></span>`
-    + `<button class=primary data-ai=start${!d.ok || d.elsewhere ? ' disabled' : ''}>${run && !d.elsewhere ? 'Restart' : 'Start'}</button>`
-    + `<button data-ai=stop${!run || d.elsewhere ? ' disabled' : ''}>Stop</button>${aiTerm != null ? '<button data-ai=output>Output</button>' : ''}</div>`
-    + `<table class=kv>${kv('Model', d.model || d.settings.cmd) + kv('Context', d.ctx && d.ctx.toLocaleString() + ' tokens')
-      + kv('Address', `127.0.0.1:${d.port} · model id local-model`) + kv('Serves', d.served.join(', '))}</table>`
-    + `<form data-form=srv>${d.presets.length ? `<label>Preset<select data-preset>${cur < 0 ? '<option value="" selected>custom</option>' : ''}`
-      + d.presets.map((p, i) => `<option value=${i}${i === cur ? ' selected' : ''}>${esc(p.label)}</option>`).join('') + '</select></label>' : ''}`
-    + `<label>Command<input name=cmd value="${esc(d.settings.cmd)}" placeholder="llama-server"></label>`
-    + `<label>Arguments<input name=args value="${esc(d.settings.args)}" placeholder="-hf repo:quant --alias local-model --port ${d.port}"></label>`
-    + `<div class=cact><button type=button data-ai=save>Save${live ? ' and restart' : ''}</button><button type=button data-ai=reset title="back to the first preset">Reset</button></div></form>`
-    + `<details data-k=aipre><summary class=dim>Edit presets</summary><form data-form=pre><table class=kv><tr><th>Name</th><th>Command</th><th>Arguments</th><th></th></tr>`
-    + d.presets.map(prow).join('') + `</table><template>${prow(d.settings)}</template><div class=cact><button type=button data-ai=padd>+ the current command</button>`
-    + `<button type=button class=primary data-ai=psave>Save presets</button></div></form></details>`
-    + (d.pi && d.agent === 'pi' ? `<h4>pi options</h4><form data-form=pi><label>Thinking levels the model takes<span class=chips>`
-      + d.levels.map(l => `<label class=chk><input type=checkbox data-lv=${l}${d.pi.thinking.includes(l) ? ' checked' : ''}>${l}</label>`).join('') + '</span></label>'
-      + `<label>Default thinking level<select data-pl>${opt('', "pi's default", d.pi.level) + d.levels.map(l => opt(l, l, d.pi.level)).join('')}</select></label>`
-      + `<label>Extra arguments<input data-pa value="${esc(d.pi.args)}" placeholder="--tools read,bash"></label>`
-      + `<div class=cact><button type=button class=primary data-ai=pisave>Save pi options</button></div></form>` : '');
+  return `<h4>Local model server</h4><div class=group><div class="srow aibar">${badge(lvl, txt)}<span class="dim grow">${esc(hint)}</span><span class=cact>`
+    + `${aiTerm != null ? '<button data-ai=output>Output</button>' : ''}<button data-ai=stop${!run || d.elsewhere ? ' disabled' : ''}>Stop</button>`
+    + `<button class=primary data-ai=start${!d.ok || d.elsewhere ? ' disabled' : ''}>${run && !d.elsewhere ? 'Restart' : 'Start'}</button></span></div>`
+    + kv('Model', d.model || d.settings.cmd) + kv('Context', d.ctx && d.ctx.toLocaleString() + ' tokens')
+    + kv('Address', `127.0.0.1:${d.port} · model id local-model`) + kv('Serves', d.served.join(', ')) + '</div>'
+    + '<form data-form=srv class=group>' + (d.presets.length ? setRow('Preset', 'a saved command and its arguments', `<select data-preset>${cur < 0 ? '<option value="" selected>custom</option>' : ''}`
+      + d.presets.map((p, i) => `<option value=${i}${i === cur ? ' selected' : ''}>${esc(p.label)}</option>`).join('') + '</select>') : '')
+    + setRow('Command', 'the server program', `<input name=cmd value="${esc(d.settings.cmd)}" placeholder="llama-server">`)
+    + setRow('Arguments', '', `<input name=args value="${esc(d.settings.args)}" placeholder="-hf repo:quant --alias local-model --port ${d.port}">`)
+    + aiActs('<button type=button data-ai=reset title="back to the first preset">Reset</button>', `<button type=button class=primary data-ai=save>Save${live ? ' and restart' : ''}</button>`) + '</form>'
+    + `<details data-k=aipre class=more><summary>Edit presets</summary><form data-form=pre class=group><table class=kv><tr><th>Name</th><th>Command</th><th>Arguments</th><th></th></tr>`
+    + d.presets.map(prow).join('') + `</table><template>${prow(d.settings)}</template>`
+    + aiActs('<button type=button data-ai=padd>+ the current command</button>', '<button type=button class=primary data-ai=psave>Save presets</button>') + '</form></details>'
+    + (d.pi && d.agent === 'pi' ? '<h4>pi options</h4><form data-form=pi class=group>'
+      + infoRow('Thinking levels', 'the levels the model takes', '<span class=chips>' + d.levels.map(l => `<label class=chk><input type=checkbox data-lv=${l}${d.pi.thinking.includes(l) ? ' checked' : ''}>${l}</label>`).join('') + '</span>')
+      + setRow('Default thinking level', '', `<select data-pl>${opt('', "pi's default", d.pi.level) + d.levels.map(l => opt(l, l, d.pi.level)).join('')}</select>`)
+      + setRow('Extra arguments', 'added to new pi tabs', `<input data-pa value="${esc(d.pi.args)}" placeholder="--tools read,bash">`)
+      + aiActs('<button type=button class=primary data-ai=pisave>Save pi options</button>') + '</form>' : '');
 }
-SETTINGS.push({order: 0, html: async () => {
+SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async () => {
   const d = aiD = await getJSON('/ai/status'), sel = d.agents.find(a => a.name === d.agent), ac = d.account;
   return '<h3>AI agent</h3><p class=dim>Used by the task and page buttons and new agent tabs.</p><div class=aiags>' + d.agents.map(a => {
     const [lvl, st, sub] = aiCard(a, d);
     return `<button class="aiag${a.name === d.agent ? ' on' : ''}" data-aiag="${esc(a.name)}"${a.installed ? '' : ' disabled'}>`
       + `${ic(a.icon || 'spark', a.color)}<span><b>${esc(a.label)}</b><small>${badge(lvl, esc(st))}${sub ? ' ' + esc(sub) : ''}</small></span></button>`;
   }).join('') + '</div>' + (!sel ? '' : `<div class=aipanel><h4>${esc(sel.label)} settings</h4>`
-    + setRow('Dashboard tools', sel.tools ? `new ${esc(sel.label)} tabs get the dashboard's MCP server: tasks and pages` : `${esc(sel.label)} cannot get them`,
-      `<input type=checkbox data-aimcp="${esc(sel.name)}"${d.mcp_off.includes(sel.name) ? '' : ' checked'}${sel.tools ? '' : ' disabled'}>`)
-    + (ac && !sel.local ? '<h4>Account</h4>' + (ac.loggedIn ? `<table class=kv>${kv('Logged in', ac.email) + kv('Organization', ac.orgName) + kv('Plan', ac.subscriptionType)
-        + kv('Valid until', ac.loginExpiresAt && new Date(ac.loginExpiresAt).toLocaleDateString()) + kv('Login method', ac.authMethod) + kv('Provider', ac.apiProvider)}</table>`
-      : `<p>${badge('bad', 'Not logged in')} <span class=dim>${esc(ac.error || '')} Run claude in a tab, then /login.</span></p>`) : '')
+    + group(setRow('Dashboard tools', sel.tools ? `new ${esc(sel.label)} tabs get the dashboard's MCP server: tasks and pages` : `${esc(sel.label)} cannot get them`,
+      `<input type=checkbox data-aimcp="${esc(sel.name)}"${d.mcp_off.includes(sel.name) ? '' : ' checked'}${sel.tools ? '' : ' disabled'}>`))
+    + (ac && !sel.local ? '<h4>Account</h4>' + group(ac.loggedIn ? kv('Logged in', ac.email) + kv('Organization', ac.orgName) + kv('Plan', ac.subscriptionType)
+        + kv('Valid until', ac.loginExpiresAt && new Date(ac.loginExpiresAt).toLocaleDateString()) + kv('Login method', ac.authMethod) + kv('Provider', ac.apiProvider)
+      : `<div class=srow>${badge('bad', 'Not logged in')}<span class="dim grow">${esc(ac.error || '')} Run claude in a tab, then /login.</span></div>`) : '')
     + (sel.local && d.settings ? aiServer(d, sel) : '') + '</div>');
 }});
 setInterval(() => { if (view === 'settings') draw(); }, 3000);

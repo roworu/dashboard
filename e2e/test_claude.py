@@ -170,6 +170,7 @@ class TermSettingsTest(TermTest):
     def test_change_and_reset(self) -> None:
         tid = self.open_new()
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=term]")
         self.field("size").fill("16")
         self.field("size").blur()
         self.field("theme").select_option("solarized-dark")
@@ -193,6 +194,7 @@ class TermSettingsTest(TermTest):
     def test_auto_theme_follows_page(self) -> None:
         tid = self.open_new()
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=look]")
         self.page.select_option("[data-set=theme]", "dark")
         self.assertEqual(self.opt(tid, "theme.background"), "#1f1f22")
         self.page.select_option("[data-set=theme]", "light")
@@ -253,7 +255,7 @@ class ClaudeInfoTest(PageTest):
             ("Plan", "max"),
             ("Login method", "claude.ai"),
         ):
-            expect(p.locator("tr", has_text=k)).to_contain_text(v)
+            expect(p.locator(".srow.kv", has_text=k)).to_contain_text(v)
         expect(self.page.locator(".aiag[data-aiag=claude]")).to_contain_text(
             "cloud · max plan"
         )

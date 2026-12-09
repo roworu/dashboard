@@ -258,6 +258,7 @@ class ReloadTest(TermTest):
         self.wait_screen(tid, "pre-55")
         starts = server_starts()
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=about]")
         self.page.locator("button[data-post='/reload']").click()
         expect(self.page.locator("#msg")).to_contain_text("Restarting dashboard…")
         deadline = time.time() + 30

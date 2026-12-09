@@ -79,6 +79,8 @@ answer may be `{error}`.
 | `POST /agent/use` `{agent}` | the active agent |
 | `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/redraw` `{id}` | terminal tabs |
 | `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}` |
+| `GET /vscode/setup` | VS Code container setup: `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor, image}` (vscode.setup) |
+| `POST /vscode/setup` `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor}`, `/vscode/reset` | save it (machine-wide) or go back to `[vscode]` |
 | `GET /api/items` | every task (work.items_json) |
 | `GET /api/docs` | every page and file (work.docs_json) |
 | `GET /api/scopes` | `{"" or repo: {task: dir}}` |

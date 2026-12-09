@@ -1,3 +1,4 @@
 .term.code iframe{flex:1;border:0;background:#1e1e1e}
 .edwait{margin:auto;text-align:center}
 .edwait h3{font-size:15px;text-transform:none;letter-spacing:0;color:var(--text)}
+.vsed{display:block;width:100%;box-sizing:border-box;padding:10px 12px;border-radius:var(--R);font:12.5px/1.5 "JetBrainsMono NF",ui-monospace,monospace;resize:vertical}

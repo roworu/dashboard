@@ -30,3 +30,25 @@ on('editors', list => {
   }
   bar();
 });
+// Settings → VS Code: the container setup for new editors (/vscode/setup), saved machine-wide over [vscode].
+const VS_SW = [['ssh_agent', 'SSH agent', "forward the host's ssh agent: git push over ssh"], ['known_hosts', 'Known hosts', '~/.ssh/known_hosts, read-only'],
+  ['gitconfig', 'Git config', '~/.gitconfig and ~/.config/git/, read-only'], ['gh_token', 'GitHub token', 'GH_TOKEN from gh auth token: gh, and git over https; docker inspect shows it']];
+SETTINGS.push({id: 'vscode', label: 'VS Code', icon: 'code', order: 40, html: async () => {
+  const d = await getJSON('/vscode/setup');
+  return `<h3>VS Code</h3><p class=dim>For new VS Code tabs, on this machine.</p><form data-form=vscode><h4>From this computer</h4><div class=group>`
+    + VS_SW.map(([k, l, a]) => setRow(l, a, `<input type=checkbox data-vs=${k}${d[k] ? ' checked' : ''}>`)).join('') + '</div><h4>Image</h4><div class=group>'
+    + setRow('Packages', 'extra apt packages, space separated; a change builds the image again', `<input data-vs=packages value="${esc(d.packages.join(' '))}" placeholder="ripgrep python3-venv">`)
+    + infoRow('Image', '', `<code>${esc(d.image)}</code>`) + '</div>'
+    + `<h4>Editor settings</h4><p class="dim note">Added to the editor's settings when missing; keys already there stay.</p>`
+    + `<textarea class=vsed data-vs=editor rows=8 spellcheck=false>${esc(JSON.stringify(d.editor, null, 2))}</textarea>`
+    + `<div class=cact><button type=button data-vsact=reset title="back to the config file">Reset</button><button type=button class=primary data-vsact=save>Save</button></div></form>`;
+}});
+$('#view').addEventListener('click', e => {
+  const b = e.target.closest('[data-vsact]'); if (!b) return;
+  const f = b.closest('form'), done = r => { handle(r); if (r.toast?.kind !== 'err') { delete f.dataset.dirty; draw(true); } };
+  if (b.dataset.vsact === 'reset') return post('/vscode/reset', {}).then(done);
+  let editor;
+  try { editor = JSON.parse(f.querySelector('[data-vs=editor]').value || '{}'); } catch (err) { return handle({toast: {kind: 'err', title: 'Editor settings: not JSON', body: err.message}}); }
+  post('/vscode/setup', {editor, packages: f.querySelector('[data-vs=packages]').value.split(/\s+/).filter(Boolean),
+    ...Object.fromEntries(VS_SW.map(([k]) => [k, f.querySelector(`[data-vs=${k}]`).checked]))}).then(done);
+});

@@ -33,20 +33,20 @@ const termOpts = () => { const o = SET.term; return {
   minimumContrastRatio: +o.contrast}; };
 function applyTermOpts() { for (const t of Object.values(terms)) Object.assign(t.term.options, termOpts()); activeTerm()?.fit.fit(); }
 THEME.push(applyTermOpts);
-SETTINGS.push({order: 30, html: () => '<h3>Terminal</h3>' + TERM_FIELDS.map(([k, l, , inp]) => {
+SETTINGS.push({id: 'term', label: 'Terminal', icon: 'shell', order: 30, html: () => '<h3>Terminal</h3><div class=group>' + TERM_FIELDS.map(([k, l, , inp]) => {
   const v = SET.term[k];
   return setRow(l, '', inp === 'check' ? `<input type=checkbox data-set=term data-k=${k}${v ? ' checked' : ''}>`
     : typeof inp[0] === 'number' ? `<input type=number data-set=term data-k=${k} min=${inp[0]} max=${inp[1]} step=${inp[2]} value="${esc(v)}">`
     : `<select data-set=term data-k=${k}>${(inp.includes(v) ? inp : [v, ...inp]).map(x => opt(String(x), String(x), String(v))).join('')}</select>`);
-}).join('') + '<div class=cact><button data-termreset>Reset to defaults</button></div>'});
+}).join('') + '</div><div class=cact><button data-termreset>Reset to defaults</button></div>'});
 SETTERS.term = el => {
   const k = el.dataset.k;
   SET.term[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? SET.term[k] : +el.value) : el.value;
   saveSet(); applyTermOpts();
 };
 $('#view').addEventListener('click', e => { if (e.target.closest('[data-termreset]')) { SET.term = TERM_DEFAULTS(); saveSet(); applyTermOpts(); draw(); } });
-if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({order: 0, html: () => setRow('Agent', 'for every AI button and new agent tabs, on all pages',
-  '<select data-set=agent>' + Object.entries(AGENTS).map(([k, a]) => opt(k, a.label, AGENT?.name)).join('') + '</select>')});
+if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: () => '<h3>AI agent</h3>' + group(setRow('Agent', 'for every AI button and new agent tabs, on all pages',
+  '<select data-set=agent>' + Object.entries(AGENTS).map(([k, a]) => opt(k, a.label, AGENT?.name)).join('') + '</select>'))});
 SETTERS.agent = el => post('/agent/use', {agent: el.value}).then(handle);
 
 BAR.push(() => (AGENT ? `<button data-new=agent title="new ${esc(AGENT.label)} tab in the workspace root">${agentIcon()}New ${esc(AGENT.label)}</button>` : '')

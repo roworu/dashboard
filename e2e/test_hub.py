@@ -261,6 +261,7 @@ class HubTest(unittest.TestCase):
         self.open_ws()
         dark = self.page.locator("html[data-theme=dark]")
         self.page.click("#bar a[data-v=settings]")
+        self.page.click("[data-setpane=look]")
         self.page.select_option("select[data-set=theme]", "dark")
         expect(dark).to_have_count(1)
         keys = self.page.evaluate("Object.keys(localStorage)")
