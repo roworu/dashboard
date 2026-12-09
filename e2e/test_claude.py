@@ -145,6 +145,18 @@ class KeyTest(TermTest):
         self.type_line(tid, "echo after-$((2+3))")
         self.wait_screen(tid, "after-5")
 
+    def test_alt_digit_left_to_browser(self) -> None:
+        tid = self.open_new("Shell")
+        self.type_line(tid, "cat -v")
+        self.page.evaluate("addEventListener('keydown', e => { if (e.code === 'Digit1') window.altPrevented = e.defaultPrevented; })")
+        self.page.keyboard.press("Alt+Digit1")  # Firefox on Linux: its own tab 1
+        self.assertIs(self.page.evaluate("window.altPrevented"), False)
+        self.page.keyboard.press("Alt+KeyX")  # other Alt keys still reach the terminal
+        self.page.keyboard.press("Enter")
+        self.wait_screen(tid, "^[x")
+        self.assertNotIn("^[1", self.screen(tid))
+        self.page.keyboard.press("Control+c")
+
     def test_copy(self) -> None:
         self.ctx.grant_permissions(
             ["clipboard-read", "clipboard-write"], origin=self.srv.url

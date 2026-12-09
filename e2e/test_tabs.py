@@ -362,7 +362,8 @@ class TabMenuTest(TabTest):
 
 
 class KeysTest(TabTest):
-    """Alt+1…9 opens tab N; Alt+[ and Alt+] go to the previous and next tab (wrapping); numbers shown on tabs."""
+    """Ctrl+Alt+1…9 opens tab N; Ctrl+Alt+[ and ] go to the previous and next tab (wrapping); numbers shown on tabs.
+    Alt alone is left to the browser (Firefox switches its tabs with it on Linux)."""
 
     def visible(self) -> list[str]:
         return self.page.evaluate(
@@ -374,48 +375,78 @@ class KeysTest(TabTest):
             "[...document.querySelectorAll('#tabs .tab')].map(t => t.dataset.id)"
         )
 
-    def test_alt_digit(self) -> None:
+    def test_digit(self) -> None:
         self.shells(2)
         self.page.locator("#tabs .tab.fixed").first.click()
         vis = self.visible()
-        self.page.keyboard.press("Alt+Digit1")
+        self.page.keyboard.press("Control+Alt+Digit1")
         self.assertEqual(self.active(), vis[0])
-        self.page.keyboard.press("Alt+Digit2")
+        self.page.keyboard.press("Control+Alt+Digit2")
         self.assertEqual(self.active(), vis[1])
-        expect(self.tab(vis[0]).locator(".kbd")).to_have_text("Alt+1")
+        k = self.tab(vis[0]).locator(".kbd")
+        expect(k).to_have_text("Ctrl+Alt+1")
+        self.assertEqual(
+            k.evaluate("k => k.title || k.dataset.tip"), "Ctrl + Alt + 1 opens this tab"
+        )
 
-    def test_alt_digit_past_the_end(self) -> None:
+    def test_digit_past_the_end(self) -> None:
         self.shells(1)
         if len(self.visible()) >= 9:
             self.skipTest("9 or more tabs open")
         self.page.locator("#tabs .tab.fixed").first.click()
         start = self.active()
-        self.page.keyboard.press("Alt+Digit9")
+        self.page.keyboard.press("Control+Alt+Digit9")
         self.assertEqual(self.active(), start)
 
-    def test_alt_brackets_wrap(self) -> None:
+    def test_brackets_wrap(self) -> None:
         self.shells(1)
         ids = self.all_ids()
         self.page.locator(f"#tabs .tab[data-id='{ids[0]}']").click()
-        self.page.keyboard.press("Alt+BracketLeft")
+        self.page.keyboard.press("Control+Alt+BracketLeft")
         self.assertEqual(self.active(), ids[-1])
-        self.page.keyboard.press("Alt+BracketRight")
+        self.page.keyboard.press("Control+Alt+BracketRight")
         self.assertEqual(self.active(), ids[0])
-        self.page.keyboard.press("Alt+BracketRight")
+        self.page.keyboard.press("Control+Alt+BracketRight")
         self.assertEqual(self.active(), ids[1])
 
     def test_keys_reach_past_a_focused_terminal(self) -> None:
         _a, b = self.shells(2)
         self.page.evaluate("id => terms[id].term.focus()", b)
-        self.page.keyboard.press("Alt+BracketLeft")
+        self.page.keyboard.press("Control+Alt+BracketLeft")
         self.assertEqual(self.active(), self.all_ids()[self.all_ids().index(b) - 1])
 
-    def test_other_alt_keys_pass(self) -> None:
+    def test_other_keys_pass(self) -> None:
         self.shells(1)
         start = self.active()
-        self.page.keyboard.press("Alt+KeyX")
-        self.page.keyboard.press("Control+Alt+Digit1")
+        for key in ("Alt+Digit1", "Alt+BracketLeft", "Control+Alt+KeyX", "Meta+Control+Alt+Digit1", "Digit1"):
+            self.page.keyboard.press(key)
+            self.assertEqual(self.active(), start, key)
+
+
+class MacKeysTest(TabTest):
+    """On a Mac, Option+1…9 and Option+[ / ] (Ctrl must be off); tabs show ⌥N."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.page.add_init_script(
+            "Object.defineProperty(navigator, 'userAgentData', {get: () => ({platform: 'macOS'})})"
+        )
+        self.page.reload()
+
+    def test_option_digit(self) -> None:
+        self.shells(1)
+        vis = KeysTest.visible(self)
+        self.page.locator("#tabs .tab.fixed").first.click()
+        self.page.keyboard.press("Alt+Digit1")
+        self.assertEqual(self.active(), vis[0])
+        k = self.tab(vis[0]).locator(".kbd")
+        expect(k).to_have_text("⌥1")
+        self.assertEqual(k.evaluate("k => k.title || k.dataset.tip"), "Option + 1 opens this tab")
+        start = self.active()
+        self.page.keyboard.press("Control+Alt+Digit2")
         self.assertEqual(self.active(), start)
+        self.page.keyboard.press("Alt+BracketRight")
+        self.assertNotEqual(self.active(), start)
 
 
 class BarTest(TabTest):

@@ -447,8 +447,11 @@ class MoreBoardTest(TaskTest):
             if not path.exists():
                 until(path.exists)
                 expect(self.page.locator("#tdetail textarea.ed")).to_be_visible()
-                self.page.keyboard.press("Escape")
+                self.page.keyboard.press("Escape")  # cancels the edit
                 expect(self.page.locator("#tdetail textarea.ed")).to_have_count(0)
+                expect(self.page.locator("#tpop")).to_be_visible()
+                self.page.keyboard.press("Escape")  # closes the popup
+                expect(self.page.locator("#tpop")).to_be_hidden()
         expect(self.page.locator("#toasts .toast.err").first).to_contain_text("already exists")
 
     def test_blank_title_does_nothing(self) -> None:

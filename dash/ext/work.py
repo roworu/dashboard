@@ -16,6 +16,7 @@ from string import Template
 
 from dash.core import (
     CHECK,
+    COND,
     NAME,
     ROOT,
     RULES,
@@ -23,13 +24,17 @@ from dash.core import (
     TOOLS,
     Source,
     Target,
+    bump,
     clean,
     conf,
     is_secret,
     render_md,
+    set_setting,
+    setting,
     toast,
 )
 from dash.ext.repos import repo_dir, repos
+from dash.ext.terminals import TERMS
 
 CONF = conf(__name__)
 TASKS = CONF.get("task_dir", ".dashboard/tasks")
@@ -77,6 +82,9 @@ PROMPTS = {
     "then wait for my questions.",
 }
 _write_lock = threading.Lock()
+WATCH_EVERY = 2  # seconds between looks at the task and doc folders
+_files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look; n counts the changes seen
+SIDE_VIEWS = ("tasks", "notes")  # what the side panel of a repo agent tab shows
 
 
 def scopes() -> dict[str, dict[str, str]]:
@@ -363,6 +371,7 @@ def parse_item(p: Path) -> dict:
         ],
         "done": sum(checks),
         "total": len(checks),
+        "step": next((m[4] for _, l in rows if (m := CHECK.match(l)) and m[2] == " "), ""),
         "html": render_md(rows),
         "next_html": next_html,
         "text": (title + " " + clean(raw)).lower(),
@@ -635,6 +644,63 @@ def start() -> None:
     """Link the shared store, then write the workspace rules."""
     link_store()
     init_rules()
+    _files["sig"] = files_sig()
+
+
+def files_sig() -> frozenset:
+    """Every file in the task and doc folders with its mtime and size: any change there changes this."""
+    dirs = [f"{d}/{s}" for ds in scopes().values() for d in ds.values() for s in ("open", "done")]
+    out = set()
+    for d in [*dirs, *doc_dirs().values()]:
+        for f in (ROOT / d).rglob("*"):
+            try:
+                st = f.stat()
+            except OSError:  # removed while we looked
+                continue
+            out.add((f.as_posix(), st.st_mtime_ns, st.st_size))
+    return frozenset(out)
+
+
+def watch() -> None:
+    """Look at the folders once; wake the pages when something changed."""
+    sig = files_sig()
+    if sig != _files["sig"]:
+        with COND:
+            _files["sig"] = sig
+            _files["n"] += 1
+            bump()
+
+
+def watch_loop() -> None:
+    """Watch the task and doc folders, so new and changed files show without a reload (a cheap poll, no dependencies)."""
+    while True:
+        time.sleep(WATCH_EVERY)
+        watch()
+
+
+def sse(client: dict) -> list[tuple[str, dict]]:
+    """A "work" event when the task or doc files changed since this page last heard; COND held."""
+    if client.setdefault("work", _files["n"]) == _files["n"]:
+        return []
+    client["work"] = _files["n"]
+    return [("work", {})]
+
+
+def side_info() -> dict:
+    """Repo folders (agent tabs inside one get a side panel) and the panel each tab shows (state.json)."""
+    return {"repos": {p.name: str(p) for p in repos()}, "open": setting("side", {})}
+
+
+def side_set(tid: int, view: str) -> dict:
+    """Show a tab's side panel (tasks or notes), or hide it (""); closed tabs are dropped from state.json."""
+    d = {k: v for k, v in setting("side", {}).items() if int(k) in TERMS and k != str(tid)}
+    if view in SIDE_VIEWS and tid in TERMS:
+        d[str(tid)] = view
+    set_setting("side", d)
+    return {}
+
+
+THREADS = [watch_loop]
 
 
 GET = {
@@ -643,6 +709,7 @@ GET = {
     "/api/docs": lambda q: docs_json(),
     "/kb/doc": lambda q: doc_view(q.get("path", [""])[0]),
     "/kb/file": lambda q: doc_file(q.get("path", [""])[0]),
+    "/api/side": lambda q: side_info(),
 }
 POST = {
     "/item/check": lambda q: item_check(
@@ -665,6 +732,7 @@ POST = {
         str(q.get("scope", "")), str(q.get("name", "")), str(q.get("b64", ""))
     ),
     "/kb/remove": lambda q: doc_remove(q.get("path", "")),
+    "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
 }
 check = items_json
 HELP = [["Search the tasks board or the knowledge base", "/", "/"]]
@@ -685,7 +753,7 @@ SOURCES = {
 }
 TASKS_BODY = """<div class=wbar><input id=tq type=search placeholder="Search tasks…  ( / )"><select id=tscope title="workspace or repo"></select>
 <span id=tcount class=meta></span><button class=btn id=newtask>+ Task</button></div>
-<div class=kwrap><div id=kanban><p class=meta>loading…</p></div><div id=tdetail hidden></div></div>"""
+<div class=kwrap><div id=kanban><p class=meta>loading…</p></div></div>"""
 PAGE = {  # a fixed tab: the wiki pages and files of the workspace and each repo
     "id": "kb",
     "icon": "book",
@@ -721,7 +789,8 @@ CSS = """
 .kscope{font-size:10.5px;font-weight:600;padding:0 6px;border-radius:4px;background:#f1f5f9;color:#475569;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tags{display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#64748b;margin-top:3px}.tag{cursor:pointer}.tag:hover{color:#4f46e5;text-decoration:underline}
 .mini{display:inline-block;width:40px;height:5px;background:#e5e7eb;border-radius:3px;overflow:hidden}.mini span{display:block;height:5px;background:#22c55e}
-#tdetail{flex:0 0 45%;min-width:0;overflow:auto;border-left:1px solid #e2e8f0;padding-left:12px}
+#tpop{position:fixed;inset:0;z-index:9;background:#0f172a59;display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px}#tpop[hidden]{display:none}
+#tdetail{width:min(760px,100%);max-height:86vh;overflow:auto;box-sizing:border-box;padding:16px 20px;background:#fff;border-radius:12px;box-shadow:0 20px 60px #0f172a40}
 main#kb:not([hidden]){height:calc(100vh - var(--hh));box-sizing:border-box;padding:0}
 .kb{height:100%;display:grid;grid-template-columns:250px 340px minmax(0,1fr)}.kb.drop{box-shadow:inset 0 0 0 3px #6366f1}
 .kbsp{background:#f8fafc;border-right:1px solid #e2e8f0;padding:16px 10px;overflow:auto;display:flex;flex-direction:column}
@@ -773,13 +842,23 @@ main#kb:not([hidden]){height:calc(100vh - var(--hh));box-sizing:border-box;paddi
 .reader .rd-b{line-height:1.6;max-width:820px}.reader .rd-b h1{display:none}.reader .rd-b h2,.reader .rd-b h4{font-size:14px;margin:16px 0 4px}
 .reader .rd-p{margin-top:14px;font-size:11.5px;color:#94a3b8}
 li.chk{list-style:none;margin-left:-20px}li.chk label{cursor:pointer}li.chk.checked label{color:#6b7280;text-decoration:line-through}
+.term.hasside{flex-direction:row}.term.hasside>.tx{min-width:0}
+.sidep{flex:0 0 var(--sidew,320px);position:relative;overflow:auto;box-sizing:border-box;padding:10px;border-left:1px solid #e2e8f0;background:#fff;font-size:13px}
+.sidep .sgrip{position:sticky;float:left;top:-10px;margin:-10px 0 -10px -10px;width:6px;height:calc(100% + 20px);cursor:col-resize}.sidep .sgrip:hover,.sidep.drag .sgrip{background:#93c5fd}
+.sidep .s1{display:flex;align-items:center;gap:7px;font-weight:500}.sidep .s2{font-size:11.5px;color:#64748b;margin:2px 0 0 15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidep .sf{display:flex;gap:6px;padding:0 6px 8px}.sidep .sq{flex:1;min-width:0}.sidep .sf>*{font:inherit;font-size:12px;padding:4px 8px;border:1px solid #e2e8f0;border-radius:6px;background:inherit;color:inherit}
+.sidep .sh{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;padding:0 6px 8px}
+.sidep a{display:block;padding:6px;border-radius:6px;color:inherit;text-decoration:none}.sidep a:hover{background:#f1f5f9}.sidep .kdot{flex:none}
+.srail{flex:none;display:flex;flex-direction:column;gap:4px;padding:6px 3px;border-left:1px solid #e2e8f0;background:#f8fafc}
+.srail button{writing-mode:vertical-rl;border:0;background:none;padding:10px 3px;border-radius:5px;cursor:pointer;font:inherit;font-size:11.5px;color:#64748b}
+.srail button:hover{background:#eef2f7}.srail button.on{background:#e0e7ff;color:#3730a3;font-weight:600}
 textarea.ed{width:100%;min-height:320px;font:12px ui-monospace,monospace;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:8px}
 @media (prefers-color-scheme:dark){
 .wbar input[type=search]{background:#161619;border-color:#38383b}.wbar select,.reader .rd-a select,textarea.ed{background:#202023;border-color:#38383b;color:#e2e8f0}
 .kcol{background:#161619}.kcol.over{background:#1c2350}.kh{color:#94a3b8}.kn{color:#64748b}
 .kcard{background:#202023;border-color:#2f2f32}.kcard:hover{border-color:#334155}.kcol[data-st=done] .kt{color:#94a3b8}
 .kscope{background:#29292c;color:#cbd5e1}.km,.tags{color:#94a3b8}.tag:hover{color:#a5b4fc}.mini{background:#2f2f32}
-#tdetail{border-color:#29292c}.reader .rd-m{color:#94a3b8}.reader .rd-a{border-color:#29292c}
+#tdetail{background:#18181b}.reader .rd-m{color:#94a3b8}.reader .rd-a{border-color:#29292c}
 .kbsp{background:#161619;border-color:#29292c}.seg{background:#29292c}.seg button{color:#94a3b8}.seg button.on{background:#38383b;color:#f1f5f9;box-shadow:none}.sp{color:#cbd5e1}.sp:hover{background:#202023}.sp.on{background:#1e2a5a;color:#c7d2fe}
 .sic{background:#313134;color:#cbd5e1}.sic.ws{background:#4f46e5;color:#fff}.sic.all{background:none}
 .kblist,.kbtop,.kbfoot{border-color:#29292c}#nq{background:#161619;border-color:#38383b}
@@ -787,13 +866,14 @@ textarea.ed{width:100%;min-height:320px;font:12px ui-monospace,monospace;border:
 .reader .rd-b code{background:#29292c}.kbl{color:#a5b4fc;border-color:#4f46e5}.kbmiss{color:#fca5a5;border-color:#7f1d1d}.rd-back{border-color:#29292c}
 #kbpop{background:#1a1a1d;border-color:#38383b;color:#e2e8f0}.btn.ghost{color:#94a3b8}.btn.ghost:hover{background:#3f1820;color:#fca5a5}
 .rd-pre{background:#161619}.rd-frame,.rd-table{border-color:#2f2f32}.rd-table th{background:#202023}.rd-table tr:hover td{background:#202023}
+.sidep{background:#161619;border-color:#29292c}.sidep .sf>*{border-color:#38383b}.sidep a:hover{background:#202023}.srail{background:#111114;border-color:#29292c}.srail button.on{background:#1e2a5a;color:#c7d2fe}.srail button:hover{background:#202023}
 }"""
 
 JS = r"""
 // ---- tasks (board, /api/items) and the knowledge base (its own page, /api/docs) ----
 const W = Object.assign({tscope: '*', tq: '', nscope: '*', nq: '', ntab: 'pages', sel: '', fold: {}}, JSON.parse(localStorage.getItem('work2') || '{}'));
 const STATES = ['backlog', 'todo', 'doing', 'done'], LABEL = {backlog: 'Backlog', todo: 'To do', doing: 'Doing', done: 'Done'};
-let items = [], scopes = [''], ed = null, detail = '';  // ed: {path, text, orig, mtime} while editing; detail: task open beside the board
+let items = [], scopes = [''], ed = null, detail = '';  // ed: {path, text, orig, mtime} while editing; detail: task open in the popup
 const scopeName = s => s || 'Workspace';
 const itemName = it => (it.scope ? it.scope + '/' : '') + it.name;  // agent target name
 const saveW = () => localStorage.setItem('work2', JSON.stringify(W));
@@ -815,7 +895,7 @@ async function loadItems() {
   if (detail && !has(detail)) detail = has(other(detail)) ? other(detail) : '';
   saveW(); renderAll();
 }
-function renderAll() { renderBoard(); renderKB(); }
+function renderAll() { renderBoard(); renderKB(); renderSides(); }
 // One task, read or edited: title, facts, buttons, body (checkboxes tick in place, [[page]] links open the knowledge base).
 function reader(it, closable) {
   const facts = [`<span class=kscope>${esc(scopeName(it.scope))}</span>`, it.total ? `<span>${it.done}/${it.total} done</span>` : '',
@@ -849,7 +929,19 @@ function kcard(it) {
     <div class=km>${W.tscope === '*' && it.scope ? `<span class=kscope>${esc(it.scope)}</span>` : ''}
     ${pct === null ? '' : `<span>${it.done}/${it.total}</span><span class=mini><span style="width:${pct}%"></span></span>`}<span class=grow></span><span>${relDay(it.edited)}</span></div></div>`;
 }
+function renderDetail() {  // the task popup, over any page (the board, a terminal's side panel)
+  if (!$('#tpop')) {
+    document.body.insertAdjacentHTML('beforeend', '<div id=tpop hidden><div id=tdetail></div></div>');
+    $('#tpop').addEventListener('mousedown', e => { if (e.target.id === 'tpop') closeDetail(); });  // a click outside the box
+  }
+  const it = items.find(i => i.path === detail);
+  $('#tpop').hidden = !it; $('#tdetail').innerHTML = it ? reader(it, true) : '';
+  bindEditor();
+}
+async function closeDetail() { if (!ed || await cancelEdit()) { detail = ''; renderBoard(); } }
+addEventListener('keydown', e => { if (e.key === 'Escape' && detail && !e.target.closest('textarea.ed') && !$('#tpop').hidden) closeDetail(); });  // Esc in the editor cancels only the edit
 function renderBoard() {
+  renderDetail();
   if (!$('#kanban')) return;
   const list = items.filter(it => it.kind === 'task' && (W.tscope === '*' || it.scope === W.tscope) && matches(it, W.tq)).sort(byEdited);
   $('#kanban').innerHTML = STATES.map(st => {
@@ -861,9 +953,6 @@ function renderBoard() {
   $('#tscope').innerHTML = scopeOptions(W.tscope);
   $('#tcount').textContent = `${list.length} task${list.length === 1 ? '' : 's'}`;
   if ($('#tq') !== document.activeElement) $('#tq').value = W.tq;
-  const it = items.find(i => i.path === detail);
-  $('#tdetail').hidden = !it; $('#tdetail').innerHTML = it ? reader(it, true) : '';
-  bindEditor();
 }
 // Drop on another column: change the status, then offer an agent session that knows about the change.
 async function moveTask(path, st, at) {
@@ -892,7 +981,7 @@ function boardMount() {
     const n = e.target.closest('[data-new]'); if (n) return newItem('task', n.dataset.new);
     const c = e.target.closest('.kcard'); if (!c) return;
     if (ed && ed.path !== c.dataset.path) return;  // finish the edit first
-    detail = detail === c.dataset.path ? '' : c.dataset.path; renderBoard();
+    detail = c.dataset.path; renderBoard();
   });
   $('#tq').addEventListener('input', e => { W.tq = e.target.value; saveW(); renderBoard(); });
   $('#tscope').addEventListener('change', e => { W.tscope = e.target.value; saveW(); renderBoard(); });
@@ -1083,7 +1172,7 @@ document.addEventListener('click', async e => {
   if (a === 'agent') post('/agent', it.kind ? {kind: 'task', name: itemName(it)} : {kind: 'doc', name: path}).then(handle);
   else if (a === 'remove') { if (await ask({title: `Remove "${it.name}"?`, body: 'It goes to the Trash.', ok: 'Remove', danger: true})) post('/kb/remove', {path}).then(handle); }
   else if (a === 'edit') startEdit(path);
-  else if (a === 'close') { if (!ed || await cancelEdit()) { detail = ''; renderBoard(); } }
+  else if (a === 'close') closeDetail();
 });
 document.addEventListener('change', e => {
   const el = e.target;
@@ -1128,12 +1217,84 @@ hooks.handlers.push(async res => {
   }
 });
 hooks.refresh.push(() => loadItems());
+es.addEventListener('work', () => loadItems());  // task or doc files changed on disk (the server watches the folders)
 hooks.agentChange.push(() => renderAll());  // button labels
 hooks.busy.push(() => !!ed);  // the page does not reload itself under the editor
 hooks.viz.kanban = {label: 'Task board', render(el) {
   if (el.dataset.mounted) return;
   el.dataset.mounted = 1; el.innerHTML = TASKS_BODY; boardMount(); loadItems();
 }};
-setInterval(loadItems, 300000);
+// ---- side panel in repo agent tabs: that repo's open tasks or knowledge base pages, right of the terminal ----
+const SIDE_ORDER = ['doing', 'todo', 'backlog', 'done'];
+let side = {repos: {}, open: {}};  // /api/side: repo -> folder; tab id -> 'tasks' or 'notes' (kept in state.json)
+const sideRepo = t => t.agent && !t.tag ? Object.keys(side.repos).find(n => t.cwd === side.repos[n] || t.cwd.startsWith(side.repos[n] + '/')) : undefined;
+function sideMount(t, id) {
+  const repo = sideRepo(t); if (!repo || t.side) return;
+  t.side = {repo, id};
+  t.el.classList.add('hasside');
+  t.el.insertAdjacentHTML('beforeend', '<div class=sidep hidden></div><div class=srail>'
+    + SIDE_VIEWS.map(v => `<button data-side=${v} title="${v === 'tasks' ? 'open tasks' : 'knowledge base pages'} of ${esc(repo)}">${v === 'tasks' ? 'Tasks' : 'Notes'}</button>`).join('') + '</div>');
+  t.el.querySelector('.srail').addEventListener('click', e => {
+    const b = e.target.closest('[data-side]'); if (!b) return;
+    const view = side.open[id] === b.dataset.side ? '' : b.dataset.side;
+    if (view) side.open[id] = view; else delete side.open[id];
+    renderSide(t); t.fit.fit(); post('/side', {id: +id, view});
+  });
+  t.el.querySelector('.sidep').addEventListener('pointerdown', e => {  // drag the left edge; one width for all tabs
+    if (!e.target.closest('.sgrip')) return;
+    e.preventDefault();
+    const p = e.currentTarget, w0 = p.offsetWidth, x0 = e.clientX;
+    p.classList.add('drag'); p.setPointerCapture(e.pointerId);
+    const move = ev => sideWidth(w0 + x0 - ev.clientX, t);
+    p.addEventListener('pointermove', move);
+    p.addEventListener('pointerup', () => { p.removeEventListener('pointermove', move); p.classList.remove('drag'); localStorage.setItem('sideW', side.w); }, {once: true});
+  });
+  renderSide(t);
+}
+function sideWidth(w, t) {  // 200 px up to 70% of the tab
+  side.w = Math.round(Math.max(200, Math.min(w, t.el.clientWidth * 0.7)));
+  document.documentElement.style.setProperty('--sidew', side.w + 'px');
+  t.fit.fit();
+}
+function renderSide(t) {
+  const {repo, id} = t.side, view = side.open[id] || '', p = t.el.querySelector('.sidep');
+  t.el.querySelectorAll('.srail button').forEach(b => b.classList.toggle('on', b.dataset.side === view));
+  p.hidden = !view; if (!view) return;
+  if (p.dataset.view !== view) {  // the head once per view, so typing in the search keeps its focus over live updates
+    p.dataset.view = view;
+    p.innerHTML = `<div class=sgrip title="drag to resize"></div><div class=sh>${esc(repo)} · ${view === 'tasks' ? 'Tasks' : 'Notes'}</div>`
+      + (view === 'tasks' ? `<div class=sf><input class=sq type=search placeholder="Search tasks" value="${esc(t.side.q || '')}"><select class=sst title="status">`
+        + [['open', 'Open'], ...STATES.map(s => [s, LABEL[s]]), ['all', 'All']].map(([v, l]) => `<option value=${v}${v === (t.side.st || 'open') ? ' selected' : ''}>${l}</option>`).join('')
+        + '</select></div>' : '') + '<div class=sl></div>';
+    p.querySelector('.sf')?.addEventListener('input', () => { t.side.q = p.querySelector('.sq').value; t.side.st = p.querySelector('.sst').value; renderSide(t); });
+  }
+  const st = t.side.st || 'open', shown = i => st === 'all' || (st === 'open' ? i.status === 'open' : i.state === st);
+  const rows = view === 'tasks'
+    ? items.filter(i => i.scope === repo && i.kind === 'task' && shown(i) && matches(i, t.side.q || ''))
+        .sort((a, b) => SIDE_ORDER.indexOf(a.state) - SIDE_ORDER.indexOf(b.state) || byEdited(a, b))
+        .map(i => `<a href="#" data-task="${esc(i.path)}" title="${esc(i.name)}"><div class=s1><span class="kdot ${i.state}"></span>${esc(i.title)}</div>`
+          + `<div class=s2>${[LABEL[i.state], i.total ? `${i.done}/${i.total} done` : '', relDay(i.edited), ...i.tags.map(t => '#' + t)].filter(Boolean).map(esc).join(' · ')}</div>`
+          + (i.step ? `<div class=s2>next: ${esc(i.step)}</div>` : '') + '</a>')
+    : docs.filter(d => d.scope === repo && d.ext === '.md').sort((a, b) => pageTitle(a).localeCompare(pageTitle(b)))
+        .map(d => `<a href="#" data-kb="${esc(d.path)}" title="${esc(d.name)}"><div class=s1>${esc(pageTitle(d))}</div>`
+          + (d.summary ? `<div class=s2>${esc(d.summary)}</div>` : '')
+          + `<div class=s2>${[relDay(d.edited), ...(d.tags || []).map(t => '#' + t)].map(esc).join(' · ')}</div></a>`);
+  p.querySelector('.sl').innerHTML = rows.join('') || `<p class=meta>${view === 'tasks' ? 'No tasks.' : 'No pages.'}</p>`;
+}
+function renderSides() { for (const t of Object.values(hooks.tabsets.term || {})) if (t.side) renderSide(t); }
+hooks.termAdd.push((t, m) => sideMount(t, String(m.id)));
+if (+localStorage.getItem('sideW')) document.documentElement.style.setProperty('--sidew', localStorage.getItem('sideW') + 'px');
+fetch('/api/side').then(r => r.json()).then(d => {  // tabs that came before the answer get their panel now
+  side = d;
+  for (const [id, t] of Object.entries(hooks.tabsets.term || {})) sideMount(t, id);
+  loadItems();
+});
+document.addEventListener('click', async e => {  // a task in a side panel opens in the popup, over the terminal
+  const a = e.target.closest('a[data-task]'); if (!a) return;
+  e.preventDefault();
+  if (ed && ed.path !== a.dataset.task && !(await cancelEdit())) return;
+  detail = a.dataset.task;
+  renderBoard();
+});
 """
-JS = f"const TASKS_BODY = {json.dumps(TASKS_BODY)};\n" + JS
+JS = f"const TASKS_BODY = {json.dumps(TASKS_BODY)}, SIDE_VIEWS = {json.dumps(SIDE_VIEWS)};\n" + JS

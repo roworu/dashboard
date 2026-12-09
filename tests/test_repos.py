@@ -184,6 +184,12 @@ class RowTest(GitCase):
         self.assertIn("class=r-ok", out)
         self.assertIn("✓ up to date", out)
         self.assertIn("add a.txt", out)
+        self.assertIn("data-k='app:branch'><summary><b class=rn>app</b>", out)
+        self.assertIn("<pre>main\nHEAD ", out)
+        self.assertIn(f"<h5>Folder</h5><pre>{self.app}</pre>", out)
+        self.assertIn("data-k='app:commit'", out)
+        self.assertIn("Author: Ann &lt;ann@x.test&gt;", out)
+        self.assertNotIn("data-k='app:changes'", out)
         self.assertIn("· Ann ·", out)
         self.assertNotIn("action=/pull", out)
         self.assertIn("action=/agent", out)
@@ -195,7 +201,9 @@ class RowTest(GitCase):
         out = repos.repo_row(self.app)
         self.assertIn("class=r-bad", out)
         self.assertIn("↓ 1 behind", out)
+        self.assertIn("<h5>Incoming (1)</h5><pre>", out)
         self.assertIn("add b.txt · Ann", out)
+        self.assertNotIn("Outgoing", out)
         self.assertIn("action=/pull", out)
 
     def test_ahead_dirty(self) -> None:
@@ -205,7 +213,12 @@ class RowTest(GitCase):
         out = repos.repo_row(self.app)
         self.assertIn("class=r-warn", out)
         self.assertIn("↑ 1 ahead", out)
-        self.assertIn("● 2 changed", out)
+        self.assertIn("● 1 modified", out)
+        self.assertIn("? 1 untracked", out)
+        self.assertIn("<h5>Modified (1)</h5><pre>M a.txt</pre><h5>Untracked (1)</h5><pre>u.txt</pre>", out)
+        self.assertIn("<h5>Outgoing (1)</h5><pre>", out)
+        self.assertIn("add c.txt · Ann", out)
+        self.assertNotIn("staged", out)
         self.assertNotIn("up to date", out)
 
     def test_no_upstream(self) -> None:
@@ -213,12 +226,16 @@ class RowTest(GitCase):
         out = repos.repo_row(self.home / "solo")
         self.assertIn("class=r-dim", out)
         self.assertIn("no upstream", out)
+        self.assertIn("none: this branch tracks nothing", out)
+        self.assertIn("last fetch: not yet", out)
 
     def test_fetch_failed(self) -> None:
         repos._fetched["app"] = (time.time(), False, "could not read <host>")
         out = repos.repo_row(self.app)
         self.assertIn("class=r-bad", out)
-        self.assertIn("title='could not read &lt;host&gt;'>fetch failed", out)
+        self.assertIn("<span class='badge bad'>fetch failed</span>", out)
+        self.assertIn("<h5>Fetch error</h5><pre>could not read &lt;host&gt;</pre>", out)
+        self.assertIn("last fetch: just now", out)
 
     def test_no_buttons(self) -> None:
         with (
@@ -248,6 +265,64 @@ class RowTest(GitCase):
         repos._fetched["app"] = (0, False, "")
         self.assertFalse(repos.git_sig(self.app)[-1])
 
+    def test_more_states(self) -> None:
+        (self.app / "a.txt").write_text("staged")
+        git(self.app, "add", "a.txt")
+        (self.app / "a.txt").write_text("staged, then edited")
+        git(self.app, "stash", "-q")
+        git(self.app, "stash", "apply", "-q")
+        git(self.app, "add", "a.txt")
+        out = repos.repo_row(self.app)
+        self.assertIn("class=r-warn", out)
+        self.assertIn("+ 1 staged", out)
+        self.assertIn("≡ 1 stashed", out)
+        self.assertIn("<h5>Stashes (1)</h5><pre>stash@{0} WIP on main", out)
+        self.assertIn("✓ up to date", out)
+
+    def test_stash_only(self) -> None:
+        (self.app / "a.txt").write_text("wip")
+        git(self.app, "stash", "-q")
+        out = repos.repo_row(self.app)
+        self.assertIn("class=r-ok", out)
+        self.assertIn("≡ 1 stashed", out)
+        self.assertNotIn("modified", out)
+
+    def test_conflicts(self) -> None:
+        git(self.app, "switch", "-qc", "side")
+        commit(self.app, "a.txt", "side")
+        git(self.app, "switch", "-q", "main")
+        commit(self.app, "a.txt", "main")
+        commit(self.app, "b.txt", "main")
+        git(self.app, "switch", "-q", "side")
+        commit(self.app, "b.txt", "side")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(self.app, "merge", "-q", "main")
+        out = repos.repo_row(self.app)
+        self.assertIn("class=r-bad", out)
+        self.assertIn("⚠ 2 conflicts", out)
+        self.assertIn("<h5>Conflicts (2)</h5><pre>a.txt\nb.txt</pre>", out)
+        git(self.app, "add", "b.txt")
+        self.assertIn("⚠ 1 conflict<", repos.repo_row(self.app))
+
+    def test_detached_and_body(self) -> None:
+        (self.app / "a.txt").write_text("y")
+        git(self.app, "commit", "-qam", "subject line", "-m", "body <b>text</b>")
+        git(self.app, "checkout", "-q", "--detach")
+        oid = git(self.app, "rev-parse", "HEAD")
+        out = repos.repo_row(self.app)
+        self.assertIn(f"<pre>detached at {oid[:9]}\nHEAD {oid}\nupstream none</pre>", out)
+        self.assertIn("subject line\n\nbody &lt;b&gt;text&lt;/b&gt;</pre>", out)
+
+    def test_upstream_gone(self) -> None:
+        git(self.app, "switch", "-qc", "topic")
+        git(self.app, "push", "-qu", "origin", "topic")
+        git(self.seed, "push", "-q", str(self.origin), "--delete", "topic")
+        git(self.app, "fetch", "-q", "--prune")
+        out = repos.repo_row(self.app)
+        self.assertIn("class=r-dim", out)
+        self.assertIn("upstream gone", out)
+        self.assertIn("<h5>Upstream</h5><pre>origin/topic</pre>", out)
+
     def test_html_and_source(self) -> None:
         git(self.home, "init", "-q", "solo")
         out = repos.repos_html()
@@ -255,6 +330,47 @@ class RowTest(GitCase):
         self.assertLess(out.index(">app<"), out.index(">solo<"))
         d = repos.SOURCES["repos"].fn({})
         self.assertIn("remotes not checked yet", d["act"])
+
+
+class StateTest(GitCase):
+    """git_state() parses one `git status`; popups and their sections."""
+
+    def test_files(self) -> None:
+        commit(self.app, "old name.txt")
+        git(self.app, "mv", "old name.txt", "new name.txt")
+        (self.app / "a.txt").write_text("changed")
+        (self.app / "dir" / "sub").mkdir(parents=True)
+        for p in ("dir/x.txt", "dir/sub/y.txt"):
+            (self.app / p).write_text("n")
+        s = repos.git_state(self.app)
+        self.assertEqual(s["head"], "main")
+        self.assertEqual(s["oid"], git(self.app, "rev-parse", "HEAD"))
+        self.assertEqual(s["upstream"], "origin/main")
+        self.assertEqual(s["ab"], (1, 0))
+        self.assertEqual(s["stash"], 0)
+        self.assertEqual(s["staged"], ["R new name.txt"])
+        self.assertEqual(s["unstaged"], ["M a.txt"])
+        self.assertEqual(s["untracked"], ["dir/sub/y.txt", "dir/x.txt"])  # each file, not "dir/"
+        self.assertEqual(s["conflicts"], [])
+
+    def test_not_a_repo(self) -> None:
+        s = repos.git_state(self.dir)
+        self.assertEqual((s["head"], s["ab"], s["staged"], s["untracked"]), ("", None, [], []))
+
+    def test_section_cap(self) -> None:
+        with mock.patch.object(repos, "FILES_SHOWN", 2):
+            self.assertEqual(
+                repos.section("Files <x>", ["a", "b", "c<"]),
+                "<h5>Files &lt;x&gt; (3)</h5><pre>a\nb\n… and 1 more</pre>",
+            )
+            self.assertEqual(repos.section("F", ["a<"]), "<h5>F (1)</h5><pre>a&lt;</pre>")
+
+    def test_popup(self) -> None:
+        self.assertEqual(
+            repos.popup("a'b", "<b>s</b>", "body", "x"),
+            "<details class='rpop x' data-k='a&#x27;b'><summary><b>s</b></summary><div class=rpb>body</div></details>",
+        )
+        self.assertIn("<details class='rpop' data-k", repos.popup("k", "s", "b"))
 
 
 class FetchTest(GitCase):

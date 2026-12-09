@@ -17,7 +17,7 @@ from pathlib import Path
 from dash.core import COND, SLUG, bump, conf, notify, run, target, toast
 
 CONF = conf(__name__)
-CODE_IMAGE = "gitpod/openvscode-server:latest"
+CODE_IMAGE = "docker.io/gitpod/openvscode-server:latest"  # full name: podman cannot ask which registry without a TTY
 CODE_LABEL = CONF.get("label") or f"dashboard-{SLUG}"  # containers we started carry it, so a restart finds them again
 VOLUME = CONF.get("volume") or "dashboard-vscode"  # editor home: settings and extensions
 EDITORS: dict[str, dict] = {}  # container name -> {id, title, folder, url}
@@ -104,10 +104,12 @@ def run_code(cname: str, title: str, folder: Path) -> None:
             for x in ("-e", f"GIT_AUTHOR_{k.upper()}={v}", "-e", f"GIT_COMMITTER_{k.upper()}={v}")]
     run([rt, "rm", "-f", cname], timeout=30)  # a stopped leftover would block the name
     code, out = run([
-        rt, "run", "-d", "--rm", "--name", cname, "-p", f"127.0.0.1:{port}:3000",
+        rt, "run", "-d", "--rm", "--init", "--name", cname, "-p", f"127.0.0.1:{port}:3000",
         "--label", f"{CODE_LABEL}=1", "--label", f"dash.title={title}", "--label", f"dash.folder={folder}", "--label", f"dash.url={url}",
         # HOME is a named volume (settings, extensions); /home/workspace is uid 1000 in the image, so the new volume is too
         "-v", f"{VOLUME}:/home/workspace", "-v", f"{folder}:{ws}",
+        # SELinux hides an unlabeled bind mount; rootless podman maps your uid to root inside: map it to the image user (1000)
+        "--security-opt", "label=disable", *(["--userns=keep-id:uid=1000,gid=1000"] if rt == "podman" else []),
         *genv,
         # the image's entrypoint adds --without-connection-token; call the server directly to use a token
         "--entrypoint", "/home/.openvscode-server/bin/openvscode-server",

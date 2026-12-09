@@ -60,13 +60,11 @@ EXTS = [
     "work",
     "repos",
     "github",
-    "jira",
     "links",
     "claude",
     "pi",
     "terminals",
     "vscode",
-    "ssh",
     "ai",
     "settings",
     "probe",
@@ -630,9 +628,7 @@ class RemoteRepoTest(OwnPageTest):
 
     def test_pull_fails(self) -> None:
         row = self.row("split")
-        expect(row.locator("summary.badge")).to_have_text(
-            re.compile(r"↓ 1 behind"), timeout=15000
-        )
+        expect(row.locator(".badge.bad")).to_have_text("↓ 1 behind", timeout=15000)
         expect(row.locator(".badge.warn")).to_contain_text("↑ 1 ahead")
         row.locator("form[action='/pull'] button").click()
         t = self.page.locator("#toasts .toast.err")

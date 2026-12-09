@@ -192,12 +192,6 @@ class TextTest(unittest.TestCase):
                 "(<a href='https://a.b' target=_blank>https://a.b</a>)",
             )
 
-    def test_inline_hook(self) -> None:
-        with mock.patch.object(
-            core, "EXTS", [ext("x", linkify=lambda s: s.replace("K-1", "<i>K-1</i>"))]
-        ):
-            self.assertEqual(core.inline("see K-1"), "see <i>K-1</i>")
-
 
 class RenderMdTest(unittest.TestCase):
     """render_md."""

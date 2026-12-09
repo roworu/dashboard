@@ -12,6 +12,7 @@ class HeaderTest(PageTest):
         d = self.page.locator("#helpdlg")
         expect(d).to_be_visible()
         expect(d).to_contain_text("Previous / next tab")
+        expect(d.locator("tr", has_text="Go to tab")).to_contain_text("Ctrl + Alt + 1…9")
         d.get_by_role("button", name="Close").click()
         expect(d).to_be_hidden()
 
@@ -72,7 +73,7 @@ class HeaderTest(PageTest):
 
 
 class DegradedPanelTest(PageTest):
-    """Panels and tabs for missing tools (fake gh, docker, podman fail; no Jira site, no ssh hosts) show why, without JS errors."""
+    """Panels and tabs for missing tools (fake gh, docker, podman fail) show why, without JS errors."""
 
     def panel(self, pid: str):
         return self.page.locator(f"main#dash .grid-stack-item[gs-id={pid}] .sb")
@@ -82,9 +83,6 @@ class DegradedPanelTest(PageTest):
         expect(self.panel("github-prs").locator(".err")).to_contain_text(
             "gh: not available in e2e"
         )
-
-    def test_jira_without_site(self) -> None:
-        expect(self.panel("jira-jira")).to_contain_text("Set site")
 
     def test_mcp_unparsed(self) -> None:
         expect(self.panel("claude-mcp").locator("pre.err")).to_have_text("{}")
@@ -100,10 +98,3 @@ class DegradedPanelTest(PageTest):
             "VS Code: no container engine"
         )
         expect(self.page.locator(".tab[data-kind=code]")).to_have_count(0)
-
-    def test_ssh_without_hosts(self) -> None:
-        self.page.click(".newtab")
-        self.page.locator("#tabmenu .ntitem", has_text="SSH host").click()
-        expect(self.page.locator("#tabmenu")).to_contain_text(
-            "no hosts in ~/.ssh/config"
-        )

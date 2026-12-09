@@ -48,7 +48,7 @@ class Term:
     cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
     agent: str = ""  # agent the tab started (core.AGENTS key); "" for a shell tab
     name: str = ""  # name the user gave the tab; "" = automatic
-    tag: str = ""  # "<kind>:<value>" set by the extension that opened the tab (ssh:<host>)
+    tag: str = ""  # "<kind>:<value>" set by the extension that opened the tab (ai:server)
     path: str = ""  # tmux pane_current_path, ~ for home
     last_out: float = 0.0  # time of the last output; the status check follows output
     checked: float = 0.0
@@ -743,6 +743,7 @@ function addTerm(m) {
       if (e.code === 'KeyC') { e.preventDefault(); if (e.type === 'keydown' && term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {}); }
       return false;
     }
+    if (!IS_MAC && e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) return false;  // Alt+N: the browser's tab N
     if (e.key !== 'Enter' || !e.shiftKey) return true;
     if (e.type === 'keydown') send('\x1b\r');
     return false;

@@ -1,7 +1,7 @@
 # dashboard
 
 A local web dashboard for one workspace at a time: coding agent and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
-Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), Jira, links, VS Code tabs in containers, ssh tabs (hosts from `~/.ssh/config`, which are online), and an AI provider setting (the agent for all AI actions; the Claude account, or a local model server's settings, start/stop and output).
+Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI provider setting (the agent for all AI actions; the Claude account, or a local model server's settings, start/stop and output).
 Python 3.11+ standard library only; xterm.js and gridstack.js are vendored. Runs on macOS and Linux.
 
 ## Install and run
@@ -23,13 +23,14 @@ The server prints its URL, then one `tmux -L <socket> attach -t <tab>` line per 
 reachable from any terminal when the page fails (detach with Ctrl+b d). Ctrl+C stops the server; the tabs keep running
 in tmux and come back on the next start.
 
-Tabs are grouped in the bar: pinned first, then one section per type (Agents, Shells, SSH, Code; with icons), then
+Tabs are grouped in the bar: pinned first, then one section per type (Agents, Shells, Code; with icons), then
 your own groups, each in its own color. Click a section label to fold it (a folded section still shows a dot when a tab in it works or needs you). Drop a tab
 onto the middle of another to make a group of the two (or from a tab's right-click menu), drag tabs onto a group, drag a group's label to move it, right-click it to rename or
 ungroup. The tab bar folds to icons with states (the panel button left of the health light, or drag its edge narrower than
 90 px).
-New tabs open from the New tab button below the tabs: an agent session, a shell, an SSH host or VS Code (extensions add choices
-through `hooks.newtab`). The header holds the Ask box for the active agent and, on the right, Board (boards only), Refresh (hover shows
+New tabs open from the New tab button below the tabs: an agent session, a shell or VS Code (extensions add choices
+through `hooks.newtab`). An agent tab inside a repo has Tasks and Notes buttons on its right edge: they open a panel with that
+repo's tasks (search, filter by status) or knowledge base pages; drag its left edge to resize. A task opens in a popup, there and on the Tasks board. The header holds the Ask box for the active agent and, on the right, Board (boards only), Refresh (hover shows
 when panels were last updated) and Help. The Settings tab holds the AI provider and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
 restart); each change applies at once and is kept in the browser.
 
@@ -51,11 +52,11 @@ Later wins; tables merge, lists are replaced:
 
 1. `defaults.toml` in this repository: every key, with comments
 2. `~/.config/dashboard/config.toml`: personal
-3. `<workspace>/.dashboard/config.toml`: that workspace (org, Jira site, links, tmux socket, ...)
+3. `<workspace>/.dashboard/config.toml`: that workspace (org, links, tmux socket, ...)
 
 `<workspace>/.dashboard/` also holds `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
-its own in `repos/<repo>/`, shown apart on the board; all three are symlinks into one shared store, `[work] store`, default `~/Notes/dashboard/<workspace>/`; a folder that does not exist yet is created there and linked; move existing ones by hand), `icons/`
-(favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page). Workspace specifics belong there, never in this repository.
+its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload; all three are symlinks into one shared store, `[work] store`, default `~/Notes/dashboard/<workspace>/`; a folder that does not exist yet is created there and linked; move existing ones by hand), `icons/`
+(favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page, the side panel of each repo agent tab). Workspace specifics belong there, never in this repository.
 
 On start, a workspace that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
 `.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,

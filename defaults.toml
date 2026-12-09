@@ -3,7 +3,7 @@
 
 # name = "My project"  # page title; default: the workspace folder name
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "jira", "links", "claude", "pi", "terminals", "vscode", "ssh", "ai", "settings"]
+extensions = ["work", "repos", "github", "links", "claude", "pi", "terminals", "vscode", "ai", "settings"]
 agent = "claude"  # default agent until one is picked in the page (AI tab; saved in .dashboard/state.json)
 
 [work]
@@ -20,12 +20,6 @@ fetch_every = 120  # seconds between background `git fetch` runs
 [github]
 org = ""  # limit the PR block to one org; empty = PRs anywhere
 user = ""  # expected gh login; warn when gh uses another account
-
-[jira]
-site = ""  # e.g. "https://example.atlassian.net"; empty = no Jira block content, no key links
-project = ""  # issue key prefix, e.g. "ABC"
-env_file = ".secrets/jira.env"  # JIRA_EMAIL and JIRA_API_TOKEN, relative to the workspace, mode 600
-scan_dirs = [".dashboard/tasks/open", ".dashboard/docs", ".dashboard/repos/*/tasks/open", ".dashboard/repos/*/docs"]  # issue keys mentioned here are listed (globs)
 
 [terminals]
 tmux_socket = ""  # default: dashboard-<workspace folder>

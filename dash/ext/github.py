@@ -4,12 +4,14 @@ import json
 import re
 from datetime import datetime
 
-from dash.core import Source, Target, agent, ago, cached, conf, enabled, esc, form, inline, render_md, run, target
+from dash.core import (Source, Target, agent, ago, cached, conf, enabled, esc, forget, form, inline, render_md, run, set_setting,
+                       setting, target)
 
 CONF = conf(__name__)
 ORG = CONF.get("org", "")  # limits the PR block to one org, and is the owner of PRs named just <repo>#<n>
 PR_RE = re.compile(r"(?:([\w.-]+)/)?([\w.-]+)#(\d+)")  # [owner/]repo#n
 USER = CONF.get("user", "")  # expected gh login; warn when gh uses another account
+HIDDEN = "pr_hidden"  # state.json key: PRs hidden from "Involving me" (an old approval keeps a PR there for good)
 PROMPT = (
     "PR {owner}/{repo}#{n}: read it with `gh pr view {n} --repo {owner}/{repo} --comments` and "
     "`gh pr diff {n} --repo {owner}/{repo}`. Summarize what it changes, its review and CI status and the open "
@@ -32,7 +34,7 @@ def pr_info(name: str) -> dict:
     if not d:
         return {"error": out[-300:]}
     return {
-        "title": inline(d["title"]),  # Jira keys become links
+        "title": inline(d["title"]),
         "url": d["url"],
         "state": "DRAFT" if d["isDraft"] else d["state"],
         "author": d["author"]["login"],
@@ -125,15 +127,20 @@ def pr_state(p: dict) -> str:
     })
 
 
-def pr_row(p: dict) -> str:
-    """One PR: state, title, where and who, status badges, newest comment, buttons."""
-    name = f"{p['repository']['nameWithOwner']}#{p['number']}"
+def pr_name(p: dict) -> str:
+    """`owner/repo#n` of a PR."""
+    return f"{p['repository']['nameWithOwner']}#{p['number']}"
+
+
+def pr_row(p: dict, hide: bool = False) -> str:
+    """One PR: state, title, where and who, status badges, newest comment, buttons (and Hide)."""
+    name = pr_name(p)
     st = "draft" if p["isDraft"] else p["state"].lower()
     who = (p["author"] or {}).get("login", "?")
     return (
         f"<tr data-pr='{esc(name)}' data-st='{esc(pr_state(p))}'><td class=prc>"
         f"<div class=prh><span class='pst {st}' title='{st}'></span>"
-        f"<span class=prt>{inline(p['title'])}</span></div>"  # Jira keys become links
+        f"<span class=prt>{inline(p['title'])}</span></div>"
         f"<div class=meta><a class=ghl href='{esc(p['url'])}' target=_blank title='open on GitHub'>{GH_SVG}"
         f"{esc(p['repository']['name'])} #{p['number']}<span class=ext>↗</span></a>"
         f" · <img class=av src='https://github.com/{esc(who)}.png?size=32' alt=''>{esc(who)}"
@@ -141,8 +148,31 @@ def pr_row(p: dict) -> str:
         f" · {ago(datetime.fromisoformat(p['updatedAt']).timestamp())}"
         + (f" · <span class='pst-l {st}'>{st}</span>" if st != "open" else "") + "</div>"
         f"<div class=prb>{pr_status(p)}</div>{pr_last_comment(p)}</td>"
-        f"<td class=acts>{pr_buttons(name)}</td></tr>"
+        f"<td class=acts>{pr_buttons(name)}"
+        + (f"<form action=/prhide class=act><input type=hidden name=pr value='{esc(name)}'><input type=hidden name=hide value=1>"
+           "<button title='hide from this list'><i class='i i-x'></i></button></form>" if hide else "")
+        + "</td></tr>"
     )
+
+
+def pr_hidden_html(prs: list[dict]) -> str:
+    """The PRs hidden from "Involving me", folded, each with Show."""
+    if not prs:
+        return ""
+    rows = "".join(
+        f"<div class=prhr data-hid='{esc(pr_name(p))}'><b>{esc(pr_name(p))}</b><span class=meta>{inline(p['title'])}</span>"
+        f"{form('/prhide', 'Show', pr=pr_name(p))}</div>"
+        for p in prs
+    )
+    return f"<details class=prhid><summary class=btn>Show hidden ({len(prs)})</summary>{rows}</details>"
+
+
+def pr_hide(name: str, hide: bool) -> dict:
+    """Hide a PR from "Involving me", or show it again."""
+    hidden = [k for k in setting(HIDDEN, []) if k != name]
+    set_setting(HIDDEN, hidden + [name] if hide else hidden)
+    forget("github.prs")
+    return {"reload": True}
 
 
 def pr_query(q: str, n: int) -> list[dict]:
@@ -164,16 +194,21 @@ def prs_html() -> str:
             f"<p class=err>gh is logged in as <b>{esc(user)}</b>, not {esc(USER)}: org PRs will be missing. "
             f"Run <code>gh auth login</code> or <code>gh auth switch -u {esc(USER)}</code>.</p>"
         )
+    hidden = set(setting(HIDDEN, []))
     for key, label, qual in (("mine", "Involving me", "involves"), ("review", "Awaiting my review", "review-requested")):
         try:
             prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr is:open {qual}:{user} sort:updated-desc", 50)
         except RuntimeError as e:
             out.append(f"<p class=err>{esc(e)}</p>")
             continue
-        rows = "".join(map(pr_row, prs))
+        mine = key == "mine"
+        hid = [p for p in prs if mine and pr_name(p) in hidden]
+        prs = [p for p in prs if p not in hid]
+        rows = "".join(pr_row(p, mine) for p in prs)
         out.append(
             f"<details class=grp data-g=pr-{key} open><summary><h4>{label} ({len(prs)})</h4></summary>"
-            f"<table class=prs data-me='{esc(user)}'>{rows or '<tr><td class=meta>none</td></tr>'}</table></details>"
+            f"<table class=prs data-me='{esc(user)}'>{rows or '<tr><td class=meta>none</td></tr>'}</table>"
+            f"{pr_hidden_html(hid)}</details>"
         )
     return "".join(out)
 
@@ -232,6 +267,7 @@ GET = {
     "/prinfo": lambda q: cached("pr:" + q.get("pr", [""])[0], lambda: pr_info(q.get("pr", [""])[0]), "fresh" in q),
     "/prsearch": lambda q: pr_search(q.get("q", [""])[0]),
 }
+POST = {"/prhide": lambda q: pr_hide(str(q.get("pr", "")), bool(q.get("hide")))}
 
 CSS = """
 .prbar{flex:none;max-height:50vh;overflow:auto;background:#fff;border-bottom:1px solid #e2e8f0;font-size:13px;--pc:#22c55e;box-shadow:inset 3px 0 var(--pc)}
@@ -266,6 +302,8 @@ table.prs .meta code{font:11px "JetBrainsMono NF",ui-monospace,monospace;backgro
 .cmt a{color:inherit}.prsearch{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
 .prsearch input{font:inherit;font-size:13px;padding:6px 10px;border:1px solid #e2e8f0;border-radius:8px;background:inherit;color:inherit}
 .prres:not(:empty){border:1px solid #e2e8f0;border-radius:8px;padding:2px 6px}
+.prhid summary{display:inline-block;list-style:none;cursor:pointer;font-size:12px;margin:6px 0 4px}.prhid summary::-webkit-details-marker{display:none}
+.prhr{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 0}.prhr .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.prhr .act{margin:0 0 0 auto}
 @media (prefers-color-scheme:dark){table.prs .meta code{background:#29292c;color:#cbd5e1}.cmt{border-color:#38383b;color:#94a3b8}
 .prsearch input,.prres:not(:empty){border-color:#38383b}.pst-l.merged{color:#c4b5fd}.pst-l.closed{color:#fca5a5}}
 @media (prefers-color-scheme:dark){
@@ -336,6 +374,7 @@ function prMark(P) {
     tr.cells[0].insertAdjacentHTML('beforeend', `<div class=prchg><i class="i i-spark"></i>${esc(w.join(' · '))}`
       + `<button class=btn data-prseen="${esc(k)}" title="mark as seen">✓ Seen</button></div>`);
   });
+  P.body.querySelectorAll('[data-hid]').forEach(x => live[x.dataset.hid] = 1);  // hidden PRs keep what you saw
   if (!P.body.querySelector('.err')) for (const k of Object.keys(seen)) if (!live[k]) delete seen[k];  // closed PRs
   localStorage.setItem('prSeen', JSON.stringify(seen));
   const n = prChanged.filter(c => c.P === P).length;

@@ -100,7 +100,7 @@ class ServerTerm(Base):
 
     def test_newest(self) -> None:
         terminals.TERMS.update(
-            {1: term(1), 3: term(3), 2: term(2), 4: term(4, tag="ssh:x")}
+            {1: term(1), 3: term(3), 2: term(2), 4: term(4, tag="x:y")}
         )
         self.assertEqual(ai.server_term().id, 3)
 

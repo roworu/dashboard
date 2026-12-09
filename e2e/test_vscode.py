@@ -118,6 +118,9 @@ class CodeTest(PageTest):
         self.assertIn("dash.title=ws", run)
         self.assertIn(f"{WS}:/home/workspace/ws", run)
         self.assertIn("--connection-token", run)
+        self.assertIn("label=disable", run)
+        self.assertIn("--init", run)
+        self.assertNotIn("--userns=keep-id:uid=1000,gid=1000", run)
         self.new_code()  # the same folder: the open editor, no second tab
         expect(tab).to_have_count(1)
         tab.locator(".x").click()
@@ -127,13 +130,24 @@ class CodeTest(PageTest):
         expect(tab).to_have_count(0)
         self.assertTrue(any(c[:2] == ["rm", "-f"] for c in self.dk.calls()[-2:]))
 
+    def test_podman(self) -> None:
+        # no docker: podman runs the editor as the image user, with no SELinux label on the folder mount
+        self.fake("docker", "#!/bin/sh\nexit 1\n")
+        self.fake("podman", self.dk.script)
+        self.new_code()
+        expect(self.tab().locator(".sub")).to_have_text("VS Code")
+        run = next(c for c in self.dk.calls() if c[0] == "run")
+        self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
+        self.assertIn("label=disable", run)
+        self.assertTrue(run[run.index("--entrypoint") + 2].startswith("docker.io/"))
+
     def test_pull_steps(self) -> None:
         self.dk.set(pull=True, slow={"pull": 0.4})
         self.new_code()
         wait = self.page.locator(".term.code .edwait")
         expect(wait.locator("h3")).to_have_text("Starting VS Code: ws")
         expect(wait.locator(".step")).to_contain_text(
-            "Pulling gitpod/openvscode-server:latest (first time only)"
+            "Pulling docker.io/gitpod/openvscode-server:latest (first time only)"
         )
         expect(wait.locator(".step")).to_contain_text(re.compile(r"\d of 2 layers"))
         expect(self.tab()).to_have_class(re.compile(r"\bbusy\b"))
@@ -148,7 +162,7 @@ class CodeTest(PageTest):
         self.dk.set(pull="fail")
         self.new_code()
         expect(self.page.locator("#toasts .toast.err")).to_contain_text(
-            "pulling gitpod/openvscode-server:latest failed"
+            "pulling docker.io/gitpod/openvscode-server:latest failed"
         )
         expect(self.tab()).to_have_count(0)
 

@@ -91,10 +91,13 @@ class BehindTest(RepoTest):
         )  # what the background fetch does every few minutes
         self.refresh()
         row = self.row()
-        expect(row.locator("summary.badge.bad")).to_have_text("↓ 1 behind")
+        expect(row.locator(".badge.bad")).to_have_text("↓ 1 behind")
         expect(row.locator(".rdot")).to_have_class("rdot bad")
-        row.locator("summary.badge.bad").click()
-        expect(row.locator("details.inc pre")).to_contain_text("add new.txt")
+        row.locator(".badge.bad").click()
+        pop = row.locator(f"details.rpop[data-k='{self.name}:remote'] .rpb")
+        expect(pop).to_be_visible()
+        expect(pop).to_contain_text("Incoming (1)")
+        expect(pop).to_contain_text("add new.txt")
         row.locator("form[action='/pull'] button").click()
         expect(self.page.locator("#toasts .toast.ok")).to_contain_text(
             f"{self.name}: pulled 1 new commit(s)"
@@ -109,14 +112,62 @@ class LocalChangesTest(RepoTest):
     def prepare(self) -> None:
         commit(self.repo, "mine.txt")
         (self.repo / "draft.txt").write_text("wip")
+        (self.repo / "notes").mkdir()  # an untracked folder counts each file in it
+        for n in ("a.md", "b.md"):
+            (self.repo / "notes" / n).write_text("n")
+        (self.repo / "README.md").write_text("edited")
+        (self.repo / "staged.txt").write_text("s")
+        git(self.repo, "add", "staged.txt")
 
     def test_badges(self) -> None:
         row = self.row()
         expect(row.locator(".badge.warn", has_text="ahead")).to_have_text("↑ 1 ahead")
-        expect(row.locator(".badge.warn", has_text="changed")).to_have_text(
-            "● 1 changed"
+        expect(row.locator(".badge.warn", has_text="untracked")).to_have_text(
+            "? 3 untracked"
+        )
+        expect(row.locator(".badge.warn", has_text="staged")).to_have_text("+ 1 staged")
+        expect(row.locator(".badge.warn", has_text="modified")).to_have_text(
+            "● 1 modified"
         )
         expect(row.locator(".rdot")).to_have_class("rdot warn")
+
+    def pop(self, area: str):
+        return self.row().locator(f"details.rpop[data-k='{self.name}:{area}']")
+
+    def test_popups(self) -> None:
+        changes, remote = self.pop("changes"), self.pop("remote")
+        changes.locator("summary").click()
+        body = changes.locator(".rpb")
+        expect(body).to_be_visible()
+        expect(body.locator("h5")).to_have_text(["Staged (1)", "Modified (1)", "Untracked (3)"])
+        expect(body.locator("pre").nth(0)).to_have_text("A staged.txt")
+        expect(body.locator("pre").nth(1)).to_have_text("M README.md")
+        expect(body.locator("pre").nth(2)).to_have_text("draft.txt\nnotes/a.md\nnotes/b.md")
+        remote.locator("summary").click()  # one popup at a time
+        expect(remote.locator(".rpb")).to_contain_text("Outgoing (1)")
+        expect(remote.locator(".rpb")).to_contain_text("add mine.txt")
+        expect(remote.locator(".rpb")).to_contain_text("last fetch: not yet")
+        expect(body).to_be_hidden()
+        self.page.keyboard.press("Escape")
+        expect(remote.locator(".rpb")).to_be_hidden()
+        self.pop("commit").locator("summary").click()
+        expect(self.pop("commit").locator(".rpb")).to_contain_text("Author: E2E <e2e@example.com>")
+        expect(self.pop("commit").locator(".rpb")).to_contain_text("add mine.txt")
+        self.page.locator("header").click(position={"x": 5, "y": 5})  # a click outside closes it
+        expect(self.pop("commit").locator(".rpb")).to_be_hidden()
+        self.pop("branch").locator("summary").click()
+        expect(self.pop("branch").locator(".rpb")).to_contain_text("main")
+        expect(self.pop("branch").locator(".rpb")).to_contain_text("upstream origin/main")
+        expect(self.pop("branch").locator(".rpb")).to_contain_text(str(self.repo))
+        self.pop("branch").locator("summary").click()
+        expect(self.pop("branch").locator(".rpb")).to_be_hidden()
+
+    def test_stays_open_on_redraw(self) -> None:
+        self.pop("changes").locator("summary").click()
+        commit(self.repo, "more.txt")  # git's files change: the next poll (5 s) draws the row again
+        expect(self.row().locator(".badge.warn", has_text="ahead")).to_have_text("↑ 2 ahead", timeout=12000)
+        expect(self.pop("changes").locator(".rpb")).to_be_visible()
+        expect(self.pop("remote").locator(".rpb")).to_be_hidden()
 
 
 class NoUpstreamTest(RepoTest):

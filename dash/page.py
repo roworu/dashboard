@@ -469,11 +469,10 @@ hooks.settings.push({title: 'Dashboard server', about: 'It restarts by itself wh
   el.querySelector('button').onclick = () => post('/reload').then(handle);
 }});
 function saveTabs() { localStorage.setItem('tabs', JSON.stringify(TS)); renderTabs(); }
-// Sections: pinned tabs first, then one section per tab type (Agents, Shells, SSH, Code; with icons), then your groups
+// Sections: pinned tabs first, then one section per tab type (Agents, Shells, Code; with icons), then your groups
 // (TS.grp: tab -> name, TS.gorder; each its own color, TS.gcol). A section label folds it (TS.fold: 't:<type>' / 'm:<group>').
-const TYPES = {agent: 'Agents', shell: 'Shells', ssh: 'SSH', code: 'Code'};
-const TYPE_ICONS = {agent: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z', shell: 'M4 17l6-6-6-6M12 19h8',
-                    ssh: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6'};
+const TYPES = {agent: 'Agents', shell: 'Shells', code: 'Code'};
+const TYPE_ICONS = {agent: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z', shell: 'M4 17l6-6-6-6M12 19h8', code: 'M16 18l6-6-6-6M8 6l-6 6 6 6'};
 const GROUP_COLORS = ['#3b82f6', '#ef4444', '#f59e0b', '#22c55e', '#ec4899', '#a855f7', '#06b6d4', '#84cc16'];  // hues far apart
 const tabType = t => t.dataset.type || t.dataset.kind || 'other';
 const CHEV = '<svg class=gchev viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
@@ -553,12 +552,14 @@ $('#tabs').addEventListener('click', e => {  // a section label folds or unfolds
 });
 // Each of the first 9 tabs shows its hotkey (see 'tab hotkeys' below), in the page's OS style.
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+// Not Alt alone off a Mac: Alt + 1..9 switches Firefox tabs on Linux. Ctrl + Alt is free in Firefox, Chrome and common desktops.
+const TAB_MOD = IS_MAC ? ['⌥', 'Option'] : ['Ctrl+Alt+', 'Ctrl + Alt'];
 function tabKeys() {  // fixed tabs (Dashboard, Settings) have no number
   $('#tabs').querySelectorAll('.tab:not(.fixed):not(.hide):not(.fold)').forEach((t, i) => {
     let k = t.querySelector('.kbd');
     if (!k) { k = document.createElement('kbd'); k.className = 'kbd'; t.insertBefore(k, t.querySelector('.x')); }
-    k.textContent = i < 9 ? (IS_MAC ? '⌥' : 'Alt+') + (i + 1) : '';
-    k.title = i < 9 ? `${IS_MAC ? 'Option' : 'Alt'} + ${i + 1} opens this tab` : '';
+    k.textContent = i < 9 ? TAB_MOD[0] + (i + 1) : '';
+    k.title = i < 9 ? `${TAB_MOD[1]} + ${i + 1} opens this tab` : '';
   });
 }
 // Drag a tab: a line shows where it lands (before/after the tab under the mouse, or into a group label).
@@ -668,10 +669,10 @@ $('#tabs').addEventListener('contextmenu', e => {
 });
 document.addEventListener('click', e => { if (!e.target.closest('#tabmenu')) $('#tabmenu').hidden = true; });
 
-// ---- tab hotkeys: Alt/Option + 1..9 = tab N, Alt/Option + [ or ] = previous / next ----
+// ---- tab hotkeys: Option (Mac) or Ctrl + Alt (else) + 1..9 = tab N, + [ or ] = previous / next ----
 // Capture phase, so the terminal never gets them. e.code, because Option+digit types a symbol on a Mac.
 addEventListener('keydown', e => {
-  if (!e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!e.altKey || e.metaKey || e.ctrlKey === IS_MAC) return;  // Ctrl is needed off a Mac and must be off on a Mac
   const ids = [...$('#tabs').querySelectorAll('.tab')].map(x => x.dataset.id), i = ids.indexOf(active);
   let to;
   if (/^Digit[1-9]$/.test(e.code)) to = [...$('#tabs').querySelectorAll('.tab:not(.fixed):not(.hide):not(.fold)')][+e.code.slice(5) - 1]?.dataset.id;
@@ -686,8 +687,8 @@ function showHelp() {
   let d = $('#helpdlg');
   if (!d) {
     const rows = [
-      ['Go to tab 1…9 (Dashboard and Settings have no number)', 'Option + 1…9', 'Alt + 1…9'],
-      ['Previous / next tab', 'Option + [ / ]', 'Alt + [ / ]'],
+      ['Go to tab 1…9 (Dashboard and Settings have no number)', 'Option + 1…9', 'Ctrl + Alt + 1…9'],
+      ['Previous / next tab', 'Option + [ / ]', 'Ctrl + Alt + [ / ]'],
       ...HELP,
       ['Tab menu: rename, pin, add to a group, tab height', 'right-click a tab', 'right-click a tab'],
       ['Fold a section; rename or ungroup your group', 'click its label; right-click it', 'click its label; right-click it'],
@@ -771,7 +772,7 @@ VIZ.html = {label: 'HTML', render(el, d) {
 const VIZ_ALT = {list: ['list', 'table'], table: ['table']};
 const LABELS = {};  // option key -> label in the panel editor (else the key)
 const CHOICES = {};  // option key -> [[value, label]]: options shown as a select
-document.addEventListener('click', e => {  // list rows that run an action (open an ssh tab, ...)
+document.addEventListener('click', e => {  // list rows that run an action
   const li = e.target.closest('.kv li[data-post]'); if (li) post(li.dataset.post, JSON.parse(li.dataset.body)).then(handle);
 });
 document.addEventListener('click', e => {  // fixes are shown, not run: SSO and logins need your own terminal and browser

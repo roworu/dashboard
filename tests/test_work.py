@@ -346,6 +346,7 @@ class Items(Base):
                 "total": 2,
             },
         )
+        self.assertEqual(d["step"], "b")  # the first open step
         self.assertIn("go", d["next_html"])
         self.assertNotIn("text", d["next_html"])
         self.assertTrue(d["editable"])
@@ -663,9 +664,105 @@ class Store(Base):
         self.assertFalse(self.store.exists())
 
     def test_start(self) -> None:
+        self.addCleanup(work._files.update, dict(work._files))
+        self.write(f"{D}/p.md", "x")
         work.start()
         self.assertTrue((self.root / T).is_symlink())
         self.assertTrue((self.root / ".dashboard/AGENTS.md").is_file())
+        self.assertEqual(work._files["sig"], work.files_sig())  # the first look: no change event at start
+        self.assertTrue(work._files["sig"])
+
+
+class Watch(Base):
+    """files_sig, watch, watch_loop and sse: the page hears when task or doc files change."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        p = mock.patch.dict(work._files, {"sig": frozenset(), "n": 0})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_sig_sees_tasks_and_docs(self) -> None:
+        self.assertEqual(work.files_sig(), frozenset())
+        self.repo("app")
+        a = self.write(f"{T}/open/a.md", "a")
+        b = self.write(f"{R}/app/tasks/done/b.md", "b")
+        c = self.write(f"{R}/app/docs/sub/c.pdf", "c")
+        self.write(f"{T}/other/x.md", "not watched")
+        paths = {p for p, _, _ in work.files_sig()}
+        self.assertTrue({a.as_posix(), b.as_posix(), c.as_posix()} <= paths)
+        self.assertNotIn((self.root / T / "other/x.md").as_posix(), paths)
+        sig = work.files_sig()
+        a.write_text("changed size")
+        self.assertNotEqual(work.files_sig(), sig)
+
+    def test_sig_skips_vanished(self) -> None:
+        with mock.patch.object(Path, "rglob", return_value=[self.root / "gone.md"]):  # listed, then removed
+            self.assertEqual(work.files_sig(), frozenset())
+
+    def test_watch_and_sse(self) -> None:
+        client: dict = {}
+        self.assertEqual(work.sse(client), [])  # a new page starts from now
+        work.watch()
+        self.assertEqual(work._files["n"], 0)  # nothing changed
+        self.write(f"{T}/open/a.md", "a")
+        with mock.patch.object(work, "bump") as b:
+            work.watch()
+        b.assert_called_once()
+        self.assertEqual(work._files["n"], 1)
+        self.assertEqual(work.sse(client), [("work", {})])
+        self.assertEqual(work.sse(client), [])
+        (self.root / T / "open/a.md").unlink()
+        work.watch()
+        self.assertEqual(work.sse(client), [("work", {})])
+
+    def test_loop(self) -> None:
+        with (
+            mock.patch.object(work.time, "sleep", side_effect=[None, StopIteration]) as sl,
+            mock.patch.object(work, "watch") as w,
+            self.assertRaises(StopIteration),
+        ):
+            work.watch_loop()
+        sl.assert_called_with(work.WATCH_EVERY)
+        w.assert_called_once()
+        self.assertEqual(work.THREADS, [work.watch_loop])
+
+
+class Side(Base):
+    """side_info and side_set: the side panel of repo agent tabs, kept in state.json."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        p = mock.patch.object(core, "STATE_FILE", self.root / "state.json")
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.dict(work.TERMS, {1: object(), 2: object()}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_info(self) -> None:
+        app = self.repo("app")
+        self.assertEqual(work.side_info(), {"repos": {"app": str(app)}, "open": {}})
+        core.set_setting("side", {"1": "notes"})
+        self.assertEqual(work.GET["/api/side"]({})["open"], {"1": "notes"})
+
+    def test_set(self) -> None:
+        P = work.POST["/side"]
+        self.assertEqual(P({"id": 1, "view": "tasks"}), {})
+        self.assertEqual(P({"id": "2", "view": "notes"}), {})
+        self.assertEqual(core.setting("side"), {"1": "tasks", "2": "notes"})
+        P({"id": 1, "view": "notes"})
+        self.assertEqual(core.setting("side"), {"1": "notes", "2": "notes"})
+        P({"id": 1})  # hidden
+        self.assertEqual(core.setting("side"), {"2": "notes"})
+
+    def test_set_drops_bad_and_closed(self) -> None:
+        core.set_setting("side", {"1": "tasks", "9": "tasks"})  # tab 9 was closed
+        work.side_set(1, "files")  # not a view: hides it
+        work.side_set(7, "tasks")  # not a tab
+        self.assertEqual(core.setting("side"), {})
+        with self.assertRaises(KeyError):
+            work.POST["/side"]({"view": "tasks"})
 
 
 class Routes(Base):
@@ -721,6 +818,7 @@ class Page(unittest.TestCase):
         self.assertEqual(work.SOURCES["board"].viz, "kanban")
         self.assertEqual(work.SOURCES["board"].fn({}), {})
         self.assertTrue(work.JS.startswith("const TASKS_BODY = "))
+        self.assertIn('SIDE_VIEWS = ["tasks", "notes"]', work.JS)
         self.assertEqual(work.PAGE["id"], "kb")
         self.assertIn("doc", work.TARGETS)
 

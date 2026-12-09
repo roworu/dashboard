@@ -447,6 +447,64 @@ class ListTest(unittest.TestCase):
         self.assertNotIn("Involving me", out)
         self.assertIn("q=is:pr is:open involves:bob", " ".join(fake.calls[1]))
 
+    def test_html_hidden(self) -> None:
+        other = pr(number=8, title="Other <x>")
+        fake = Runs(
+            [
+                ("api user", (0, "ann")),
+                ("involves:ann", (0, search_json([pr(), other]))),
+                ("review-requested:ann", (0, search_json([pr()]))),
+            ]
+        )
+        with (
+            mock.patch.object(github, "run", fake),
+            mock.patch.object(github, "USER", ""),
+            mock.patch.object(github, "setting", return_value=["acme/app#7"]),
+        ):
+            out = github.prs_html()
+        mine, review = out.split("data-g=pr-review")
+        self.assertIn("Involving me (1)", mine)
+        self.assertIn("data-pr='acme/app#8'", mine)
+        self.assertNotIn("data-pr='acme/app#7'", mine)
+        self.assertIn("<summary class=btn>Show hidden (1)</summary>", mine)
+        self.assertIn("<div class=prhr data-hid='acme/app#7'><b>acme/app#7</b>", mine)
+        self.assertIn("<span class=meta>Fix ABC-1 &lt;bug&gt;</span>", mine)
+        self.assertIn("<form action=/prhide class=act><input type=hidden name=pr value='acme/app#7'><button>Show</button>", mine)
+        self.assertEqual(mine.count("title='hide from this list'"), 1)
+        # "Awaiting my review" keeps the PR and has no Hide button
+        self.assertIn("Awaiting my review (1)", review)
+        self.assertIn("data-pr='acme/app#7'", review)
+        self.assertNotIn("prhid", review)
+        self.assertNotIn("/prhide", review)
+
+    def test_hidden_html_empty(self) -> None:
+        self.assertEqual(github.pr_hidden_html([]), "")
+
+    def test_row_hide(self) -> None:
+        self.assertNotIn("/prhide", github.pr_row(pr()))
+        out = github.pr_row(pr(), True)
+        self.assertIn(
+            "<form action=/prhide class=act><input type=hidden name=pr value='acme/app#7'>"
+            "<input type=hidden name=hide value=1><button title='hide from this list'>",
+            out,
+        )
+
+    def test_hide_and_show(self) -> None:
+        state = WS / "hide-state.json"
+        self.addCleanup(state.unlink, missing_ok=True)
+        core._data_cache["github.prs{}"] = (0, {})
+        with mock.patch.object(core, "STATE_FILE", state):
+            post = github.POST["/prhide"]
+            self.assertEqual(post({"pr": "a/b#1", "hide": "1"}), {"reload": True})
+            self.assertNotIn("github.prs{}", core._data_cache)
+            post({"pr": "a/b#2", "hide": "1"})
+            post({"pr": "a/b#1", "hide": "1"})  # twice: listed once, last
+            self.assertEqual(core.setting(github.HIDDEN), ["a/b#2", "a/b#1"])
+            post({"pr": "a/b#2"})
+            self.assertEqual(core.setting(github.HIDDEN), ["a/b#1"])
+            post({"pr": "a/b#9"})  # not hidden: nothing to do
+            self.assertEqual(core.setting(github.HIDDEN), ["a/b#1"])
+
     def test_source(self) -> None:
         with mock.patch.object(github, "prs_html", return_value="X"):
             self.assertEqual(github.SOURCES["prs"].fn({}), {"html": "X"})

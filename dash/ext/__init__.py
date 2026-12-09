@@ -10,7 +10,6 @@ Python (server):
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
   AGENT                     core.Agent: a coding agent for terminal tabs (claude, pi); buttons use core.agent()
-  linkify(html) -> html     extra links in rendered text (Jira keys)
   agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: the local model as its provider)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
   save_state() / restore_state(d)  keep state over a self-reload (called with core.COND held / at start)

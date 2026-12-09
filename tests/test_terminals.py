@@ -156,11 +156,11 @@ class Spawn(Base):
             mock.patch.object(tm.shutil, "which", return_value=None),
             mock.patch.object(tm, "open_pty", return_value=7) as op,
         ):
-            self.assertEqual(tm.spawn("x", WS, ["bash"], "claude", "n", "ssh:h"), 7)
+            self.assertEqual(tm.spawn("x", WS, ["bash"], "claude", "n", "x:h"), 7)
         tid = op.call_args[0][0]
         self.assertEqual(
             op.call_args,
-            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="ssh:h"),
+            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h"),
         )
 
     def test_tmux(self) -> None:
@@ -243,7 +243,7 @@ class Spawn(Base):
         tm._state["seq"] = 0
         out = (
             "tab-2\tknown\t/x\tclaude\t\t\n"  # already attached
-            "tab-9\tpi\t/w\tpi\tnm\tssh:h\n"
+            "tab-9\tpi\t/w\tpi\tnm\tx:h\n"
             "tab-4\tshell\t\t\t\t\n"  # before @agent: a shell
             "tab-5\told\t/y\n"  # before @agent: claude, short line
             "tab-6\tsh\t/z\t-\t\t\n"  # "-" = no agent
@@ -266,7 +266,7 @@ class Spawn(Base):
                 "tab-9",
                 "pi",
                 "nm",
-                "ssh:h",
+                "x:h",
             ),
         )
         self.assertEqual(calls[4][2], core.ROOT)  # no path: the root
@@ -764,7 +764,7 @@ class Events(Base):
     """term_events and sse: what each page gets."""
 
     def test_flow(self) -> None:
-        t = self.add(tid=1, title="T", session="s", agent="claude", tag="ssh:h")
+        t = self.add(tid=1, title="T", session="s", agent="claude", tag="x:h")
         t.buf += b"old"
         sent, exited, status, sizes = {}, set(), {}, {}
         msgs = tm.term_events(sent, exited, status, sizes)
@@ -778,7 +778,7 @@ class Events(Base):
                 "cwd": str(WS),
                 "tmux": True,
                 "agent": "claude",
-                "tag": "ssh:h",
+                "tag": "x:h",
             },
         )
         self.assertEqual(tm.term_events(sent, exited, status, sizes), [])

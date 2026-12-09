@@ -16,7 +16,8 @@ _fetched: dict[str, tuple[float, bool, str]] = {}  # repo -> (time, ok, output)
 _fetching = {"on": False}  # a background fetch round is running
 _rows: dict[str, tuple[tuple, float, str]] = {}  # repo -> (git signature, time, row html) of the last render
 ROW_TTL = 30  # seconds a row is kept while git's files do not change (edits in the work tree touch none of them)
-GIT_FILES = ("HEAD", "index", "FETCH_HEAD", "ORIG_HEAD", "packed-refs", "logs/HEAD", "refs/heads", "refs/remotes/origin")
+GIT_FILES = ("HEAD", "index", "FETCH_HEAD", "ORIG_HEAD", "packed-refs", "logs/HEAD", "refs/heads", "refs/remotes/origin",
+             "refs/stash")
 
 
 def repos() -> list[Path]:
@@ -92,39 +93,114 @@ def cached_row(repo: Path) -> str:
     return hit[2]
 
 
+FILES_SHOWN = 30  # files listed per group in the changes popup
+
+
+def git_state(repo: Path) -> dict:
+    """One `git status` call: branch, upstream, ahead/behind, stash count and changed files by kind."""
+    _, st = run(["git", "status", "--porcelain=v2", "--branch", "--show-stash", "--untracked-files=all"], repo)
+    s = {"head": "", "oid": "", "upstream": "", "ab": None, "stash": 0, "staged": [], "unstaged": [], "untracked": [], "conflicts": []}
+    for l in st.splitlines():
+        if l.startswith("# branch.head "):
+            s["head"] = l[14:]
+        elif l.startswith("# branch.oid "):
+            s["oid"] = l[13:]
+        elif l.startswith("# branch.upstream "):
+            s["upstream"] = l[18:]
+        elif m := re.fullmatch(r"# branch\.ab \+(\d+) -(\d+)", l):
+            s["ab"] = (int(m[1]), int(m[2]))
+        elif l.startswith("# stash "):
+            s["stash"] = int(l[8:])
+        elif l.startswith("? "):  # untracked; each file, not a folder as one entry (--untracked-files=all)
+            s["untracked"].append(l[2:])
+        elif l[:2] in ("1 ", "2 "):  # changed or renamed: XY = staged, unstaged ("." = none); a rename ends "path<TAB>old"
+            xy, path = l[2:4], l.split(" ", 8 if l[0] == "1" else 9)[-1].split("\t")[0]
+            if xy[0] != ".":
+                s["staged"].append(f"{xy[0]} {path}")
+            if xy[1] != ".":
+                s["unstaged"].append(f"{xy[1]} {path}")
+        elif l.startswith("u "):  # merge conflict
+            s["conflicts"].append(l.split(" ", 10)[-1])
+    return s
+
+
+def popup(key: str, summary: str, body: str, cls: str = "") -> str:
+    """A click-to-open box under its summary; key keeps it open over panel redraws."""
+    return f"<details class='{f'rpop {cls}'.strip()}' data-k='{esc(key)}'><summary>{summary}</summary><div class=rpb>{body}</div></details>"
+
+
+def section(title: str, lines: list[str]) -> str:
+    """A titled list for a popup, at most FILES_SHOWN lines."""
+    more = f"\n… and {len(lines) - FILES_SHOWN} more" if len(lines) > FILES_SHOWN else ""
+    return f"<h5>{esc(title)} ({len(lines)})</h5><pre>{esc(chr(10).join(lines[:FILES_SHOWN]) + more)}</pre>"
+
+
 def repo_row(repo: Path) -> str:
-    """One repo: state dot, name, branch, state against the remote (as of the last fetch), changes, last commit, buttons."""
-    _, st = run(["git", "status", "--porcelain=v2", "--branch"], repo)
-    ab = re.search(r"^# branch.ab \+(\d+) -(\d+)$", st, re.MULTILINE)
-    dirty = sum(1 for l in st.splitlines() if not l.startswith("#"))
-    _, last = run(["git", "log", "-1", "--format=%h\t%an\t%s\t%cr"], repo)
-    h, who, subj, when = (last.split("\t") + [""] * 4)[:4]
-    ahead, behind = (int(ab[1]), int(ab[2])) if ab else (0, 0)
-    f = _fetched.get(repo.name)
-    badges = []
+    """One repo: state dot, name, branch, changes, state against the remote (as of the last fetch), last commit, buttons.
+    Name, changes, remote and last commit open popups with details."""
+    s, n = git_state(repo), repo.name
+    _, last = run(["git", "log", "-1", "--format=%h%x1f%an%x1f%s%x1f%cr%x1f%H%x1f%ae%x1f%ci%x1f%b"], repo)
+    h, who, subj, when, full, mail, date, body = (last.split("\x1f") + [""] * 8)[:8]
+    ahead, behind = s["ab"] or (0, 0)
+    f = _fetched.get(n)
+    # name: branch details
+    head = s["head"] if s["head"] != "(detached)" else f"detached at {s['oid'][:9]}"
+    info = (f"<h5>Branch</h5><pre>{esc(head)}\nHEAD {esc(s['oid'])}\nupstream {esc(s['upstream'] or 'none')}</pre>"
+            f"<h5>Folder</h5><pre>{esc(str(repo))}</pre>")
+    name = popup(f"{n}:branch", f"<b class=rn>{esc(n)}</b>", info, "rname")
+    # changes: staged, unstaged, untracked, conflicts, stashes
+    chg = []
+    if s["conflicts"]:
+        chg.append(f"<span class='badge bad'>⚠ {len(s['conflicts'])} conflict{'s' * (len(s['conflicts']) > 1)}</span>")
+    if s["staged"]:
+        chg.append(f"<span class='badge warn'>+ {len(s['staged'])} staged</span>")
+    if s["unstaged"]:
+        chg.append(f"<span class='badge warn'>● {len(s['unstaged'])} modified</span>")
+    if s["untracked"]:
+        chg.append(f"<span class='badge warn'>? {len(s['untracked'])} untracked</span>")
+    if s["stash"]:
+        chg.append(f"<span class='badge dim'>≡ {s['stash']} stashed</span>")
+    changes = ""
+    if chg:
+        body_c = "".join(section(t, s[k]) for t, k in (("Conflicts", "conflicts"), ("Staged", "staged"), ("Modified", "unstaged"),
+                                                       ("Untracked", "untracked")) if s[k])
+        if s["stash"]:
+            _, sl = run(["git", "stash", "list", "--format=%gd %s · %cr"], repo)
+            body_c += section("Stashes", sl.splitlines())
+        changes = popup(f"{n}:changes", "".join(chg), body_c)
+    # remote: ahead/behind, upstream, last fetch
+    rem, rbody = [], f"<h5>Upstream</h5><pre>{esc(s['upstream'] or 'none: this branch tracks nothing')}</pre>"
     if behind:
         _, inc = run(["git", "log", "--format=%h %s · %an, %cr", "-n", "15", "HEAD..@{u}"], repo)
-        badges.append(f"<details class=inc><summary class='badge bad'>↓ {behind} behind</summary><pre>{esc(inc)}</pre></details>")
+        rem.append(f"<span class='badge bad'>↓ {behind} behind</span>")
+        rbody += section("Incoming", inc.splitlines())
     if ahead:
-        badges.append(f"<span class='badge warn'>↑ {ahead} ahead</span>")
-    if dirty:
-        badges.append(f"<span class='badge warn' title='uncommitted files'>● {dirty} changed</span>")
-    if not ab:
-        badges.append("<span class='badge dim'>no upstream</span>")
+        _, out = run(["git", "log", "--format=%h %s · %an, %cr", "-n", "15", "@{u}..HEAD"], repo)
+        rem.append(f"<span class='badge warn'>↑ {ahead} ahead</span>")
+        rbody += section("Outgoing", out.splitlines())
+    if not s["ab"]:
+        rem.append(f"<span class='badge dim'>{'upstream gone' if s['upstream'] else 'no upstream'}</span>")
     if f and not f[1]:
-        badges.append(f"<span class='badge bad' title='{esc(f[2])}'>fetch failed</span>")
-    if not badges:
-        badges.append("<span class='badge ok'>✓ up to date</span>")
-    lvl = "bad" if behind or (f and not f[1]) else "warn" if ahead or dirty else "dim" if not ab else "ok"
-    actions = form("/pull", "<i class='i i-down'></i>Pull", primary=True, repo=repo.name) if behind else ""
+        rem.append("<span class='badge bad'>fetch failed</span>")
+        rbody += f"<h5>Fetch error</h5><pre>{esc(f[2])}</pre>"
+    if not rem:
+        rem.append("<span class='badge ok'>✓ up to date</span>")
+    rbody += f"<p class=meta>last fetch: {ago(f[0]) if f else 'not yet'}</p>"
+    remote = popup(f"{n}:remote", "".join(rem), rbody)
+    # last commit
+    cbody = (f"<pre>commit {esc(full)}\nAuthor: {esc(who)} &lt;{esc(mail)}&gt;\nDate:   {esc(date)} ({esc(when)})\n\n"
+             f"{esc(subj)}{chr(10) * 2 + esc(body.strip()) if body.strip() else ''}</pre>")
+    commit = popup(f"{n}:commit", f"<code>{esc(h)}</code> {esc(subj)} <span class=rw>· {esc(who)} · {esc(when)}</span>", cbody, "meta rc")
+    lvl = ("bad" if behind or s["conflicts"] or (f and not f[1]) else "warn" if ahead or s["staged"] or s["unstaged"] or s["untracked"]
+           else "dim" if not s["ab"] else "ok")
+    actions = form("/pull", "<i class='i i-down'></i>Pull", primary=True, repo=n) if behind else ""
     if agent():
-        actions += form("/agent", "<i class='i i-agent'></i>", kind="repo", name=repo.name)
+        actions += form("/agent", "<i class='i i-agent'></i>", kind="repo", name=n)
     if enabled("vscode"):
-        actions += form("/code", "<i class='i i-code'></i>", kind="repo", name=repo.name)
+        actions += form("/code", "<i class='i i-code'></i>", kind="repo", name=n)
     return (
-        f"<tr class=r-{lvl}><td><div class=rh><span class='rdot {lvl}'></span><b class=rn>{esc(repo.name)}</b>{branch_select(repo)}"
-        f"<span class=rb>{''.join(badges)}</span></div>"
-        f"<div class='meta rc' title='{esc(subj)}'><code>{esc(h)}</code> {esc(subj)} <span class=rw>· {esc(who)} · {esc(when)}</span></div></td>"
+        f"<tr class=r-{lvl}><td><div class=rh><span class='rdot {lvl}'></span>{name}{branch_select(repo)}"
+        f"<span class=rb>{changes}{remote}</span></div>{commit}</td>"
         f"<td class=acts>{actions}</td></tr>"
     )
 
@@ -243,16 +319,31 @@ table.repos td{padding:9px 6px;vertical-align:middle}table.repos td:first-child{
 .rh{display:flex;align-items:center;gap:8px;min-width:0}.rn{font-size:13.5px;white-space:nowrap}
 .rdot{flex:none;width:9px;height:9px;border-radius:50%;background:#22c55e}.rdot.warn{background:#f59e0b}.rdot.bad{background:#ef4444}.rdot.dim{background:#94a3b8}
 .rb{margin-left:auto;display:flex;gap:4px;flex:none}.rb .badge{margin:0}
-.rc{margin:3px 0 0 17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rc code{font:11px "JetBrainsMono NF",ui-monospace,monospace;opacity:.8}.rw{opacity:.75}
+details.rc{margin:3px 0 0 17px}details.rc>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rc code{font:11px "JetBrainsMono NF",ui-monospace,monospace;opacity:.8}.rw{opacity:.75}
 select.branch{min-width:0;max-width:220px;font-size:12px;padding:1px 4px;border:1px solid transparent;border-radius:6px;background:#f1f5f9;cursor:pointer}select.branch:hover{border-color:#cbd5e1}
-details.inc{display:inline-block}details.inc>summary{list-style:none;cursor:pointer}details.inc pre{margin:4px 0;position:absolute;z-index:3;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-size:11.5px;max-width:520px;white-space:pre-wrap}
+details.rpop{position:relative;min-width:0}details.rpop>summary{list-style:none;cursor:pointer;display:flex;gap:4px;align-items:center}details.rpop>summary::-webkit-details-marker{display:none}
+details.rc>summary{display:block}details.rname{flex:none}.rb details.rpop .badge{cursor:pointer}
+.rpb{position:absolute;top:100%;left:0;z-index:3;margin-top:4px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:4px 10px 8px;width:max-content;max-width:min(520px,80vw);box-shadow:0 4px 14px #0f172a1f;color:inherit;font-size:12px}
+.rb .rpb{left:auto;right:0}.rpb h5{margin:6px 0 2px;font-size:11.5px}.rpb pre{margin:0;font-size:11.5px;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto}.rpb p{margin:6px 0 0}
 table.repos td.acts .act{display:inline-flex;margin:0 0 0 4px}tr.r-bad td:first-child{box-shadow:inset 3px 0 #ef4444}table.repos td:first-child{padding-left:10px}
 .rstat{display:inline-flex;align-items:center;gap:6px}.rstat .spin{width:10px;height:10px;border:2px solid #94a3b8;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 @media (prefers-color-scheme:dark){
-select.branch{background:#202023;color:#e2e8f0}select.branch:hover{border-color:#38383b}details.inc pre{background:#1a1a1d;border-color:#38383b}
+select.branch{background:#202023;color:#e2e8f0}select.branch:hover{border-color:#38383b}.rpb{background:#1a1a1d;border-color:#38383b}
 }"""
 
 JS = r"""
+{  // repo popups: one open at a time, closed by a click outside or Escape, and kept open when the panel redraws
+  const draw = VIZ.html.render;
+  VIZ.html.render = function (el, d, P) {
+    const open = [...el.querySelectorAll('details.rpop[open]')].map(x => x.dataset.k);
+    draw.call(this, el, d, P);
+    for (const k of open) el.querySelector(`details.rpop[data-k="${CSS.escape(k)}"]`)?.setAttribute('open', '');
+  };
+  const shut = keep => document.querySelectorAll('details.rpop[open]').forEach(x => { if (x !== keep) x.open = false; });
+  document.addEventListener('toggle', e => { if (e.target.matches?.('details.rpop') && e.target.open) shut(e.target); }, true);
+  document.addEventListener('click', e => { if (!e.target.closest('details.rpop')) shut(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+}
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.matches('select.branch')) {

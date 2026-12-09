@@ -73,7 +73,7 @@ def enabled(name: str) -> bool:
 def local_host(h: str | None) -> bool:
     """True if the Host header names this machine; any port, so an ssh -L tunnel works. Blocks DNS rebinding."""
     return re.sub(r":\d+$", "", h or "") in LOCAL_HOSTS
-CACHE_TTL = 120  # seconds; gh, Jira and `claude mcp list` are slow
+CACHE_TTL = 120  # seconds; gh and `claude mcp list` are slow
 # Lines holding a credential-looking value are never sent to the page (the access checklist had some).
 # Matches values, not words: `token: x`, long mixed-case runs, long hex, known token prefixes. URLs are skipped.
 SECRET_RES = [
@@ -155,7 +155,7 @@ def clean(text: str) -> str:
 
 
 def inline(text: str) -> str:
-    """Escape text, turn markdown links and URLs into anchors; extensions add more (e.g. Jira keys)."""
+    """Escape text, turn markdown links and URLs into anchors."""
     out, pos = [], 0
     for m in LINK.finditer(text):
         out.append(esc(text[pos : m.start()]))
@@ -170,8 +170,6 @@ def inline(text: str) -> str:
         r"<a href='\1' target=_blank>\1</a>",
         s,
     )
-    for f in hook("linkify"):
-        s = f(s)
     return s
 
 

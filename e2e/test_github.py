@@ -272,8 +272,7 @@ class PrPanelTest(GhTest):
         expect(self.panel().locator("p.err")).to_contain_text("GraphQL: rate limit")
         expect(self.row(f"acme/app#{self.n}")).to_be_visible()
 
-    def test_jira_keys_in_titles(self) -> None:
-        # without a Jira site, keys stay text; the title is escaped
+    def test_title_escaped(self) -> None:
         self.gh.set("mine.json", search(pr(self.n, title="PROJ-7 <b>bold</b>")))
         self.refresh()
         expect(self.row(f"acme/app#{self.n}").locator(".prt")).to_have_text(
@@ -375,6 +374,33 @@ class ChangeMarkTest(GhTest):
         self.page.wait_for_function(
             "k => !(k in JSON.parse(localStorage.getItem('prSeen')))", arg=self.k
         )
+
+    def test_hide_and_show(self) -> None:
+        self.gh.set("review.json", search(pr(self.n, **self.base)))
+        self.refresh()
+        mine = self.panel().locator("[data-g=pr-mine]")
+        review = self.panel().locator("[data-g=pr-review]")
+        expect(review.locator("form[action='/prhide']")).to_have_count(0)  # only "Involving me" rows hide
+        self.row(self.k).first.locator("button[title='hide from this list']").click()
+        expect(mine.locator(f"tr[data-pr='{self.k}']")).to_have_count(0)
+        expect(mine.locator("h4")).to_have_text("Involving me (1)")
+        expect(review.locator(f"tr[data-pr='{self.k}']")).to_have_count(1)
+        hid = mine.locator("details.prhid")
+        expect(hid.locator("summary")).to_have_text("Show hidden (1)")
+        hid.locator("summary").click()
+        item = hid.locator(f".prhr[data-hid='{self.k}']")
+        expect(item).to_contain_text(f"Change {self.n}")
+        self.assertIn(self.k, self.seen())  # hidden is not closed: what you saw stays
+        self.gh.set(
+            "mine.json", search(pr(self.n, **{**self.base, "oid": "c7"}), pr(self.n + 1))
+        )
+        self.refresh()
+        expect(self.panel().locator(".sact")).to_be_empty()  # a hidden PR never asks for attention
+        item.locator("button", has_text="Show").click()
+        r = mine.locator(f"tr[data-pr='{self.k}']")
+        expect(r).to_be_visible()
+        expect(r.locator(".prchg")).to_have_text(re.compile("new commits"))
+        expect(mine.locator("details.prhid")).to_have_count(0)
 
     def test_seen_kept_when_gh_fails(self) -> None:
         self.gh.set("mine.json", "ERR:network down")

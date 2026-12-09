@@ -181,12 +181,28 @@ class RunCode(Base):
         self.assertIn("GIT_AUTHOR_NAME=Ann", run)
         self.assertIn("GIT_COMMITTER_NAME=Ann", run)
         self.assertFalse(any("EMAIL" in x for x in run))
+        self.assertIn("label=disable", run)
+        self.assertIn("--init", run)  # the editor ignores SIGTERM as PID 1: stopping would wait 10 s
+        self.assertFalse(any(x.startswith("--userns") for x in run))
         self.assertEqual(
             run[run.index("--connection-token") + 1], e["url"].rsplit("tkn=", 1)[1]
         )
         self.assertTrue(self.ran("docker", "rm", "-f", "c"))
         self.assertFalse(self.ran("docker", "pull"))
         self.notify.assert_not_called()
+
+    def test_podman_keeps_uid(self) -> None:
+        self.mocks[0].return_value = "podman"
+        with mock.patch("urllib.request.urlopen"):
+            vscode.run_code("c", "t", self.folder)
+        run = self.ran("podman", "run")[0]
+        self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
+        self.assertIn("label=disable", run)
+        self.assertEqual(run[run.index("--entrypoint") + 2], vscode.CODE_IMAGE)
+
+    def test_image_fully_qualified(self) -> None:
+        # podman's enforcing short-name mode cannot ask which registry without a TTY
+        self.assertTrue(vscode.CODE_IMAGE.startswith("docker.io/"))
 
     def test_http_error_means_up(self) -> None:
         with mock.patch(
