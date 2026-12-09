@@ -48,56 +48,36 @@ class AgentDef(unittest.TestCase):
 
 
 class Mcp(unittest.TestCase):
-    """mcp_html renders `claude mcp list`."""
+    """mcp_servers parses `claude mcp list`."""
 
     def test_list(self) -> None:
         raw = (
             "Checking MCP server health...\n"
             "claude.ai Slack: https://x - ✓ Connected\n"
             "local: srv - ✗ Failed to connect\n"
-            "<b>: cmd - ✓ Connected"
+            "pw: npx -y @playwright/mcp - ! Needs authentication"
         )
         with mock.patch.object(claude, "run", return_value=(0, raw)) as run:
-            h = claude.mcp_html()
+            out = claude.mcp_servers()
         self.assertEqual(run.call_args[0][0], ["claude", "mcp", "list"])
-        self.assertIn("<span class='badge ok' title='✓ Connected'>Slack</span>", h)
-        self.assertIn("&lt;b&gt;", h)
-        self.assertIn("<details><summary class=meta>1 not connected</summary>", h)
-        self.assertIn("badge dim", h)
-        self.assertLess(h.index("Slack"), h.index("<details>"))
+        self.assertEqual(
+            out,
+            [
+                {"name": "Slack", "ok": True, "detail": "✓ Connected"},
+                {"name": "local", "ok": False, "detail": "✗ Failed to connect"},
+                {"name": "pw", "ok": False, "detail": "! Needs authentication"},
+            ],
+        )
+        self.assertIs(claude.AGENT.mcp, claude.mcp_servers)
 
-    @unittest.expectedFailure
-    def test_command_with_args(self) -> None:
-        # BUG: claude.py:31 the regex takes one word as the command, so a stdio server run as
-        # "npx -y pkg" never matches and is left out of the block without a word.
-        raw = "a: x - ✓ Connected\npw: npx -y @playwright/mcp - ✗ Failed to connect"
+    def test_none(self) -> None:
+        raw = "No MCP servers configured. Use `claude mcp add` to add a server."
         with mock.patch.object(claude, "run", return_value=(0, raw)):
-            self.assertIn(">pw<", claude.mcp_html())
-
-    def test_all_good(self) -> None:
-        with mock.patch.object(claude, "run", return_value=(0, "a: x - ✓ Connected")):
-            self.assertNotIn("<details>", claude.mcp_html())
+            self.assertEqual(claude.mcp_servers(), [])
 
     def test_error(self) -> None:
-        with mock.patch.object(
-            claude, "run", return_value=(1, "claude: not found <x>")
-        ):
-            self.assertEqual(
-                claude.mcp_html(), "<pre class=err>claude: not found &lt;x&gt;</pre>"
-            )
-
-    def test_source(self) -> None:
-        core._cache.pop("mcp", None)
-        self.addCleanup(core._cache.pop, "mcp", None)
-        with mock.patch.object(
-            claude, "run", return_value=(0, "a: x - ✓ Connected")
-        ) as run:
-            src = core.SOURCES["claude.mcp"]
-            self.assertIn("badge ok", src.fn({"fresh": False})["html"])
-            src.fn({"fresh": False})  # cached
-            src.fn({"fresh": True})
-        self.assertEqual(run.call_count, 2)
-
+        with mock.patch.object(claude, "run", return_value=(1, "claude: not found")):
+            self.assertEqual(claude.mcp_servers(), "claude: not found")
 
 class Helpers(unittest.TestCase):
     """secs, proc_cwd and dash_panes."""

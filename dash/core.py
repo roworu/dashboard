@@ -73,7 +73,7 @@ def enabled(name: str) -> bool:
 def local_host(h: str | None) -> bool:
     """True if the Host header names this machine; any port, so an ssh -L tunnel works. Blocks DNS rebinding."""
     return re.sub(r":\d+$", "", h or "") in LOCAL_HOSTS
-CACHE_TTL = 120  # seconds; gh and `claude mcp list` are slow
+CACHE_TTL = 120  # seconds; gh and `claude mcp list` / `pi mcp list` are slow
 # Lines holding a credential-looking value are never sent to the page (the access checklist had some).
 # Matches values, not words: `token: x`, long mixed-case runs, long hex, known token prefixes. URLs are skipped.
 SECRET_RES = [
@@ -297,6 +297,12 @@ class Agent:
     color: str = ""  # its icon color
     resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)
     rules: tuple[str, ...] = ()  # args that add the RULES file to its system prompt; "{}" = the file
+    mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
+    tools: Callable[[dict], list[str]] | None = None  # args that add the dashboard's MCP server (MCP_SERVER) for one run
+
+
+# The dashboard's own MCP server (tasks and notes, dash/mcp.py) as an mcp.json entry; agent tabs get it through Agent.tools.
+MCP_SERVER = {"command": sys.executable, "args": [str(TOOLS / "dashboard.py"), "--mcp", str(ROOT)]}
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order

@@ -1,7 +1,7 @@
 # dashboard
 
 A local web dashboard for one workspace at a time: coding agent and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
-Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI provider setting (the agent for all AI actions; the Claude account, or a local model server's settings, start/stop and output).
+Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI agent setting (the agent for all AI actions, with each agent's state: the Claude account, the local model server with its model, context, start/stop and output).
 Python 3.11+ standard library only; xterm.js and gridstack.js are vendored. Runs on macOS and Linux.
 
 ## Install and run
@@ -31,7 +31,7 @@ ungroup. The tab bar folds to icons with states (the panel button left of the he
 New tabs open from the New tab button below the tabs: an agent session, a shell or VS Code (extensions add choices
 through `hooks.newtab`). An agent tab inside a repo has Tasks and Notes buttons on its right edge: they open a panel with that
 repo's tasks (search, filter by status) or knowledge base pages; drag its left edge to resize. A task opens in a popup, there and on the Tasks board. The header holds the Ask box for the active agent and, on the right, Board (boards only), Refresh (hover shows
-when panels were last updated) and Help. The Settings tab holds the AI provider and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
+when panels were last updated) and Help. The Settings tab holds the AI agent and the page settings (theme: System, Light or Dark, which the header and tab bar follow; text size and font; terminal look, tab bar, server
 restart); each change applies at once and is kept in the browser.
 
 The hub on port 8765 is the only address you open: `/` lists the workspaces, and each workspace is a page under it,
@@ -60,8 +60,10 @@ its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledg
 
 On start, a workspace that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
 `.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,
-tasks and the knowledge base, the dashboard config). Agents write tasks and pages with `dashboard.py --work <workspace> task|note|check` (`dash/notes.py`): the
-same format the Tasks board and Knowledge base page use, and `check --fix` repairs dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the workspace) and links from `home`. It is the workspace's own after that and is never overwritten. It stays
+tasks and the knowledge base, the dashboard config). Agent tabs get the dashboard's MCP server (`dashboard.py --mcp <workspace>`, `dash/mcp.py`, actions in `dash/notes.py`:
+claude through `--mcp-config`, pi through `templates/pi-mcp.ts`; for that run only, your own MCP config is not changed). Its
+tools write tasks and pages in the same format the Tasks board and Knowledge base page use, and `check` with `fix` repairs
+dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the workspace) and links from `home`. It is the workspace's own after that and is never overwritten. It stays
 out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
 `--append-system-prompt`); agents started outside the dashboard do not see it.
 
@@ -77,16 +79,23 @@ vendored for the grid).
 ## Extensions
 
 Each feature is one file in `dash/ext/` (Python, CSS and JS together), enabled by the `extensions` list. Agents are
-extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI provider picks the one every AI button uses. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
+extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI agent picks the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`); the MCP servers panel (`ai.mcp`) shows them in one row per installed agent. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
 hooks, self-reload) and `dash/page.py` (page frame, tabs, layout).
 
-## AI provider
+## AI agent
 
-The first section of the Settings tab. Picks the agent for all AI actions (switching to Claude stops this dashboard's model server). With Claude it shows the logged-in account
-(`claude auth status`). Other agents use a local OpenAI-compatible model server, one per
-machine on port 9932, served as model `local-model`. The server is a command and its arguments, two boxes in the form;
-presets per os are `[ai] macos` / `linux` (`{cmd, args}`, none by default: set them in `~/.config/dashboard/config.toml`),
-and saving restarts the server. A `-c`, `--ctx-size` or
+The first section of the Settings tab. Picks the agent for the Ask box, the task and page buttons and new agent tabs
+(switching to Claude stops this dashboard's model server). Each agent's card shows its state: Claude ready or not logged
+in (`claude auth status`), the local server running or stopped with its model. The selected agent's settings open in a
+card below: "Dashboard tools" (on by default: new tabs of that agent get the dashboard's MCP server), then the Claude
+account (email, org, plan, login end) or the server (state, what to do next, model, context, address). Other agents use a local
+OpenAI-compatible model server, one per machine on port 9932, served as model `local-model`. The server is a command and
+its arguments (folded under "Command and arguments"); presets per os are `[ai] macos` / `linux` (`{cmd, args}`, none by
+default: set them in `~/.config/dashboard/config.toml`), listed by name, else by model and context; picking one saves
+it, and saving restarts a running server. "Edit presets" adds (from the current command), renames, changes and deletes
+them; once saved there, that list replaces the config's. The server output is folded and opens on a start. pi's card
+also has pi options for new pi tabs: the thinking levels the model takes (over `[pi] thinking`), a default level
+(`--thinking`) and extra arguments. A `-c`, `--ctx-size` or
 `--max-model-len` in the arguments also sets the agents' context window. Agent tabs started from the
 dashboard get the server as their provider, with the context window: pi through `templates/pi-dashboard.ts` (provider
 `dashboard`). Its own config files are not changed; a tab picks up new settings when it starts. `[pi]` in the config adds

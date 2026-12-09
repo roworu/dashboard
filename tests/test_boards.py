@@ -128,6 +128,11 @@ class FileTest(unittest.TestCase):
     def test_load_missing(self) -> None:
         self.assertEqual(boards.load(), boards.defaults())
 
+    def test_load_renamed_source(self) -> None:
+        self.file.parent.mkdir()
+        self.file.write_text('{"boards": [{"id": "dash", "title": "D", "panels": [{"id": "claude-mcp", "src": "claude.mcp"}]}]}')
+        self.assertEqual(boards.load()[0]["panels"][0], {"id": "claude-mcp", "src": "ai.mcp"})
+
     def test_load_bad(self) -> None:
         self.file.parent.mkdir()
         for text in (

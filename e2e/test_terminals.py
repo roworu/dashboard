@@ -272,7 +272,7 @@ class AgentTabTest(TermTest):
 
 
 class AgentPickerTest(TermTest):
-    """Settings → AI provider picks the agent; it is saved in state.json and starts the next tab."""
+    """Settings → AI agent picks the agent; it is saved in state.json and starts the next tab."""
 
     def setUp(self) -> None:
         super().setUp()

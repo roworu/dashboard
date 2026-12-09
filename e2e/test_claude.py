@@ -300,10 +300,11 @@ class ClaudeInfoTest(PageTest):
         expect(body.locator("details .badge.dim")).to_be_hidden()
         body.locator("details summary").click()
         expect(body.locator("details .badge.dim", has_text="jira")).to_be_visible()
+        expect(body.locator(".mcpag b").first).to_have_text("Claude")
 
     def test_mcp_all_connected(self) -> None:
         self.addCleanup(self.refresh)
-        self.fake("claude", fake_claude(mcp="fs: /usr/bin/mcp-fs - ✓ Connected"))
+        self.fake("claude", fake_claude(mcp="fs: npx -y mcp-fs - ✓ Connected"))  # a command with args
         self.refresh()
         expect(self.mcp_panel().locator(".badge.ok", has_text="fs")).to_be_visible()
         expect(self.mcp_panel().locator("details")).to_have_count(0)
@@ -315,8 +316,8 @@ class ClaudeInfoTest(PageTest):
         self.fake("claude", fake_claude(auth=auth))
         self.page.evaluate("fetch('/ai/status?fresh=1')")  # the account is cached
         self.page.locator("#tabs .tab.fixed[data-id=settings]").click()
-        kv = self.page.locator("#aiacctkv")
-        expect(kv.locator("li").first).to_be_visible()
+        kv = self.page.locator("#aiacctbody")
+        expect(kv.locator(".aibar")).to_be_visible()
         return kv
 
     def test_account_logged_in(self) -> None:
@@ -334,23 +335,18 @@ class ClaudeInfoTest(PageTest):
             )
         )
         expect(kv).to_contain_text("dev@example.com")
-        rows = kv.locator("li .nm").all_inner_texts()
-        self.assertEqual(
-            rows,
-            ["Account", "Organization", "Plan", "Login", "Provider", "Login expires"],
-        )
-        expect(kv.locator("li", has_text="Plan")).to_contain_text("max")
+        expect(kv.locator(".aisum")).to_contain_text("Acme · max plan")
+        self.assertEqual(kv.locator("details li .nm").all_text_contents(), ["Login method", "Provider"])
 
     def test_account_partial(self) -> None:
         kv = self.account(json.dumps({"loggedIn": True, "email": "solo@example.com"}))
         expect(kv).to_contain_text("solo@example.com")
-        self.assertEqual(
-            kv.locator("li .nm").all_inner_texts(), ["Account"]
-        )  # empty fields are left out
+        expect(kv.locator("details")).to_have_count(0)  # empty fields are left out
+        expect(kv.locator(".aisum")).to_have_text("")
 
     def test_account_not_json(self) -> None:
         kv = self.account("Error: not logged in")
-        expect(kv.locator("li .nm")).to_have_text("Not logged in")
+        expect(kv.locator(".aibar b")).to_have_text("Not logged in")
         expect(kv).to_contain_text("Error: not logged in")
 
 

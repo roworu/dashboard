@@ -1,10 +1,9 @@
-"""Tasks and knowledge base pages for agents, from the shell: dashboard.py --work <workspace> <command>.
+"""Tasks and knowledge base pages for agents: the actions behind the dashboard's MCP tools (dash/mcp.py).
 
-Writes files the way the Tasks board and the Knowledge base page do (dash/ext/work.py), so agents need not know the format."""
+Writes files the way the Tasks board and the Knowledge base page do (dash/ext/work.py), so agents need not know the format.
+Each action returns its text for the agent, or raises Fail."""
 
-import argparse
 import re
-import sys
 import time
 from pathlib import Path
 
@@ -15,8 +14,12 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}_[a-z0-9-]+\.md")
 SLUG = re.compile(r"[a-z0-9-]+\.md")
 
 
+class Fail(Exception):
+    """An action that did not happen; the message says why."""
+
+
 def rel(path: str) -> str:
-    """A path given on the command line, relative to the workspace."""
+    """A path from the agent (absolute, or relative to its folder or the workspace) -> relative to the workspace."""
     p = Path(path).expanduser()
     p = p if p.is_absolute() else Path.cwd() / p
     try:
@@ -25,54 +28,44 @@ def rel(path: str) -> str:
         return path
 
 
-def body_arg(text: str | None) -> str:
-    """The --body value; "-" reads stdin."""
-    return sys.stdin.read() if text == "-" else text or ""
-
-
 def scope_of(repo: str) -> str:
-    """Check a --repo value; exit if the dashboard does not know it."""
+    """Check a repo name ("" = the workspace)."""
     if repo not in work.scopes():
-        sys.exit(
-            f"unknown repo: {repo} (known: {', '.join(s for s in work.scopes() if s) or 'none'})"
-        )
+        raise Fail(f"unknown repo: {repo} (known: {', '.join(s for s in work.scopes() if s) or 'none'})")
     return repo
 
 
 def fail(res: dict) -> None:
-    """Exit with the error of a work.py action result, if it is one."""
+    """Raise the error of a work.py action result, if it is one."""
     t = res.get("toast", {})
     if t.get("kind") == "err":
-        sys.exit(f"{t['title']} {t.get('body', '')}".strip())
+        raise Fail(f"{t['title']} {t.get('body', '')}".strip())
 
 
-def task_list(a: argparse.Namespace) -> None:
-    """Print the tasks: number, state, steps done, path, title."""
-    for it in work.items_json():
-        if (a.repo is None or it["scope"] == a.repo) and (
-            a.all or it["state"] != "done"
-        ):
-            print(
-                f"{'#' + str(it['id']) if it['id'] else '-':<6}{it['state']:<8}{it['done']}/{it['total']:<4}{it['path']}  {it['title']}"
-            )
+def task_list(repo: str | None = None, all: bool = False) -> str:
+    """The tasks (of one scope, or all with None): number, state, steps done, path, title; done ones only with all."""
+    return "\n".join(
+        f"{'#' + str(it['id']) if it['id'] else '-':<6}{it['state']:<8}{it['done']}/{it['total']:<4}{it['path']}  {it['title']}"
+        for it in work.items_json() if (repo is None or it["scope"] == repo) and (all or it["state"] != "done")
+    ) or "no tasks"
 
 
-def task_new(a: argparse.Namespace) -> None:
-    """Write a new task and print its number and path."""
-    res = work.item_new("task", a.title, scope_of(a.repo), a.status)
+def task_new(title: str, repo: str = "", status: str = "", tags: str = "", body: str = "") -> str:
+    """Write a new task; return its number and path."""
+    res = work.item_new("task", title, scope_of(repo), status)
     fail(res)
     p = ROOT / res["open"]
-    body = body_arg(a.body).strip("\n")
-    text = p.read_text().replace("tags: []", f"tags: [{tags(a.tags)}]")
+    body = body.strip("\n")
+    text = p.read_text().replace("tags: []", f"tags: [{clean_tags(tags)}]")
     p.write_text(text.removesuffix("- [ ] \n") + (body + "\n" if body else "- [ ] \n"))
-    print(f"#{front(text)['id']} {res['open']}")
+    return f"#{front(text)['id']} {res['open']}"
 
 
-def task_status(a: argparse.Namespace) -> None:
-    """Move a task to backlog, todo, doing or done (done moves it to done/ and fixes links)."""
-    res = work.item_status(task_path(a.task), a.state)
+def task_status(task: str, state: str) -> str:
+    """Move a task to backlog, todo, doing or done (done moves it to done/ and fixes links); return its path."""
+    res = work.item_status(task_path(task), state)
     fail(res)
-    print(res["moved"]["path"])
+    return res["moved"]["path"]
 
 
 def task_path(task: str) -> str:
@@ -80,34 +73,34 @@ def task_path(task: str) -> str:
     if task.lstrip("#").isdigit():
         hit = [it["path"] for it in work.items_json() if it["id"] == int(task.lstrip("#"))]
         if len(hit) != 1:
-            sys.exit(f"no task #{task.lstrip('#')}" if not hit else f"#{task.lstrip('#')} is on {len(hit)} tasks: run check")
+            raise Fail(f"no task #{task.lstrip('#')}" if not hit else f"#{task.lstrip('#')} is on {len(hit)} tasks: run check")
         return hit[0]
     return rel(task)
 
 
-def note_list(a: argparse.Namespace) -> None:
-    """Print the pages: path and their one-line summary."""
-    for d in work.docs_json():
-        if d["ext"] == ".md" and (a.repo is None or d["scope"] == a.repo):
-            print(f"{d['path']}  {d['summary']}")
+def note_list(repo: str | None = None) -> str:
+    """The pages (of one scope, or all with None): path and their one-line summary."""
+    return "\n".join(
+        f"{d['path']}  {d['summary']}" for d in work.docs_json() if d["ext"] == ".md" and (repo is None or d["scope"] == repo)
+    ) or "no pages"
 
 
-def note_new(a: argparse.Namespace) -> None:
-    """Write a new page, link it from home and print its path."""
-    scope = scope_of(a.repo)
-    res = work.page_new(scope, a.title)
+def note_new(title: str, repo: str = "", tags: str = "", body: str = "") -> str:
+    """Write a new page and link it from home; return its path."""
+    scope = scope_of(repo)
+    res = work.page_new(scope, title)
     fail(res)
     p = ROOT / res["open"]
-    body = body_arg(a.body).strip("\n") or "One line: what this page is about."
-    text = p.read_text().replace("tags: []", f"tags: [{tags(a.tags)}]")
+    body = body.strip("\n") or "One line: what this page is about."
+    text = p.read_text().replace("tags: []", f"tags: [{clean_tags(tags)}]")
     p.write_text(text.replace("One line: what this page is about.\n", body + "\n"))
     if p.stem != "home":
         link_home(scope, p.stem, body.splitlines()[0])
-    print(res["open"])
+    return res["open"]
 
 
-def tags(text: str) -> str:
-    """ "a, b" -> "a, b" with clean spacing."""
+def clean_tags(text: str) -> str:
+    """"a,b , c" -> "a, b, c"."""
     return ", ".join(t.strip() for t in text.split(",") if t.strip())
 
 
@@ -221,7 +214,7 @@ def norm(s: str) -> str:
 
 
 def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]]:
-    """Tasks with no number or a number another task has; --fix numbers the ones without, oldest first."""
+    """Tasks with no number or a number another task has; fix numbers the ones without, oldest first."""
     out, seen, missing = {}, {}, []
     for p in paths:
         meta = front(p.read_text(errors="replace")) or {}
@@ -241,92 +234,21 @@ def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]
     return out
 
 
-def check(a: argparse.Namespace) -> None:
-    """Check every task and page for format problems; --fix repairs the safe ones. Exit 1 if any are left."""
-    left = 0
+def check(fix: bool = False) -> str:
+    """Format problems of every task and page, one `path: problem` line each; fix repairs the safe ones."""
+    out = []
     tasks = [p for dirs in work.scopes().values() for s in ("open", "done") for p in sorted((ROOT / dirs["task"] / s).glob("*.md"))]
-    ids = check_ids(tasks, a.fix)
+    ids = check_ids(tasks, fix)
     for p in tasks:
-        left += report(p.relative_to(ROOT).as_posix(), check_task(p, a.fix) + ids.get(p, []))
+        out += report(p.relative_to(ROOT).as_posix(), check_task(p, fix) + ids.get(p, []))
     pages = [d for d in work.docs_json() if d["ext"] == ".md"]
-    names = {norm(Path(d["name"]).name) for d in pages} | {
-        norm(d["title"]) for d in pages if d["title"]
-    }
+    names = {norm(Path(d["name"]).name) for d in pages} | {norm(d["title"]) for d in pages if d["title"]}
     homes = {d["scope"]: set(d["links"]) for d in pages if d["name"] == "home.md"}
     for d in pages:
-        left += report(d["path"], check_page(d, names, homes, a.fix))
-    if not left:
-        print("ok")
-    sys.exit(1 if left else 0)
+        out += report(d["path"], check_page(d, names, homes, fix))
+    return "\n".join(out) or "ok"
 
 
-def report(path: str, problems: list[tuple[str, bool]]) -> int:
-    """Print problems as `path: problem`; return how many are not fixed."""
-    for text, fixed in problems:
-        print(f"{path}: {text}{' (fixed)' if fixed else ''}")
-    return sum(not f for _, f in problems)
-
-
-def cli(args: list[str]) -> None:
-    """Parse the command line and run the command."""
-    ap = argparse.ArgumentParser(
-        prog="dashboard.py --work <workspace>", description=__doc__.split("\n")[0]
-    )
-    sub = ap.add_subparsers(required=True, metavar="command")
-    t = sub.add_parser("task", help="tasks").add_subparsers(
-        required=True, metavar="action"
-    )
-    n = sub.add_parser("note", help="knowledge base pages").add_subparsers(
-        required=True, metavar="action"
-    )
-    repo = {"default": "", "help": "a repo's tasks or pages (default: the workspace's)"}
-
-    c = t.add_parser("list", help="open tasks: state, steps done, path, title")
-    c.add_argument("--repo", default=None, help="only this repo ('' = the workspace)")
-    c.add_argument("--all", action="store_true", help="done ones too")
-    c.set_defaults(fn=task_list)
-    c = t.add_parser("new", help="write a task, print its path")
-    c.add_argument("title")
-    c.add_argument("--repo", **repo)
-    c.add_argument(
-        "--status",
-        default="",
-        choices=["", *work.STATES[:3]],
-        help="board column (default todo)",
-    )
-    c.add_argument("--tags", default="", help="comma separated")
-    c.add_argument(
-        "--body",
-        help="markdown under the title: `- [ ] step` lines, links; - reads stdin",
-    )
-    c.set_defaults(fn=task_new)
-    c = t.add_parser(
-        "status", help="move a task to a column; done moves it to done/ and fixes links"
-    )
-    c.add_argument("task", help="its number (12 or #12) or path")
-    c.add_argument("state", choices=work.STATES)
-    c.set_defaults(fn=task_status)
-
-    c = n.add_parser("list", help="pages and their one-line summary")
-    c.add_argument("--repo", default=None, help="only this repo ('' = the workspace)")
-    c.set_defaults(fn=note_list)
-    c = n.add_parser("new", help="write a page, link it from home, print its path")
-    c.add_argument("title")
-    c.add_argument("--repo", **repo)
-    c.add_argument("--tags", default="", help="comma separated")
-    c.add_argument(
-        "--body",
-        help="markdown under the title; first line says what the page is about; - reads stdin",
-    )
-    c.set_defaults(fn=note_new)
-
-    c = sub.add_parser("check", help="check every task and page for format problems")
-    c.add_argument(
-        "--fix",
-        action="store_true",
-        help="fix the safe ones: dates, status, links from home",
-    )
-    c.set_defaults(fn=check)
-    a = ap.parse_args(args)
-    work.link_store()  # as the server does at start: new task and doc folders go to the shared store
-    a.fn(a)
+def report(path: str, problems: list[tuple[str, bool]]) -> list[str]:
+    """Problems as `path: problem` lines, fixed ones marked."""
+    return [f"{path}: {text}{' (fixed)' if fixed else ''}" for text, fixed in problems]

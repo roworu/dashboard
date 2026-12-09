@@ -1,4 +1,4 @@
-"""Claude Code: the agent for terminal tabs, its MCP servers block, and agent sessions running outside the dashboard."""
+"""Claude Code: the agent for terminal tabs, its MCP servers, and agent sessions running outside the dashboard."""
 
 import contextlib
 import json
@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from dash.core import AGENTS, ROOT, Agent, Source, Target, ago, cached, conf, esc, run, toast
+from dash.core import AGENTS, ROOT, Agent, Target, ago, conf, run, toast
 
 CONF = conf(__name__)
 # Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start; a numbered menu when it asks.
@@ -22,26 +22,27 @@ AGENT = Agent(
     busy=CONF.get("busy", r"^\S \S+… \(\d"),
     ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
     rules=("--append-system-prompt-file", "{}"),
+    tools=lambda s: ["--mcp-config", json.dumps({"mcpServers": {"dashboard": s}})],  # added to the user's servers, this run only
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )
-def mcp_html() -> str:
-    """Health of MCP servers from `claude mcp list`: connected ones first, the rest folded."""
-    _, raw = run(["claude", "mcp", "list"], ROOT, timeout=90)
-    good, other = [], []
+
+
+def mcp_servers() -> list[dict] | str:
+    """MCP servers from `claude mcp list` ("name: command args - ✓ Connected"), or its output if none parse."""
+    code, raw = run(["claude", "mcp", "list"], ROOT, timeout=90)
+    out = []
     for l in raw.splitlines():
-        m = re.match(r"^(.+?): (\S+) - (.+)$", l)
-        if m:
-            name = m[1].removeprefix("claude.ai ")
-            (good if "Connected" in m[3] else other).append(
-                f"<span class='badge {'ok' if 'Connected' in m[3] else 'dim'}' title='{esc(m[3])}'>{esc(name)}</span>"
-            )
-    if not good and not other:
-        return f"<pre class=err>{esc(raw)}</pre>"
-    rest = f"<details><summary class=meta>{len(other)} not connected</summary>{''.join(other)}</details>"
-    return "".join(good) + (rest if other else "")
+        head, sep, state = l.rpartition(" - ")
+        name, colon, _ = head.partition(": ")
+        if sep and colon:
+            out.append({"name": name.removeprefix("claude.ai "), "ok": "Connected" in state, "detail": state})
+    return out if out or (code == 0 and "No MCP servers" in raw) else raw
+
+
+AGENT.mcp = mcp_servers
 
 
 
@@ -153,10 +154,6 @@ def resume_target(sid: str) -> Target:
     return Target(Path(cwd), name, args=args)
 
 
-SOURCES = {
-    "mcp": Source("MCP servers", lambda o: {"html": cached("mcp", mcp_html, o["fresh"])}, "html", "dash", 6, 4, every=300, order=50,
-                  about="claude mcp list"),
-}
 TARGETS = {"claude-session": resume_target}
 GET = {"/claude/outside": outside_json}
 POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", "")))}

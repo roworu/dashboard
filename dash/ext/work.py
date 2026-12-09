@@ -9,7 +9,6 @@ import csv
 import json
 import mimetypes
 import re
-import shlex
 import threading
 import time
 from pathlib import Path
@@ -620,7 +619,6 @@ def init_rules() -> None:
         repos_line=line,
         defaults=str(TOOLS / "defaults.toml"),
         code=str(TOOLS),
-        tool=f"python3 {shlex.quote(str(TOOLS / 'dashboard.py'))} --work {shlex.quote(str(ROOT))}",
     )
     RULES.parent.mkdir(exist_ok=True)
     RULES.write_text(text)

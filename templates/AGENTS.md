@@ -25,25 +25,16 @@ This folder is a workspace with a local dashboard (`dashboard`): a web page with
 
 ## Tools
 
-Write tasks and knowledge base pages with `$tool` (`--help` on any command lists its options):
-
-- `task list [--repo R] [--all]`: open tasks with their numbers (`--all`: done ones too)
-- `task new "Title" [--repo R] [--status backlog|todo|doing] [--tags a,b] --body "- [ ] step"`: prints its number and path
-- `task status 12|PATH backlog|todo|doing|done`: done moves it to `done/` and fixes links to it
-- `note list [--repo R]`: pages and the line that says what each is about
-- `note new "Title" [--repo R] [--tags a,b] --body "One line: what the page is about."`: links it from `home`, prints the path
-- `check [--fix]`: finds format problems in all tasks and pages; `--fix` repairs dates, status lines, missing task numbers and links from `home`
-
-`--body -` reads stdin. `--repo` takes a repo name: a repo session uses its repo's tasks and pages; a root session uses the workspace's. Edit a task or page as a plain file, then run `check --fix`.
+Agent tabs of the dashboard have its `dashboard` MCP tools: `task_list`, `task_new`, `task_status`, `note_list`, `note_new` and `check`. Use them to create tasks and pages and to change a task's status, not file edits. Their scope is the repo you run in, else the workspace (`repo` changes it). A task has a number, like a ticket: `task_status` takes `12` or a path. Edit an existing task or page as a plain file, then run `check` with `fix`: it repairs dates, status lines, missing task numbers and links from `home`.
 
 ## Tasks
 
-One file per piece of work. The Tasks board shows them. Each task has a number, unique in the workspace, like a ticket: call it `#12` in tasks, pages and replies.
+One file per piece of work. The Tasks board shows them. Each task has a number, unique in the workspace: call it `#12` in tasks, pages and replies.
 
 - A task is a checklist (`- [ ] step`) of work to do, with links to tickets, PRs and knowledge base pages (`[[page-name]]`).
 - At the start: list the open tasks and read them. Check the live status of their tickets and PRs before you rely on it.
 - Set `doing` when you start. Tick a step when it is done. When all steps are done or moved into another task, set it `done`.
-- Next steps and follow-ups go into a task (a new one with `--status backlog` if none fits), never into the knowledge base.
+- Next steps and follow-ups go into a task (a new one in `backlog` if none fits), never into the knowledge base.
 
 ## Knowledge base
 

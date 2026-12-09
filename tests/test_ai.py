@@ -49,6 +49,22 @@ class Installed(unittest.TestCase):
         self.assertFalse(ai.installed("  "))
 
 
+class ModelName(unittest.TestCase):
+    """model_name reads the model from server arguments."""
+
+    def test_names(self) -> None:
+        for args, want in {
+            "-hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL -c 1": "Qwen4-35B-A3B · UD-Q3_K_XL",
+            "--hf-repo a/B-GGUF": "B",
+            "-m ~/m/llama-3-8b.Q4.gguf": "llama-3-8b.Q4",
+            "--model Qwen/Qwen3-8B": "Qwen3-8B",
+            "serve x": "",
+            "-m": "",
+            '"bad': "",
+        }.items():
+            self.assertEqual(ai.model_name(args), want, args)
+
+
 class Ctx(unittest.TestCase):
     """ctx() reads the context size from the arguments."""
 
@@ -203,6 +219,7 @@ class Status(Base):
             mock.patch.object(
                 ai, "claude_account", return_value={"loggedIn": True}
             ) as acct,
+            mock.patch.object(ai, "probe", return_value=("down", [])),
         ):
             d = ai.status({"fresh": ["1"]})
         acct.assert_called_once_with(True)
@@ -212,7 +229,27 @@ class Status(Base):
         self.assertEqual(
             {a["name"]: a["local"] for a in d["agents"]}, {"claude": False, "pi": True}
         )
+        self.assertEqual(d["state"], "down")  # pi's card shows the server too
+
+    def test_only_claude(self) -> None:
+        with (
+            mock.patch.dict(core.AGENTS, {"claude": core.AGENTS["claude"]}, clear=True),
+            mock.patch.object(ai, "agent", return_value=core.AGENTS["claude"]),
+            mock.patch.object(ai, "claude_account", return_value={"loggedIn": False}),
+        ):
+            d = ai.status({})
+        self.assertEqual(d["account"], {"loggedIn": False})
         self.assertNotIn("state", d)
+
+    def test_model_and_presets(self) -> None:
+        s = {"cmd": "llama-server", "args": "-hf org/Qwen-8B-GGUF:Q4_K_M -c 32768"}
+        with (
+            mock.patch.object(ai, "settings", return_value=s),
+            mock.patch.object(ai, "MODELS", [s, {"cmd": "vllm", "args": "serve x"}]),
+        ):
+            d = self.pi("down")
+        self.assertEqual((d["model"], d["ctx"], d["port"]), ("Qwen-8B · Q4_K_M", 32768, ai.PORT))
+        self.assertEqual([p["label"] for p in d["presets"]], ["Qwen-8B · Q4_K_M · 32k context", "vllm"])
 
     def test_no_agent(self) -> None:
         with (
@@ -384,6 +421,38 @@ class Save(Base):
         st.assert_not_called()
 
 
+class McpSet(Base):
+    """mcp_set turns the dashboard tools off and on per agent (state.json `mcp_off`)."""
+
+    def test_toggle(self) -> None:
+        saved = {}
+        with (
+            mock.patch.object(ai, "setting", side_effect=lambda k, d=None: saved.get(k, d)),
+            mock.patch.object(ai, "set_setting", side_effect=saved.__setitem__),
+        ):
+            r = ai.mcp_set("pi", False)
+            self.assertEqual(saved["mcp_off"], ["pi"])
+            self.assertEqual(r["toast"]["title"], "Dashboard tools off for pi")
+            ai.mcp_set("claude", False)
+            ai.mcp_set("pi", False)  # twice: listed once
+            self.assertEqual(saved["mcp_off"], ["claude", "pi"])
+            self.assertEqual(ai.mcp_set("pi", True)["toast"]["title"], "Dashboard tools on for pi")
+            self.assertEqual(saved["mcp_off"], ["claude"])
+            self.assertEqual(ai.mcp_set("nope", True)["toast"]["kind"], "err")
+            with mock.patch.object(core.AGENTS["pi"], "tools", None):
+                self.assertEqual(ai.mcp_set("pi", True)["toast"]["kind"], "err")
+
+    def test_status(self) -> None:
+        with (
+            mock.patch.object(ai, "setting", return_value=["pi"]),
+            mock.patch.object(ai, "claude_account", return_value={}),
+            mock.patch.object(ai, "probe", return_value=("down", [])),
+        ):
+            d = ai.status({})
+        self.assertEqual(d["mcp_off"], ["pi"])
+        self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "pi": True})
+
+
 class Use(Base):
     """use() switches the agent and stops the server for account agents."""
 
@@ -425,14 +494,57 @@ class Use(Base):
         u.assert_called_once_with("pi")
 
 
+class Presets(Base):
+    """presets(), save_presets() and save_pi(): kept in the settings file next to the command."""
+
+    def test_presets(self) -> None:
+        with mock.patch.object(ai, "MODELS", [{"cmd": "cfg"}]):
+            self.assertEqual(ai.presets(), [{"cmd": "cfg"}])  # the config until edited
+            self.assertEqual(ai.settings()["cmd"], "cfg")
+            r = ai.save_presets({"presets": [{"name": " Big ", "cmd": "a", "args": "-c 8"}, {"cmd": "b"}]})
+            self.assertEqual(r["toast"]["title"], "Saved 2 presets")
+            self.assertEqual(ai.presets(), [{"name": "Big", "cmd": "a", "args": "-c 8"}, {"name": "", "cmd": "b", "args": ""}])
+            self.assertEqual(ai.settings()["cmd"], "a")  # the first saved one is the default now
+            ai.save({"cmd": "z", "args": ""})
+            self.assertEqual(len(ai.presets()), 2)  # saving the command keeps the presets
+            self.assertEqual(ai.save_presets({"presets": []})["toast"]["title"], "Saved 0 presets")
+            self.assertEqual(ai.presets(), [])  # deleting all is a list too, not the config's
+
+    def test_presets_rejected(self) -> None:
+        for q in ({}, {"presets": "x"}, {"presets": [{"cmd": ""}]}, {"presets": [{"cmd": "a\nb"}]}, {"presets": [1]},
+                  {"presets": [{"cmd": "a"}] * 51}):
+            self.assertEqual(ai.save_presets(q)["toast"]["kind"], "err", q)
+        self.assertFalse(self.file.exists())
+
+    def test_status_labels(self) -> None:
+        ai.save_presets({"presets": [{"name": "Mine", "cmd": "a"}, {"cmd": "llama-server", "args": "-hf o/M-GGUF:Q4 -c 8192"}]})
+        with mock.patch.object(ai, "agent", return_value=core.AGENTS["pi"]), mock.patch.object(ai, "probe", return_value=("down", [])):
+            d = ai.status({})
+        self.assertEqual([p["label"] for p in d["presets"]], ["Mine", "M · Q4 · 8k context"])
+        self.assertEqual(list(d["levels"]), list(ai.PI_LEVELS))
+        self.assertEqual(set(d["pi"]), {"thinking", "level", "args"})
+
+    def test_pi_options(self) -> None:
+        with mock.patch.object(ai, "conf", return_value={"thinking": ["low", "nope"]}):
+            self.assertEqual(ai.pi_options(), {"thinking": ["low"], "level": "", "args": ""})  # from [pi], unknown dropped
+            r = ai.save_pi({"thinking": ["high", "low"], "level": "low", "args": "--a b"})
+            self.assertEqual(r["toast"]["title"], "pi options saved")
+            self.assertEqual(ai.pi_options(), {"thinking": ["low", "high"], "level": "low", "args": "--a b"})
+            ai.save_pi({"thinking": [], "level": "", "args": ""})
+            self.assertEqual(ai.pi_options()["thinking"], [])  # none: pi's own list, not [pi]'s
+        for q in ({"thinking": ["nope"]}, {"thinking": "low"}, {"level": "x"}, {"args": "a\nb"}):
+            self.assertEqual(ai.save_pi(q)["toast"]["kind"], "err", q)
+        self.assertEqual(ai.save_pi({"args": "'open"})["toast"]["title"], "Bad arguments")
+
+
 class Reset(Base):
-    """reset() drops the saved settings."""
+    """reset() drops the saved command and arguments, not the presets or pi options."""
 
     def test_reset(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        self.file.write_text("{}")
+        self.file.write_text(json.dumps({"cmd": "x", "args": "y", "presets": [], "pi": {"level": "low"}}))
         self.assertEqual(ai.reset()["toast"]["title"], "Settings reset")
-        self.assertFalse(self.file.exists())
+        self.assertEqual(json.loads(self.file.read_text()), {"presets": [], "pi": {"level": "low"}})
 
     def test_reset_missing(self) -> None:
         self.assertEqual(ai.reset()["toast"]["title"], "Settings reset")
@@ -495,6 +607,14 @@ class AgentCmd(Base):
             },
         )
 
+    def test_pi_options(self) -> None:
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(json.dumps({"pi": {"thinking": ["high"], "level": "high", "args": "--x 'a b'"}}))
+        with mock.patch.object(ai, "conf", return_value={"thinking": ["low"]}):  # saved wins over [pi]
+            out = ai.agent_cmd("pi", ["pi", "-n", "t"])
+        self.assertEqual(out[-6:], ["--x", "a b", "--thinking", "high", "-n", "t"])
+        self.assertEqual([k for k, v in self.env(out)["model"]["thinkingLevelMap"].items() if v], ["high"])
+
     def test_pi_plain(self) -> None:
         with mock.patch.object(ai, "conf", return_value={}):
             m = self.env(ai.agent_cmd("pi", ["pi"]))
@@ -503,6 +623,38 @@ class AgentCmd(Base):
 
     def test_pi_ext_exists(self) -> None:
         self.assertTrue(ai.PI_EXT.is_file())
+
+
+class Mcp(unittest.TestCase):
+    """mcp_html: one row per installed agent that lists MCP servers."""
+
+    def agents(self, **res) -> dict:
+        return {n: core.Agent(n, n.title(), lambda t, p: [], (n,), mcp=(lambda r=r: r)) for n, r in res.items()}
+
+    def html(self, ags: dict, have=("a", "b")) -> str:
+        core._cache.clear()
+        self.addCleanup(core._cache.clear)
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", side_effect=lambda c: c in have):
+            return ai.mcp_html(True)
+
+    def test_rows(self) -> None:
+        h = self.html(self.agents(
+            a=[{"name": "fs", "ok": True, "detail": "up"}, {"name": "<x>", "ok": False, "detail": "down"}],
+            b=[], c=[{"name": "hidden", "ok": True, "detail": ""}]))
+        self.assertIn("<b>A</b><div><span class='badge ok' title='up'>fs</span><details><summary class=meta>1 not connected</summary>"
+                      "<span class='badge dim' title='down'>&lt;x&gt;</span></details>", h)
+        self.assertIn("<b>B</b><div><span class=meta>none</span>", h)
+        self.assertNotIn("hidden", h)  # c is not installed
+
+    def test_error_and_none(self) -> None:
+        self.assertIn("<pre class=err>boom &lt;</pre>", self.html(self.agents(a="boom <")))
+        self.assertIn("No installed agent", self.html({}))
+
+    def test_source(self) -> None:
+        with mock.patch.object(ai, "mcp_html", return_value="x") as m:
+            self.assertEqual(core.SOURCES["ai.mcp"].fn({"fresh": True}), {"html": "x"})
+        m.assert_called_once_with(True)
+        self.assertNotIn("claude.mcp", core.SOURCES)
 
 
 class Routes(unittest.TestCase):

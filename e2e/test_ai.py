@@ -2,7 +2,6 @@ import json
 import subprocess
 import threading
 import time
-import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from e2e import expect, fake
@@ -45,7 +44,7 @@ class ModelServer:
 
 
 class AiTest(OwnDashTest):
-    """Settings → AI provider on a dashboard of its own: presets, the server terminal, outside servers, errors."""
+    """Settings → AI agent on a dashboard of its own: presets, the server terminal, outside servers, errors."""
 
     def setUp(self) -> None:
         self.ai_port = free_port()
@@ -63,6 +62,11 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
         self.page.click("#aiagents .aiag[data-ag=pi]")
         expect(self.page.locator("#aisrv")).to_be_visible()
 
+    def unfold(self) -> None:
+        """Open "Command and arguments" (folded once a command is set)."""
+        expect(self.page.locator("#aiform details")).to_have_count(1)
+        self.page.evaluate("$('#aiform details').open = true")
+
     def outside(self) -> ModelServer:
         s = ModelServer(self.ai_port)
         self.addCleanup(s.close)
@@ -70,32 +74,73 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
 
     def test_presets_fill_form(self) -> None:
         self.pick_pi()
-        f = self.page.locator("#aiform")
-        expect(f.locator("input[name=cmd]")).to_have_value(
-            "sh"
-        )  # nothing saved: the first preset
-        expect(f.locator("input[name=args]")).to_have_value(
-            "-c 'echo model-up; sleep 60'"
-        )
-        expect(self.page.locator("#aiurl")).to_contain_text(
-            f"sh · http://127.0.0.1:{self.ai_port}/v1 · model local-model"
-        )
-        f.locator("[data-preset]").select_option("1")
+        f, kv = self.page.locator("#aiform"), self.page.locator("#aisrvkv")
+        expect(f.locator("details")).not_to_have_attribute("open", "")  # a command is set: folded
+        expect(f.locator("[data-preset] option")).to_have_text(["sh", "sleep · 4k context"])  # by model and context
+        expect(f.locator("[data-preset]")).to_have_value("0")  # nothing saved: the first preset
+        expect(kv.locator("li:has(.nm:text-is('Model'))")).to_contain_text("sh")
+        expect(kv.locator("li", has_text="Address")).to_contain_text(f"127.0.0.1:{self.ai_port} · model id local-model")
+        expect(kv.locator("li", has_text="Context")).to_have_count(0)
+        f.locator("[data-preset]").select_option("1")  # picking one saves it
+        expect(self.page.locator("#toasts")).to_contain_text("Saved")
+        expect(kv.locator("li", has_text="Context")).to_contain_text("4,096 tokens")
+        expect(self.page.locator(".aiag[data-ag=pi] .sub")).to_have_text("local · sleep")
+        self.unfold()
         expect(f.locator("input[name=cmd]")).to_have_value("sleep")
         expect(f.locator("input[name=args]")).to_have_value("61 -c 4096")
-        f.locator("[data-preset]").select_option("")  # the hint row: fields stay
-        expect(f.locator("input[name=cmd]")).to_have_value("sleep")
+        f.locator("input[name=args]").fill("62")
         f.locator("[data-save]").click()
-        expect(self.page.locator("#toasts")).to_contain_text("Saved")
-        expect(self.page.locator("#aiurl")).to_contain_text("sleep ·")
+        expect(f.locator("[data-preset]")).to_have_value("")  # matches no preset
+        expect(f.locator("[data-preset] option").first).to_have_text("custom (command and arguments below)")
         f.locator("[data-reset]").click()
-        expect(f.locator("input[name=cmd]")).to_have_value("sh")
+        expect(f.locator("[data-preset]")).to_have_value("0")
+
+    def test_edit_presets(self) -> None:
+        self.pick_pi()
+        self.page.locator("#aipre summary").click()
+        rows = self.page.locator("#aipre tbody tr")
+        expect(rows).to_have_count(2)  # the config's, until saved
+        rows.nth(0).locator("[data-f=name]").fill("Echo")
+        rows.nth(1).locator("[data-del]").click()
+        self.page.locator("#aipre [data-add]").click()  # the current command (the first preset)
+        rows.nth(1).locator("[data-f=name]").fill("Second")
+        rows.nth(1).locator("[data-f=args]").fill("-c 'echo two; sleep 60'")
+        self.page.wait_for_timeout(2500)  # a poll must not wipe unsaved edits
+        expect(rows.nth(1).locator("[data-f=name]")).to_have_value("Second")
+        self.page.locator("#aipre [data-psave]").click()
+        expect(self.page.locator("#toasts")).to_contain_text("Saved 2 presets")
+        expect(self.page.locator("#aiform [data-preset] option")).to_have_text(["Echo", "Second"])
+        rows.nth(0).locator("[data-del]").click()
+        rows.nth(0).locator("[data-del]").click()
+        self.page.locator("#aipre [data-psave]").click()
+        expect(self.page.locator("#toasts")).to_contain_text("Saved 0 presets")
+        expect(self.page.locator("#aipre")).to_contain_text("No presets.")
+        expect(self.page.locator("#aiform [data-preset]")).to_have_count(0)
+
+    def test_pi_options(self) -> None:
+        self.pick_pi()
+        pi = self.page.locator("#aipi")
+        expect(pi.locator("[data-lv].on")).to_have_text(["low", "high", "xhigh"])  # [pi] thinking from defaults.toml
+        pi.locator("[data-lv=low]").click()
+        pi.locator("[data-pl]").select_option("high")
+        pi.locator("[data-pa]").fill("--x 1")
+        pi.locator("[data-pisave]").click()
+        expect(self.page.locator("#toasts")).to_contain_text("pi options saved")
+        expect(pi.locator("[data-lv].on")).to_have_text(["high", "xhigh"])
+        res = self.page.evaluate("post('/agent', {kind: 'free', name: ''}).then(r => (handle(r), r))")
+        self.assertIn("Started pi", res["toast"]["title"])
+        cmd = subprocess.run(["tmux", "-L", self.d.sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
+                             capture_output=True, text=True, check=False).stdout
+        self.assertIn("--x 1 --thinking high", cmd)
+        self.page.click(".tab.fixed[data-id=settings]")  # the new tab took the page
+        self.page.click("#aiagents .aiag[data-ag=claude]")
+        expect(pi).to_be_hidden()  # pi's options only on pi's card
 
     def test_server_terminal_in_settings(self) -> None:
         self.pick_pi()
         self.page.click("#aistart")
         expect(self.page.locator("#toasts")).to_contain_text("Starting sh")
-        expect(self.page.locator("#aistate")).to_have_text("starting")
+        expect(self.page.locator("#aistate")).to_have_text("Starting")
         term = self.page.locator("#aiterm .term")
         expect(term).to_have_count(1)
         tid = self.page.evaluate("aiTid")
@@ -115,28 +160,29 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
         expect(self.page.locator("#aiterm .term")).to_have_count(1)
         expect(self.page.locator("#aistart")).to_have_text("Restart")
         self.page.click("#aistop")
-        expect(self.page.locator("#aistate")).to_have_text("stopped")
+        expect(self.page.locator("#aistate")).to_have_text("Stopped")
 
     def test_outside_server_states(self) -> None:
         s = self.outside()
         self.pick_pi()
         st = self.page.locator("#aistate")
-        expect(st).to_have_text("running (outside this dashboard)")
-        expect(self.page.locator("#aiurl")).to_contain_text("(serves m1, m2)")
+        expect(st).to_have_text("Running")
+        expect(self.page.locator("#aihint")).to_have_text("Started outside this dashboard: stop it there.")
+        expect(self.page.locator("#aisrvkv li", has_text="Serves")).to_contain_text("m1, m2")
         expect(self.page.locator("#aistart")).to_be_disabled()
         expect(self.page.locator("#aistop")).to_be_disabled()
         for mode in ("loading", "slow"):  # answers 503, or accepts and does not answer in time
             s.mode = mode
-            expect(st).to_have_text("loading (outside this dashboard)")
+            expect(st).to_have_text("Loading the model")
             s.mode = "up"
-            expect(st).to_have_text("running (outside this dashboard)")
+            expect(st).to_have_text("Running")
 
     def test_restart_with_port_taken(self) -> None:
         self.pick_pi()
         self.page.click("#aistart")
         expect(self.page.locator("#aistart")).to_have_text("Restart")
         self.outside()  # something else answers on the port now
-        expect(self.page.locator("#aistate")).to_have_text("running")
+        expect(self.page.locator("#aistate")).to_have_text("Running")
         self.page.click(
             "#aistart"
         )  # stops its own server, waits for the port, then refuses
@@ -147,6 +193,7 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
     def test_bad_arguments(self) -> None:
         self.pick_pi()
         f = self.page.locator("#aiform")
+        self.unfold()
         f.locator("input[name=args]").fill("'unterminated")
         f.locator("[data-save]").click()
         expect(self.page.locator("#toasts")).to_contain_text("Saved")
@@ -165,9 +212,6 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
         )
         expect(self.page.locator("#aiacct")).to_be_visible()
 
-    # BUG: dash/ext/ai.py aiAct() disables the agent cards; aiLoad() only redraws them when their HTML changes,
-    # so after Start (or Stop, Save, Reset) they stay disabled until the page reloads.
-    @unittest.expectedFailure
     def test_cards_enabled_after_start(self) -> None:
         self.pick_pi()
         self.page.click("#aistart")
@@ -177,6 +221,7 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
     def test_save_restarts_running_server(self) -> None:
         self.pick_pi()
         self.page.click("#aistart")
+        self.unfold()
         expect(self.page.locator("#aiform [data-save]")).to_have_text(
             "Save and restart"
         )
@@ -192,6 +237,7 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
 
     def test_pi_tab_gets_context(self) -> None:
         self.pick_pi()
+        self.unfold()
         self.page.locator("#aiform input[name=args]").fill("-c 8192")
         self.page.locator("#aiform [data-save]").click()
         expect(self.page.locator("#toasts")).to_contain_text("Saved")
@@ -225,7 +271,7 @@ class AccountTest(OwnDashTest):
         page = self.open(self.dash())
         page.click(".tab.fixed[data-id=settings]")
         expect(page.locator("#aiacct")).to_be_visible()
-        return page.locator("#aiacctkv")
+        return page.locator("#aiacctbody")
 
     def test_logged_in(self) -> None:
         kv = self.account(
@@ -243,15 +289,16 @@ class AccountTest(OwnDashTest):
             )
             + "'\n"
         )
-        for k, v in (
-            ("Account", "dev@example.com"),
-            ("Organization", "Acme"),
-            ("Plan", "max"),
-            ("Login", "claude.ai"),
-            ("Provider", "firstParty"),
-            ("Login expires", "2030"),
-        ):
-            expect(kv.locator("li", has_text=k).first).to_contain_text(v)
+        expect(kv.locator(".aibar")).to_contain_text("Logged in")
+        expect(kv.locator(".aibar")).to_contain_text("dev@example.com")
+        expect(kv.locator(".aisum")).to_contain_text("Acme · max plan")
+        expect(kv.locator(".aisum")).to_contain_text("login valid until")
+        expect(kv.locator(".aisum")).to_contain_text("2030")
+        expect(kv.page.locator(".aiag[data-ag=claude] .ast")).to_have_text("ready")
+        expect(kv.page.locator(".aiag[data-ag=claude] .sub")).to_have_text("cloud · max plan")
+        kv.locator("details summary").click()  # the rest is folded
+        for k, v in (("Login method", "claude.ai"), ("Provider", "firstParty")):
+            expect(kv.locator("li", has_text=k)).to_contain_text(v)
 
     def test_unreadable_answer(self) -> None:
         kv = self.account("#!/bin/sh\necho 'boom: no json'\nexit 3\n")

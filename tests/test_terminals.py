@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import signal
 import subprocess
@@ -310,6 +311,35 @@ class StartAgent(Base):
         p2 = mock.patch.object(tm, "agent", return_value=core.AGENTS["claude"])
         p2.start()
         self.addCleanup(p2.stop)
+        self.tools = {n: core.AGENTS[n].tools for n in ("claude", "pi")}
+        for name in self.tools:  # the MCP args have tests of their own (test_mcp_*)
+            p3 = mock.patch.object(core.AGENTS[name], "tools", None)
+            p3.start()
+            self.addCleanup(p3.stop)
+
+    def test_mcp_claude(self) -> None:
+        self.rules()
+        with mock.patch.object(core.AGENTS["claude"], "tools", self.tools["claude"]):
+            tm.start_agent("free", "", "")
+        cmd = self.spawn.call_args[0][2]
+        self.assertEqual(cmd[:2], ["claude", "--mcp-config"])
+        self.assertEqual(json.loads(cmd[2]), {"mcpServers": {"dashboard": core.MCP_SERVER}})
+        self.assertEqual(cmd[3:], ["--append-system-prompt-file", str(core.RULES), "-n", "claude"])
+
+    def test_mcp_pi(self) -> None:
+        with mock.patch.object(core.AGENTS["pi"], "tools", self.tools["pi"]):
+            tm.start_agent("free", "", "go", "pi")
+        cmd = self.spawn.call_args[0][2]
+        i = cmd.index("--dashboard-mcp")
+        self.assertEqual(cmd[i - 2 : i], ["-e", str(core.TOOLS / "templates" / "pi-mcp.ts")])
+        self.assertEqual(json.loads(cmd[i + 1]), core.MCP_SERVER)
+        self.assertEqual(cmd[-3:], ["-n", "pi", "go"])
+
+    def test_mcp_off(self) -> None:
+        with mock.patch.object(core.AGENTS["claude"], "tools", self.tools["claude"]), \
+                mock.patch.object(tm, "setting", side_effect=lambda k, d=None: ["claude"] if k == "mcp_off" else d):
+            tm.start_agent("free", "", "")
+        self.assertNotIn("--mcp-config", self.spawn.call_args[0][2])
 
     def rules(self) -> None:
         core.RULES.parent.mkdir(exist_ok=True)

@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dash.core import AGENTS, COND, ROOT, RULES, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, target, toast
+from dash.core import AGENTS, COND, MCP_SERVER, ROOT, RULES, SLUG, TOOLS, Target, agent, bump, conf, esc, hook, set_setting, setting, target, toast
 
 CONF = conf(__name__)
 TERM_BUFFER = 2_000_000  # bytes of output kept per terminal (plain-PTY tabs from before tmux)
@@ -194,6 +194,8 @@ def start_agent(kind: str, name: str, extra: str, which: str = "") -> dict:
     cmd = [*ag.cmd(title, prompt), *t.args]
     if RULES.exists():
         cmd[1:1] = [a.replace("{}", str(RULES)) for a in ag.rules]
+    if ag.tools and ag.name not in setting("mcp_off", []):  # Settings → AI agent: "Dashboard tools", on by default
+        cmd[1:1] = ag.tools(MCP_SERVER)
     for f in hook("agent_cmd"):  # e.g. ai: the local model server as the agent's provider
         cmd = f(ag.name, cmd)
     tid = spawn(title, cwd, cmd, ag.name)
@@ -483,7 +485,7 @@ HELP = [
 
 
 def header() -> str:
-    """Ask box for the active agent (picked in Settings → AI provider)."""
+    """Ask box for the active agent (picked in Settings → AI agent)."""
     ag = agent()
     ask = (
         "<form action=/agent class=hform><input type=hidden name=kind value=free>"

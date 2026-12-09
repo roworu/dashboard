@@ -85,7 +85,9 @@ class DegradedPanelTest(PageTest):
         )
 
     def test_mcp_unparsed(self) -> None:
-        expect(self.panel("claude-mcp").locator("pre.err")).to_have_text("{}")
+        # both fake agents answer "{}": a row each, with the text it could not read
+        expect(self.panel("ai-mcp").locator(".mcpag b")).to_have_text(["Claude", "pi"])
+        expect(self.panel("ai-mcp").locator("pre.err")).to_have_text(["{}", "{}"])
 
     def test_links_empty(self) -> None:
         expect(self.panel("links-links").locator("ul.links")).to_have_count(1)

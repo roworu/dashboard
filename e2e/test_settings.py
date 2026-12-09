@@ -12,7 +12,7 @@ from e2e import BIN, CODE, TMP, PageTest, browser, expect, python, write, track
 
 
 class SettingsTest(PageTest):
-    """Settings page: sections, theme, AI provider agent cards and the local server form."""
+    """Settings page: sections, theme, AI agent cards and the local server form."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -25,7 +25,7 @@ class SettingsTest(PageTest):
 
     def test_sections(self) -> None:
         titles = self.page.locator("#setpage .setsec h3")
-        for t in ("AI provider", "Page", "Tab bar", "Dashboard server", "Terminal"):
+        for t in ("AI agent", "Page", "Tab bar", "Dashboard server", "Terminal"):
             expect(titles.filter(has_text=re.compile(f"^{t}$"))).to_have_count(1)
 
     def test_theme(self) -> None:
@@ -46,8 +46,10 @@ class SettingsTest(PageTest):
             "data-ag", "claude"
         )
         expect(self.page.locator("#aiacct")).to_be_visible()
-        expect(self.page.locator("#aiacctkv")).to_contain_text("Not logged in")
-        expect(self.page.locator("#aisrv")).to_be_hidden()
+        expect(self.page.locator("#aiacctbody")).to_contain_text("Not logged in")
+        expect(self.page.locator(".aiag[data-ag=claude] .ast")).to_have_text("not logged in")  # each card says its state
+        expect(self.page.locator(".aiag[data-ag=pi] .ast")).to_have_text("server stopped")
+        expect(self.page.locator("#aisrv")).to_be_hidden()  # only the selected agent's settings
 
     def test_switch_to_pi(self) -> None:
         self.use_claude_after()
@@ -56,18 +58,38 @@ class SettingsTest(PageTest):
             "data-ag", "pi"
         )
         expect(self.page.locator("#aisrv")).to_be_visible()
-        expect(self.page.locator("#aiacct")).to_be_hidden()
-        expect(self.page.locator("#aistate")).to_have_text("stopped")  # the harness gives [ai] a free port
+        expect(self.page.locator("#aistate")).to_have_text("Stopped")  # the harness gives [ai] a free port
+        expect(self.page.locator("#aihint")).to_have_text("Set a preset or a command below.")
         expect(self.page.locator("#aistart")).to_be_disabled()  # no command yet
         self.page.click("#aiagents .aiag[data-ag=claude]")
         expect(self.page.locator("#aiagents .aiag.on")).to_have_attribute(
             "data-ag", "claude"
         )
 
+    def test_dashboard_tools_switch(self) -> None:
+        self.use_claude_after()
+        panel = self.page.locator("#aipanel")
+        expect(panel.locator("#aiph")).to_have_text("Claude settings")  # only the selected agent's settings
+        expect(self.page.locator("#aiacct")).to_be_visible()
+        expect(self.page.locator("#aisrv")).to_be_hidden()
+        ck = panel.locator("#aimcp")
+        expect(ck).to_be_checked()  # on by default
+        self.addCleanup(lambda: self.post("/ai/mcp", {"agent": "claude", "on": True}))
+        ck.click()
+        expect(self.page.locator("#toasts")).to_contain_text("Dashboard tools off for Claude")
+        expect(ck).not_to_be_checked()
+        self.page.click("#aiagents .aiag[data-ag=pi]")
+        expect(panel.locator("#aiph")).to_have_text("pi settings")
+        expect(self.page.locator("#aiacct")).to_be_hidden()
+        expect(self.page.locator("#aisrv")).to_be_visible()
+        expect(ck).to_be_checked()  # per agent
+        self.page.click("#aiagents .aiag[data-ag=claude]")
+        expect(ck).not_to_be_checked()  # kept
+
     def test_save_rejects_empty_command(self) -> None:
         self.use_claude_after()
         self.page.click("#aiagents .aiag[data-ag=pi]")
-        self.page.click("#aiform [data-save]")
+        self.page.click("#aiform [data-save]")  # no command: the fields are unfolded
         expect(self.page.locator("#toasts .toast.err")).to_contain_text(
             "Command is required"
         )
@@ -147,19 +169,22 @@ class LocalServerTest(unittest.TestCase):
     def test_start_stop(self) -> None:
         p = self.page
         self.addCleanup(lambda: p.evaluate("post('/ai/stop')"))
-        expect(p.locator("#aistate")).to_have_text("stopped")
-        expect(p.locator("#aiurl")).to_have_text("no command: set one below")
+        expect(p.locator("#aistate")).to_have_text("Stopped")
+        expect(p.locator("#aihint")).to_have_text("Set a preset or a command below.")
         p.fill("#aiform input[name=cmd]", "sleep")
         p.fill("#aiform input[name=args]", "60")
         p.click("#aiform [data-save]")
         expect(p.locator("#toasts")).to_contain_text("Saved")
-        expect(p.locator("#aiurl")).to_contain_text(f"sleep · http://127.0.0.1:{self.ai_port}/v1")
+        expect(p.locator("#aihint")).to_have_text("pi tabs need it.")
+        expect(p.locator("#aisrvkv li:has(.nm:text-is('Model'))")).to_contain_text("sleep")
+        expect(p.locator("#aisrvkv li", has_text="Address")).to_contain_text(f"127.0.0.1:{self.ai_port}")
         p.click("#aistart")
-        expect(p.locator("#aistate")).to_have_text("starting")  # runs, but never answers on the port
+        expect(p.locator("#aistate")).to_have_text("Starting")  # runs, but never answers on the port
         expect(p.locator("#aistart")).to_have_text("Restart")
+        expect(p.locator("#aiout")).to_have_attribute("open", "")  # the output unfolds on a start
         expect(p.locator("#aiterm .term")).to_have_count(1)  # its output, inside the section
         p.click("#aistop")
-        expect(p.locator("#aistate")).to_have_text("stopped")
+        expect(p.locator("#aistate")).to_have_text("Stopped")
         expect(p.locator("#aistart")).to_have_text("Start")
 
     def test_server_that_exits(self) -> None:
@@ -170,7 +195,8 @@ class LocalServerTest(unittest.TestCase):
         p.click("#aiform [data-save]")
         expect(p.locator("#toasts")).to_contain_text("Saved")
         p.click("#aistart")
-        expect(p.locator("#aistate")).to_have_text("exited")
+        expect(p.locator("#aistate")).to_have_text("Stopped with an error")
+        expect(p.locator("#aihint")).to_have_text("See the server output.")
         expect(p.locator("#aidot")).to_have_class("aidot bad")
         expect(p.locator("#aistop")).to_be_disabled()
 
@@ -178,10 +204,10 @@ class LocalServerTest(unittest.TestCase):
         p = self.page
         p.fill("#aiform input[name=cmd]", "no-such-server-e2e")
         p.click("#aiform [data-save]")
-        expect(p.locator("#aiurl")).to_have_text("no-such-server-e2e is not installed")
+        expect(p.locator("#aihint")).to_have_text("no-such-server-e2e is not installed")
         expect(p.locator("#aistart")).to_be_disabled()
         p.click("#aiform [data-reset]")
-        expect(p.locator("#aiurl")).to_have_text("no command: set one below")
+        expect(p.locator("#aihint")).to_have_text("Set a preset or a command below.")
 
 
 def free_port() -> int:

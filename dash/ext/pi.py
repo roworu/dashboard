@@ -1,6 +1,8 @@
 """pi: a coding agent for terminal tabs (pi-coding-agent). It runs as `node`, so tmux sees that command."""
 
-from dash.core import Agent, conf
+import json
+
+from dash.core import ROOT, TOOLS, Agent, conf, run
 
 CONF = conf(__name__)
 # Busy/ask screens not checked yet (no model was set up): set `busy` and `ask` regexes in [pi] once seen.
@@ -16,4 +18,21 @@ AGENT = Agent(
     color="#22d3ee",
     resume=("--continue",),
     rules=("--append-system-prompt", "{}"),
+    tools=lambda s: ["-e", str(TOOLS / "templates" / "pi-mcp.ts"), "--dashboard-mcp", json.dumps(s)],  # registerMcpServer, this session only
 )
+
+
+def mcp_servers() -> list[dict] | str:
+    """MCP servers from `pi mcp list --json` (it exits 1 when one is down, so the code says nothing)."""
+    _, raw = run(["pi", "mcp", "list", "--json"], ROOT, timeout=90)
+    try:
+        servers = json.loads(raw[raw.find("{"):])["servers"] if "{" in raw else None
+    except (ValueError, KeyError, TypeError):
+        servers = None
+    if servers is None:
+        return raw if "No MCP servers" not in raw else []
+    return [{"name": s["name"], "ok": s.get("state") == "connected",
+             "detail": s.get("error") or f"{s.get('state')}, {len(s.get('tools', []))} tools ({s.get('scope')})"} for s in servers]
+
+
+AGENT.mcp = mcp_servers

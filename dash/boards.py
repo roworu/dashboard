@@ -31,10 +31,15 @@ def defaults() -> list[dict]:
     ]
 
 
+RENAMED = {"claude.mcp": "ai.mcp"}  # sources that moved: saved panels follow them
+
+
 def load() -> list[dict]:
     """Saved boards, else the defaults."""
     try:
         boards = json.loads(FILE.read_text())["boards"]
+        for p in (p for b in boards for p in b["panels"]) if valid(boards) else ():
+            p["src"] = RENAMED.get(p["src"], p["src"])
         return boards if valid(boards) else defaults()
     except (OSError, ValueError, KeyError, TypeError):
         return defaults()
