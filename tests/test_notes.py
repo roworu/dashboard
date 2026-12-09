@@ -56,6 +56,18 @@ class Notes(Base):
         self.assertIn(f"{D}/how-it-works.md  Says how.", notes.note_list())
         self.assertEqual(notes.note_list(repo="r"), "no pages")
 
+    def test_search(self) -> None:
+        notes.task_new("Fix it", body="- [ ] check the login Token flow\n")
+        notes.note_new("Login", body="How login works.\n\nToken lives in a cookie.\n")
+        out = notes.search("token LOGIN")
+        self.assertTrue(out.startswith(f"page {D}/login.md  Login\n    How login works.\n    Token lives in a cookie."), out)  # title hit ranks first
+        self.assertIn("task #1 todo", out)
+        self.assertNotIn("page", notes.search("token", kind="task"))
+        self.assertEqual(notes.search("token cookie", kind="task"), "nothing found")
+        self.assertEqual(notes.search("token", repo="r"), "nothing found")
+        with self.assertRaisesRegex(notes.Fail, "empty query"):
+            notes.search(" ")
+
     def test_check(self) -> None:
         self.write(f"{T}/open/old.md", "# Old\n\n- [ ] x\n")
         self.write(f"{T}/open/2026-01-01_t.md", "---\nid: 4\nstatus: weird\n---\n# T\n\nno steps\n")

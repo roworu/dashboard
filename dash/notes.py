@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-from dash.core import CHECK, ROOT
+from dash.core import CHECK, ROOT, clean
 from dash.ext import work
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}_[a-z0-9-]+\.md")
@@ -83,6 +83,27 @@ def note_list(repo: str | None = None) -> str:
     return "\n".join(
         f"{d['path']}  {d['summary']}" for d in work.docs_json() if d["ext"] == ".md" and (repo is None or d["scope"] == repo)
     ) or "no pages"
+
+
+def search(query: str, repo: str | None = None, kind: str = "", limit: int = 20) -> str:
+    """Tasks (done ones too) and pages holding every word of query, best first, with the lines that match."""
+    words = query.lower().split()
+    if not words:
+        raise Fail("empty query")
+    found = [("task", f"#{it['id']} {it['state']}" if it["id"] else it["state"], it) for it in work.items_json()] if kind != "note" else []
+    found += [("page", "", d) for d in work.docs_json() if d["ext"] == ".md"] if kind != "task" else []
+    hits = []
+    for k, info, x in found:
+        if (repo is None or x["scope"] == repo) and all(w in x["text"] for w in words):
+            score = sum(10 * x["title"].lower().count(w) + x["text"].count(w) for w in words)
+            hits.append((-score, k, info, x))
+    out = []
+    for _, k, info, x in sorted(hits, key=lambda h: h[0])[:limit]:
+        lines = [l.strip()[:160] for l in clean((ROOT / x["path"]).read_text(errors="replace")).splitlines()
+                 if any(w in l.lower() for w in words) and not l.startswith("# ")]
+        out.append(" ".join(filter(None, (k, info, x["path"]))) + f"  {x['title']}" + "".join(f"\n    {l}" for l in lines[:3]))
+    more = f"\n({len(hits) - limit} more)" if len(hits) > limit else ""
+    return "\n".join(out) + more if out else "nothing found"
 
 
 def note_new(title: str, repo: str = "", tags: str = "", body: str = "") -> str:

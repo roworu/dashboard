@@ -22,7 +22,7 @@ class Reply(unittest.TestCase):
 
     def test_tools(self) -> None:
         tools = mcp.reply({"id": 2, "method": "tools/list"})["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["task_list", "task_new", "task_status", "note_list", "note_new", "check"])
+        self.assertEqual([t["name"] for t in tools], ["task_list", "task_new", "task_status", "note_list", "note_new", "search", "check"])
         new = next(t for t in tools if t["name"] == "task_new")["inputSchema"]
         self.assertEqual(new["required"], ["title"])
         self.assertEqual(new["properties"]["status"]["enum"], ["backlog", "todo", "doing"])
@@ -56,6 +56,8 @@ class Call(unittest.TestCase):
             ("task_status", {"task": "#3", "state": "done"}, "task_status", ("#3", "done")),
             ("note_list", {"repo": "x"}, "note_list", ("x",)),
             ("note_new", {"title": "P"}, "note_new", ("P", "r", "", "")),
+            ("search", {"query": "q"}, "search", ("q", None, "")),  # all scopes by default
+            ("search", {"query": "q", "repo": "", "kind": "task"}, "search", ("q", "", "task")),
             ("check", {"fix": True}, "check", (True,)),
         ]
         for name, args, fn, want in cases:

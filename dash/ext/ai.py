@@ -267,13 +267,16 @@ def agent_cmd(name: str, cmd: list[str]) -> list[str]:
 
 
 def mcp_servers(fresh: bool = False) -> dict:
-    """MCP servers of each installed agent that lists them (web/ai.js draws them). The agents are asked at once (each CLI is slow)."""
+    """MCP servers of each installed agent that lists them (web/ai.js draws them), and whether its tabs get the dashboard's own one.
+    The agents are asked at once (each CLI is slow). The dashboard server is passed per tab, so the CLIs do not list it."""
     ags = [a for a in AGENTS.values() if a.mcp and installed(a.name)]
     if not ags:
         return {"empty": "No installed agent lists MCP servers."}
     with ThreadPoolExecutor(len(ags)) as ex:
         res = list(ex.map(lambda a: cached(f"mcp:{a.name}", a.mcp, fresh), ags))
-    return {"agents": [{"label": a.label} | ({"error": r} if isinstance(r, str) else {"servers": r}) for a, r in zip(ags, res)]}
+    off = setting("mcp_off", [])
+    return {"agents": [{"label": a.label} | ({"dashboard": a.name not in off} if a.tools else {})
+                       | ({"error": r} if isinstance(r, str) else {"servers": r}) for a, r in zip(ags, res)]}
 
 
 SOURCES = {

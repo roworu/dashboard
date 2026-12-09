@@ -1,8 +1,11 @@
-// MCP view: {agents: [{label, servers: [{name, ok, detail}] or error}]} (ai.mcp_servers). Settings: the agent cards, its dashboard
+// MCP view: {agents: [{label, dashboard?, servers: [{name, ok, detail}] or error}]} (ai.mcp_servers). Settings: the agent cards, its dashboard
 // tools, the Claude account or the local model server (start, stop, preset, command, presets, pi options), from /ai/status.
 PATHS.mcp = 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z';
 VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw: d => head(ic('mcp') + 'MCP servers')
   + d.agents.map(a => `<div class=row><div class=main><div class=top><b class=name>${esc(a.label)}</b>`
+    + (a.dashboard === undefined ? '' : `<span class="badge own${a.dashboard ? '' : ' off'}" title="${a.dashboard
+      ? 'built in: the dashboard adds it to each new agent tab (tasks, pages, search); turn it off in Settings'
+      : 'built in, off for this agent: turn it on in Settings'}">${ic('spark')}dashboard · built in${a.dashboard ? '' : ' · off'}</span><span class=sep></span>`)
     + (a.error !== undefined ? `</div><pre class=err>${esc(a.error)}</pre>`
       : (a.servers.map(s => badge(s.ok ? 'ok' : 'dim', (s.ok ? '● ' : '○ ') + esc(s.name), s.detail)).join('') || '<span class=dim>none</span>') + '</div>')
     + '</div></div>').join('')});

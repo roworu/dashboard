@@ -56,7 +56,7 @@ answer may be `{error}`.
 | source | shape |
 |---|---|
 | `links.links` | `{items: [{icon, name, url, note}]}` |
-| `ai.mcp` | `{agents: [{label, servers: [{name, ok, detail}]} or {label, error}]}` |
+| `ai.mcp` | `{agents: [{label, dashboard?, servers: [{name, ok, detail}]} or {label, dashboard?, error}]}`; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
 | `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 

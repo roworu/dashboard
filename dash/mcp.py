@@ -31,6 +31,10 @@ TOOLS = {
     "note_new": ("Write a new knowledge base page (one per topic) and link it from home; returns its path.",
                  {"title": {"type": "string"}, "body": {"type": "string", "description": "markdown under the title; the first line says what the page is about"},
                   "tags": TAGS, "repo": REPO}, ["title"]),
+    "search": ("Search tasks (done ones too) and pages for all the words of a query, best first; shows matching lines.",
+               {"query": {"type": "string", "description": "words, any case; each must appear"},
+                "kind": {"type": "string", "enum": ["task", "note"], "description": "only tasks or only pages; default both"},
+                "repo": REPO | {"description": "a repo name, \"\" for the workspace; default \"*\": all"}}, ["query"]),
     "check": ("Find format problems in all tasks and pages; fix repairs dates, status lines, task numbers and links from home.",
               {"fix": {"type": "boolean"}}, []),
 }
@@ -53,6 +57,7 @@ def run(name: str, a: dict) -> str:
         "task_status": lambda: notes.task_status(s("task"), s("state")),
         "note_list": lambda: notes.note_list(scope),
         "note_new": lambda: notes.note_new(s("title"), repo, s("tags"), s("body")),
+        "search": lambda: notes.search(s("query"), None if a.get("repo", "*") == "*" else a["repo"], s("kind")),
         "check": lambda: notes.check(bool(a.get("fix"))),
     }[name]()
 

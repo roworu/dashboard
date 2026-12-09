@@ -642,6 +642,14 @@ class Mcp(unittest.TestCase):
         d = self.data(self.agents(a=fs, b=[], c=[{"name": "hidden", "ok": True, "detail": ""}]))
         self.assertEqual(d, {"agents": [{"label": "A", "servers": fs}, {"label": "B", "servers": []}]})  # c is not installed
 
+    def test_dashboard(self) -> None:
+        ags = self.agents(a=[], b="boom")
+        for ag in ags.values():
+            ag.tools = lambda s: []
+        with mock.patch.object(ai, "setting", return_value=["b"]):
+            d = self.data(ags)
+        self.assertEqual(d["agents"], [{"label": "A", "dashboard": True, "servers": []}, {"label": "B", "dashboard": False, "error": "boom"}])
+
     def test_error_and_none(self) -> None:
         self.assertEqual(self.data(self.agents(a="boom")), {"agents": [{"label": "A", "error": "boom"}]})
         self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
