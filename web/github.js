@@ -1,7 +1,7 @@
 // PRs view: {user, want, groups: [{key, label, prs, hidden}], agent, code} or {gh_error} (github.prs_data); a search for any PR;
 // "Involving me" rows that changed since you last looked stand out (localStorage 'prSeen'). PR agent tabs get a PR bar.
 PATHS.prs = 'M18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM13 6h3a2 2 0 0 1 2 2v7M6 9v12';
-const PR_ST = {open: ['#16a34a', 'open'], draft: ['#78716c', 'draft'], merged: ['#8250df', 'merged'], closed: ['#dc2626', 'closed']};
+const PR_ST = {open: ['var(--ok)', 'open'], draft: ['var(--muted)', 'draft'], merged: ['var(--merged)', 'merged'], closed: ['var(--bad)', 'closed']};
 const REVIEW = {APPROVED: ['ok', '✓ approved'], CHANGES_REQUESTED: ['bad', '✗ changes requested'], REVIEW_REQUIRED: ['warn', '○ needs review']};
 let prChanged = {}, prQ = '', prFound = '';  // name -> what changed; the search and its result
 function prRow(p, d, mine = false) {

@@ -33,7 +33,7 @@ session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
 # subagents = "..."  # regex on its screen; each matching line is a running subagent (the tab shows "waiting on N agents")
 
 [pi]
-# busy = "..."  # not known yet: pi tabs show no working/asking state until set
+# busy = '^─+ [\u2800-\u28ff] \S'  # the screen while it works: the spinner in the editor's top border
 # args = ["--thinking", "high"]
 # Tabs on the local model server (Settings → AI agent) get these over the dashboard's own; thinking (and a default
 # level and extra arguments) can also be set there, which wins over this:

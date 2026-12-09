@@ -1,7 +1,7 @@
 /* links */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:8px 0}
-.lcard{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:9px;color:var(--text)}
-.lcard:hover{background:var(--hover);text-decoration:none;border-color:var(--accent)}
+.lcard{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:var(--R);color:var(--text)}
+.lcard:hover{background:var(--hover);text-decoration:none}
 .lcard img{width:22px;height:22px}
 .lcard>span{display:flex;flex-direction:column;min-width:0}
 .lcard .dim{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

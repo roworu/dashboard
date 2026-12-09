@@ -12,7 +12,19 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import e2e
-from e2e import BIN, CODE, HOME, TMP, WS, PageTest, browser, expect, python, track, write
+from e2e import (
+    BIN,
+    CODE,
+    HOME,
+    TMP,
+    WS,
+    PageTest,
+    browser,
+    expect,
+    python,
+    track,
+    write,
+)
 from e2e.test_terminals import WAIT, TermTest, server_starts
 
 MCP_AUTH = 'case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac'
@@ -67,7 +79,11 @@ class ScreenTest(TermTest):
         expect(self.tab(tid).locator(".tdot")).to_have_class(re.compile(r"\bbusy\b"))
         self.type_line(tid, "sub")
         self.wait_state(tid, "waiting on 2 agents, 1 shell")  # "● main" is not one
-        self.type_line(tid, "noshell")
+        self.type_line(
+            tid, "noshell"
+        )  # the fake clears its screen on each line: list the subagents again
+        self.wait_state(tid, "idle")
+        self.type_line(tid, "sub")
         self.wait_state(tid, "waiting on 2 agents")
         self.type_line(tid, "clear")
         self.wait_state(tid, "idle")
@@ -110,7 +126,9 @@ class KeyTest(TermTest):
         self.type_line(tid, "cat -v")
         self.page.keyboard.press("Shift+Enter")
         self.wait_screen(tid, "^[")
-        self.page.evaluate("addEventListener('keydown', e => { if (e.code === 'Digit1') window.altPrevented = e.defaultPrevented; })")
+        self.page.evaluate(
+            "addEventListener('keydown', e => { if (e.code === 'Digit1') window.altPrevented = e.defaultPrevented; })"
+        )
         self.page.keyboard.press("Alt+Digit1")  # Firefox on Linux: its own tab 1
         self.assertIs(self.page.evaluate("window.altPrevented"), False)
         self.page.keyboard.press("Alt+KeyX")  # other Alt keys still reach the terminal
@@ -122,11 +140,15 @@ class KeyTest(TermTest):
         self.wait_screen(tid, "after-5")
 
     def test_copy(self) -> None:
-        self.ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.srv.url)
+        self.ctx.grant_permissions(
+            ["clipboard-read", "clipboard-write"], origin=self.srv.url
+        )
         tid = self.open_new()
         self.type_line(tid, "echo copy-me-$((7*6))")
         self.wait_screen(tid, "copy-me-42")
-        has = "async () => (await navigator.clipboard.readText()).includes('copy-me-42')"
+        has = (
+            "async () => (await navigator.clipboard.readText()).includes('copy-me-42')"
+        )
         self.page.evaluate("id => terms[id].term.selectAll()", tid)
         self.page.wait_for_function(has)  # selecting copies
         self.page.evaluate("navigator.clipboard.writeText('other')")
@@ -158,7 +180,9 @@ class TermSettingsTest(TermTest):
         self.assertEqual(self.opt(tid, "theme.background"), "#002b36")
         self.assertEqual(self.opt(tid, "cursorStyle"), "bar")
         self.assertEqual(self.opt(tid, "lineHeight"), 1)
-        saved = json.loads(self.page.evaluate("localStorage.getItem('liteSettings')"))["term"]
+        saved = json.loads(self.page.evaluate("localStorage.getItem('liteSettings')"))[
+            "term"
+        ]
         self.assertEqual((saved["size"], saved["theme"]), (16, "solarized-dark"))
         self.page.reload()
         expect(self.field("size")).to_have_value("16")
@@ -170,9 +194,9 @@ class TermSettingsTest(TermTest):
         tid = self.open_new()
         self.page.click("#bar a[data-v=settings]")
         self.page.select_option("[data-set=theme]", "dark")
-        self.assertEqual(self.opt(tid, "theme.background"), "#111114")
+        self.assertEqual(self.opt(tid, "theme.background"), "#1f1f22")
         self.page.select_option("[data-set=theme]", "light")
-        self.assertEqual(self.opt(tid, "theme.background"), "#fdfdfc")
+        self.assertEqual(self.opt(tid, "theme.background"), "#ffffff")
         self.page.select_option("[data-set=theme]", "")
 
 
@@ -180,15 +204,24 @@ class ClaudeInfoTest(PageTest):
     """The MCP view and the Claude account in Settings, from the fake `claude mcp list` / `claude auth status`."""
 
     def test_mcp(self) -> None:
-        self.addCleanup(lambda: self.page.evaluate("fetch('/data?src=ai.mcp&fresh=1')"))  # later tests see the plain fake
-        self.fake("claude", fake_claude(mcp="claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ✓ Connected\n"
-                                            "fs: npx -y mcp-fs - ✓ Connected\n"
-                                            "jira: https://jira.example/mcp - ✗ Failed to connect\n"
-                                            "Checking MCP server health…"))
+        self.addCleanup(
+            lambda: self.page.evaluate("fetch('/data?src=ai.mcp&fresh=1')")
+        )  # later tests see the plain fake
+        self.fake(
+            "claude",
+            fake_claude(
+                mcp="claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ✓ Connected\n"
+                "fs: npx -y mcp-fs - ✓ Connected\n"
+                "jira: https://jira.example/mcp - ✗ Failed to connect\n"
+                "Checking MCP server health…"
+            ),
+        )
         self.page.click("#bar a[data-v=mcp]")
         self.page.click("#bar [data-refresh]")
         row = self.page.locator("#view .row", has_text="Claude")
-        expect(row.locator(".badge.ok", has_text="Gmail")).to_be_visible(timeout=WAIT)  # "claude.ai " is cut
+        expect(row.locator(".badge.ok", has_text="Gmail")).to_be_visible(
+            timeout=WAIT
+        )  # "claude.ai " is cut
         expect(row.locator(".badge.ok", has_text="fs")).to_be_visible()
         expect(row.locator(".badge.dim", has_text="jira")).to_be_visible()
 
@@ -201,11 +234,29 @@ class ClaudeInfoTest(PageTest):
         return self.page.locator(".aipanel")
 
     def test_account_logged_in(self) -> None:
-        p = self.account(json.dumps({"loggedIn": True, "email": "dev@example.com", "orgName": "Acme", "subscriptionType": "max",
-                                     "authMethod": "claude.ai", "apiProvider": "firstParty", "loginExpiresAt": "2027-01-02T03:04:05Z"}))
-        for k, v in (("Logged in", "dev@example.com"), ("Organization", "Acme"), ("Plan", "max"), ("Login method", "claude.ai")):
+        p = self.account(
+            json.dumps(
+                {
+                    "loggedIn": True,
+                    "email": "dev@example.com",
+                    "orgName": "Acme",
+                    "subscriptionType": "max",
+                    "authMethod": "claude.ai",
+                    "apiProvider": "firstParty",
+                    "loginExpiresAt": "2027-01-02T03:04:05Z",
+                }
+            )
+        )
+        for k, v in (
+            ("Logged in", "dev@example.com"),
+            ("Organization", "Acme"),
+            ("Plan", "max"),
+            ("Login method", "claude.ai"),
+        ):
             expect(p.locator("tr", has_text=k)).to_contain_text(v)
-        expect(self.page.locator(".aiag[data-aiag=claude]")).to_contain_text("cloud · max plan")
+        expect(self.page.locator(".aiag[data-aiag=claude]")).to_contain_text(
+            "cloud · max plan"
+        )
 
     def test_account_not_json(self) -> None:
         p = self.account("Error: not logged in")
@@ -216,8 +267,13 @@ class ClaudeInfoTest(PageTest):
 class OutsideTest(TermTest):
     """Agent sessions running outside any dashboard: a count in the bar, its menu moves one into a tab here."""
 
-    def session(self, argv0: str = "claude", status: str = "idle", ignore_term: bool = False,
-                json_file: bool = True) -> tuple[subprocess.Popen, str, str]:
+    def session(
+        self,
+        argv0: str = "claude",
+        status: str = "idle",
+        ignore_term: bool = False,
+        json_file: bool = True,
+    ) -> tuple[subprocess.Popen, str, str]:
         """A process named argv0 on a terminal of its own; with json_file, a Claude session file for it."""
         name = f"out-{uuid.uuid4().hex[:6]}"
         cwd = WS / name
@@ -225,8 +281,19 @@ class OutsideTest(TermTest):
         self.addCleanup(shutil.rmtree, cwd, ignore_errors=True)
         master, slave = os.openpty()
         trap = "trap '' TERM; " if ignore_term else ""
-        p = subprocess.Popen(["setsid", "-c", "bash", "-c", f"{trap}exec -a {argv0} sleep 600"],  # -c: the PTY is its terminal
-                             stdin=slave, stdout=slave, stderr=slave, cwd=cwd)
+        p = subprocess.Popen(
+            [
+                "setsid",
+                "-c",
+                "bash",
+                "-c",
+                f"{trap}exec -a {argv0} sleep 600",
+            ],  # -c: the PTY is its terminal
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=cwd,
+        )
         os.close(slave)
 
         def end() -> None:
@@ -239,26 +306,45 @@ class OutsideTest(TermTest):
         sid = f"e2e-{uuid.uuid4().hex[:8]}"
         if json_file:
             now = int(time.time() * 1000)
-            f = write(HOME / ".claude" / "sessions" / f"{p.pid}.json",
-                      json.dumps({"pid": p.pid, "sessionId": sid, "kind": "interactive", "name": name, "status": status,
-                                  "cwd": str(cwd), "startedAt": now - 60_000, "updatedAt": now}))
+            f = write(
+                HOME / ".claude" / "sessions" / f"{p.pid}.json",
+                json.dumps(
+                    {
+                        "pid": p.pid,
+                        "sessionId": sid,
+                        "kind": "interactive",
+                        "name": name,
+                        "status": status,
+                        "cwd": str(cwd),
+                        "startedAt": now - 60_000,
+                        "updatedAt": now,
+                    }
+                ),
+            )
             self.addCleanup(f.unlink, missing_ok=True)
         else:
             sid = f"{argv0}:{p.pid}"
         return p, name, sid
 
     def row(self, name: str):
-        return self.page.locator("#menu .orow", has=self.page.locator(f"b:text-is('{name}')"))
+        return self.page.locator(
+            "#menu .orow", has=self.page.locator(f"b:text-is('{name}')")
+        )
 
     def open_list(self, name: str) -> None:
         """Open the bar's outside menu once it lists name (polled every 5 s)."""
-        self.page.wait_for_function("n => outs.some(s => s.name === n)", arg=name, timeout=WAIT)
+        self.page.wait_for_function(
+            "n => outs.some(s => s.name === n)", arg=name, timeout=WAIT
+        )
         self.page.click("[data-outs]")
         expect(self.row(name)).to_be_visible()
 
     def test_list_and_move(self) -> None:
         """Junk session files are skipped; Move stops it there and resumes it in a tab."""
-        for junk, text in (("junk.json", "{not json"), ("nopid.json", '{"kind": "interactive"}')):
+        for junk, text in (
+            ("junk.json", "{not json"),
+            ("nopid.json", '{"kind": "interactive"}'),
+        ):
             f = write(HOME / ".claude" / "sessions" / junk, text)
             self.addCleanup(f.unlink, missing_ok=True)
         p, name, sid = self.session()
@@ -270,7 +356,9 @@ class OutsideTest(TermTest):
         self.wait_screen(tid, "fake-agent")
         self.assertIn(f"--resume {sid}", self.screen(tid))
         expect(self.tab(tid)).to_contain_text(name, timeout=WAIT)
-        self.page.wait_for_function("n => !outs.some(s => s.name === n)", arg=name, timeout=WAIT)
+        self.page.wait_for_function(
+            "n => !outs.some(s => s.name === n)", arg=name, timeout=WAIT
+        )
 
     def test_move_busy_asks_first(self) -> None:
         p, name, sid = self.session(status="busy")
@@ -307,14 +395,20 @@ class OutsideTest(TermTest):
         q, name, _ = self.session(ignore_term=True)
         self.open_list(name)
         self.row(name).locator("[data-move]").click()
-        expect(self.page.locator("#msg")).to_contain_text("Session did not stop", timeout=WAIT)
+        expect(self.page.locator("#msg")).to_contain_text(
+            "Session did not stop", timeout=WAIT
+        )
         self.assertIsNone(q.poll())
 
     def test_unknown_agent_and_session(self) -> None:
         self.page.evaluate("post('/agent/use', {agent: 'nope'}).then(handle)")
         expect(self.page.locator("#msg")).to_contain_text("unknown agent: nope")
-        self.page.evaluate("post('/agent', {kind: 'claude-session', name: 'no-such-sid'}).then(handle)")
-        expect(self.page.locator("#msg")).to_contain_text("unknown session: no-such-sid")
+        self.page.evaluate(
+            "post('/agent', {kind: 'claude-session', name: 'no-such-sid'}).then(handle)"
+        )
+        expect(self.page.locator("#msg")).to_contain_text(
+            "unknown session: no-such-sid"
+        )
 
 
 class UpdatedTest(TermTest):
@@ -444,7 +538,9 @@ class PlainTest(TermTest):
         self.menu(tid, "Rename")
         expect(self.tab(tid)).to_contain_text("plainy")
         self.type_line(tid, "exit 3")
-        expect(self.tab(tid).locator(".tdot")).to_have_class(re.compile(r"\bdone\b"), timeout=WAIT)
+        expect(self.tab(tid).locator(".tdot")).to_have_class(
+            re.compile(r"\bdone\b"), timeout=WAIT
+        )
         self.wait_screen(tid, "[exited with code 3]")
         self.tab(tid).locator(".tclose").click()  # done: closes without asking
         expect(self.tab(tid)).to_have_count(0)
@@ -462,7 +558,10 @@ class PlainTest(TermTest):
 
     def test_big_output(self) -> None:
         tid = self.open_new()
-        self.type_line(tid, "head -c 2200000 /dev/zero | tr '\\0' y | fold -w 100; echo big-$((3*3))")  # past the 2 MB buffer
+        self.type_line(
+            tid,
+            "head -c 2200000 /dev/zero | tr '\\0' y | fold -w 100; echo big-$((3*3))",
+        )  # past the 2 MB buffer
         self.wait_screen(tid, "big-9", timeout=60_000)
 
     def test_survives_restart(self) -> None:
@@ -470,17 +569,30 @@ class PlainTest(TermTest):
         pid = self.pid(tid)
         gone = self.open_new()
         self.type_line(gone, "exit 4")
-        expect(self.tab(gone).locator(".tdot")).to_have_class(re.compile(r"\bdone\b"), timeout=WAIT)
+        expect(self.tab(gone).locator(".tdot")).to_have_class(
+            re.compile(r"\bdone\b"), timeout=WAIT
+        )
         starts = self.log.read_text().count("http://127.0.0.1:")
-        self.page.evaluate("window.__hello = 0; es.addEventListener('hello', () => __hello++)")
-        self.assertEqual(self.post("/reload")["toast"]["title"], "Restarting dashboard…")
+        self.page.evaluate(
+            "window.__hello = 0; es.addEventListener('hello', () => __hello++)"
+        )
+        self.assertEqual(
+            self.post("/reload")["toast"]["title"], "Restarting dashboard…"
+        )
         end = time.time() + 30
-        while self.log.read_text().count("http://127.0.0.1:") == starts and time.time() < end:
+        while (
+            self.log.read_text().count("http://127.0.0.1:") == starts
+            and time.time() < end
+        ):
             time.sleep(0.2)  # the new process prints its address once it serves
         self.page.wait_for_function("__hello > 0", timeout=WAIT)
         self.tab(tid).click()
-        self.assertEqual(self.pid(tid), pid)  # the same shell, handed over to the new process
-        expect(self.tab(gone).locator(".tdot")).to_have_class(re.compile(r"\bdone\b"), timeout=WAIT)  # an exited tab stays exited
+        self.assertEqual(
+            self.pid(tid), pid
+        )  # the same shell, handed over to the new process
+        expect(self.tab(gone).locator(".tdot")).to_have_class(
+            re.compile(r"\bdone\b"), timeout=WAIT
+        )  # an exited tab stays exited
 
 
 class PlainStopTest(unittest.TestCase):
@@ -519,4 +631,3 @@ class PlainStopTest(unittest.TestCase):
         while any(alive(p) for p in shells) and time.time() < end:
             time.sleep(0.1)
         self.assertFalse([p for p in shells if alive(p)])
-

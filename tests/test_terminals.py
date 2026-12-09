@@ -315,21 +315,33 @@ class StartAgent(Base):
             tm.start_agent("free", "", "")
         cmd = self.spawn.call_args[0][2]
         self.assertEqual(cmd[:2], ["claude", "--mcp-config"])
-        self.assertEqual(json.loads(cmd[2]), {"mcpServers": {"dashboard": core.MCP_SERVER}})
-        self.assertEqual(cmd[3:], ["--append-system-prompt-file", str(core.RULES), "-n", "claude"])
+        self.assertEqual(
+            json.loads(cmd[2]), {"mcpServers": {"dashboard": core.MCP_SERVER}}
+        )
+        self.assertEqual(
+            cmd[3:], ["--append-system-prompt-file", str(core.RULES), "-n", "claude"]
+        )
 
     def test_mcp_pi(self) -> None:
         with mock.patch.object(core.AGENTS["pi"], "tools", self.tools["pi"]):
             tm.start_agent("free", "", "go", "pi")
         cmd = self.spawn.call_args[0][2]
         i = cmd.index("--dashboard-mcp")
-        self.assertEqual(cmd[i - 2 : i], ["-e", str(core.TOOLS / "templates" / "pi-mcp.ts")])
+        self.assertEqual(
+            cmd[i - 2 : i], ["-e", str(core.TOOLS / "templates" / "pi-mcp.ts")]
+        )
         self.assertEqual(json.loads(cmd[i + 1]), core.MCP_SERVER)
         self.assertEqual(cmd[-3:], ["-n", "pi", "go"])
 
     def test_mcp_off(self) -> None:
-        with mock.patch.object(core.AGENTS["claude"], "tools", self.tools["claude"]), \
-                mock.patch.object(tm, "setting", side_effect=lambda k, d=None: ["claude"] if k == "mcp_off" else d):
+        with (
+            mock.patch.object(core.AGENTS["claude"], "tools", self.tools["claude"]),
+            mock.patch.object(
+                tm,
+                "setting",
+                side_effect=lambda k, d=None: ["claude"] if k == "mcp_off" else d,
+            ),
+        ):
             tm.start_agent("free", "", "")
         self.assertNotIn("--mcp-config", self.spawn.call_args[0][2])
 
@@ -366,7 +378,9 @@ class StartAgent(Base):
         self.assertEqual(cmd[0], "/usr/bin/env")
         self.assertTrue(cmd[1].startswith("DASHBOARD_AI="))
         i = cmd.index("pi")
-        self.assertEqual(cmd[-5:], ["--append-system-prompt", str(core.RULES), "-n", "pi", "go"])
+        self.assertEqual(
+            cmd[-5:], ["--append-system-prompt", str(core.RULES), "-n", "pi", "go"]
+        )
         self.assertLess(i, cmd.index("--append-system-prompt"))
 
     def test_no_rules_file(self) -> None:
@@ -718,16 +732,20 @@ class Status(Base):
         )
         self.assertTrue(re.search(c.ask, "  ❯ 1. Yes", re.MULTILINE))
         self.assertFalse(re.search(c.busy, "> type here", re.MULTILINE))
-        self.assertEqual((p.busy, p.ask), ("", ""))
+        self.assertTrue(re.search(p.busy, "x\n── ⠋ Working ────", re.MULTILINE))
+        self.assertFalse(re.search(p.busy, "──────────\n/tmp/proj", re.MULTILINE))
+        self.assertEqual(p.ask, "")
         self.assertEqual(p.commands, ("node", "pi"))
 
     def test_claude_regexes_line_start(self) -> None:
         import re
 
         c = core.AGENTS["claude"]
-        on = lambda rx, s: bool(re.search(rx, s, re.MULTILINE))  # noqa: E731
+        on = lambda rx, s: bool(re.search(rx, s, re.MULTILINE))
         self.assertTrue(on(c.busy, "out\n✻ Thinking… (1s)"))
-        self.assertFalse(on(c.busy, "log: ✻ Thinking… (1s)"))  # the same words in output do not count
+        self.assertFalse(
+            on(c.busy, "log: ✻ Thinking… (1s)")
+        )  # the same words in output do not count
         self.assertTrue(on(c.ask, "  Do you want to proceed?"))
         self.assertTrue(on(c.ask, "❯ 2. No"))
         self.assertFalse(on(c.ask, "diff: Do you want to"))
@@ -796,7 +814,9 @@ class Events(Base):
         self.assertEqual(msgs["size"], {"id": 1, "cols": 80, "rows": 24})
         self.assertEqual(msgs["status"]["st"], "busy")
         t.subagents = 2
-        self.assertEqual(dict(tm.term_events(sent, exited, status, sizes))["status"]["subagents"], 2)
+        self.assertEqual(
+            dict(tm.term_events(sent, exited, status, sizes))["status"]["subagents"], 2
+        )
         t.code = 2
         self.assertEqual(
             tm.term_events(sent, exited, status, sizes),
@@ -816,7 +836,10 @@ class Events(Base):
         t.start, t.buf = 5, bytearray(b"xyz")
         msgs = dict(
             tm.term_events(
-                sent, set(), {1: (t.status, t.cmd, t.path, t.shells, t.subagents, t.name)}, {}
+                sent,
+                set(),
+                {1: (t.status, t.cmd, t.path, t.shells, t.subagents, t.name)},
+                {},
             )
         )
         self.assertEqual(base64.b64decode(msgs["out"]["b64"]), b"xyz")
@@ -946,7 +969,10 @@ class State(Base):
         self.add(tid=1, pid=11)
         self.add(tid=2, pid=12, session="tab-2")
         self.add(tid=3, pid=13, code=0)
-        with mock.patch.object(tm, "tmux") as tx, mock.patch.object(tm.os, "killpg") as kp:
+        with (
+            mock.patch.object(tm, "tmux") as tx,
+            mock.patch.object(tm.os, "killpg") as kp,
+        ):
             tm.shutdown()
         tx.assert_called_once_with("kill-server")
         kp.assert_called_once_with(11, signal.SIGHUP)

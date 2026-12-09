@@ -5,14 +5,14 @@ import json
 from dash.core import ROOT, TOOLS, Agent, conf, run
 
 CONF = conf(__name__)
-# Busy/ask screens not checked yet (no model was set up): set `busy` and `ask` regexes in [pi] once seen.
-# Not "escape interrupt": pi shows that in its help line all the time.
+# Busy: a braille spinner in the editor's top border, "── ⠋ Working ───", while it thinks, streams and runs tools.
+# Not "escape interrupt": pi shows that in its help line all the time. No ask: pi has no permission prompts.
 AGENT = Agent(
     name="pi",
     label="pi",
     cmd=lambda title, prompt: ["pi", *CONF.get("args", []), "-n", title] + ([prompt] if prompt else []),
     commands=("node", "pi"),
-    busy=CONF.get("busy", ""),
+    busy=CONF.get("busy", r"^─+ [\u2800-\u28ff] \S"),
     ask=CONF.get("ask", ""),
     icon="M5 7h14M9 7v11M15 7v8a3 3 0 0 0 3 3",
     color="#22d3ee",

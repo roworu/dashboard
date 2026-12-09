@@ -1,5 +1,5 @@
 /* terminals */
-.term{display:flex;gap:8px;height:calc(100vh - 44px);padding:4px;background:var(--surface);box-sizing:border-box}
+.term{display:flex;gap:6px;height:calc(100vh - 44px);padding:6px;background:var(--surface);box-sizing:border-box}
 .term[hidden]{display:none}
 .term .tx{flex:1;min-height:0}
 .term .tcol{flex:1;min-width:0;display:flex;flex-direction:column}

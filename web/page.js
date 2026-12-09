@@ -63,7 +63,7 @@ function applyTheme() { document.documentElement.dataset.theme = SET.theme; for 
 darkOS.addEventListener('change', applyTheme);
 const opt = (v, l, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`;
 const setRow = (title, about, input) => `<label><span>${title}<small class=dim>${about}</small></span>${input}</label>`;
-SETTINGS.push({order: 10, html: () => setRow('Theme', "System follows the computer's light or dark setting",
+SETTINGS.push({order: 10, html: () => '<h3>Appearance</h3>' + setRow('Theme', "System follows the computer's light or dark setting",
   '<select data-set=theme>' + [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => opt(v, l, SET.theme)).join('') + '</select>')});
 SETTERS.theme = el => { SET.theme = el.value; saveSet(); applyTheme(); };
 VIEWS.push({id: 'settings', label: '', icon: 'settings', order: 1000, draw: async () => head(ic('settings') + 'Settings')

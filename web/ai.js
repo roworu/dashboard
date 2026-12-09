@@ -50,9 +50,9 @@ SETTINGS.push({order: 0, html: async () => {
   const d = aiD = await getJSON('/ai/status'), sel = d.agents.find(a => a.name === d.agent), ac = d.account;
   return '<h3>AI agent</h3><p class=dim>Used by the task and page buttons and new agent tabs.</p><div class=aiags>' + d.agents.map(a => {
     const [lvl, st, sub] = aiCard(a, d);
-    return `<button class="aiag${a.name === d.agent ? ' on' : ''}" data-aiag="${esc(a.name)}"${a.installed ? '' : ' disabled'} style="--c:${esc(a.color || '#6366f1')}">`
+    return `<button class="aiag${a.name === d.agent ? ' on' : ''}" data-aiag="${esc(a.name)}"${a.installed ? '' : ' disabled'}>`
       + `${ic(a.icon || 'spark', a.color)}<span><b>${esc(a.label)}</b><small>${badge(lvl, esc(st))}${sub ? ' ' + esc(sub) : ''}</small></span></button>`;
-  }).join('') + '</div>' + (!sel ? '' : `<div class=aipanel style="--c:${esc(sel.color || '#6366f1')}"><h4>${esc(sel.label)} settings</h4>`
+  }).join('') + '</div>' + (!sel ? '' : `<div class=aipanel><h4>${esc(sel.label)} settings</h4>`
     + setRow('Dashboard tools', sel.tools ? `new ${esc(sel.label)} tabs get the dashboard's MCP server: tasks and pages` : `${esc(sel.label)} cannot get them`,
       `<input type=checkbox data-aimcp="${esc(sel.name)}"${d.mcp_off.includes(sel.name) ? '' : ' checked'}${sel.tools ? '' : ' disabled'}>`)
     + (ac && !sel.local ? '<h4>Account</h4>' + (ac.loggedIn ? `<table class=kv>${kv('Logged in', ac.email) + kv('Organization', ac.orgName) + kv('Plan', ac.subscriptionType)

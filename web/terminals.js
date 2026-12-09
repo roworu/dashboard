@@ -3,8 +3,8 @@ PATHS.shell = 'M4 17l6-6-6-6M12 19h8';
 const CID = Math.random().toString(36).slice(2);  // this page's id: the page in use sets a terminal's size
 const TMUX_MODES = '\x1b[?1049h\x1b[?1h\x1b=\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h';  // see web/terminals.js
 const TERM_THEMES = {  // dark and light: the page's background and text; auto follows the page
-  dark: {background: '#111114', foreground: '#e4e4e7', cursor: '#e4e4e7', cursorAccent: '#111114', selectionBackground: '#3f3f46'},
-  light: {background: '#fdfdfc', foreground: '#292524', cursor: '#292524', cursorAccent: '#fdfdfc', selectionBackground: '#e7e5e4',
+  dark: {background: '#1f1f22', foreground: '#e3e3e3', cursor: '#e3e3e3', cursorAccent: '#1f1f22', selectionBackground: '#3c3c42'},
+  light: {background: '#ffffff', foreground: '#1f1f1f', cursor: '#1f1f1f', cursorAccent: '#ffffff', selectionBackground: '#d3e3fd',
           black: '#292524', red: '#b91c1c', green: '#15803d', yellow: '#a16207', blue: '#1d4ed8', magenta: '#7e22ce', cyan: '#0e7490', white: '#78716c',
           brightBlack: '#57534e', brightRed: '#dc2626', brightGreen: '#16a34a', brightYellow: '#ca8a04', brightBlue: '#2563eb',
           brightMagenta: '#9333ea', brightCyan: '#0891b2', brightWhite: '#a8a29e'},

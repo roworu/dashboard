@@ -1,54 +1,52 @@
 /* tasks: kanban */
 .kanban{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:12px;overflow-x:auto;padding-bottom:4px}
-.col{background:var(--bg);border-radius:10px;padding:2px 8px 8px;min-width:0}
-.col h3{display:flex;justify-content:space-between;align-items:center;border:0;margin:8px 2px}
-.col.doing h3{color:var(--accent)}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;margin:0 0 8px;box-shadow:var(--shadow)}
-.card>summary{list-style:none;cursor:pointer;padding:8px 10px}
+.col{background:var(--bg);border-radius:var(--R);padding:2px 8px 8px;min-width:0}
+.col h3{display:flex;justify-content:space-between;align-items:center;margin:10px 4px 8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--R);margin:0 0 8px}
+.card>summary{list-style:none;cursor:pointer;padding:9px 11px;border-radius:var(--R)}
 .card>summary::-webkit-details-marker{display:none}
-.card>summary:hover{background:var(--hover);border-radius:8px}
+.card>summary:hover{background:var(--hover)}
+.card[open]>summary{border-radius:var(--R) var(--R) 0 0}
 .card .ct{font-weight:500;line-height:1.35}
 .card .num{color:var(--muted);font-weight:400}
-.card .cm{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.card .cm{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .card .cm:empty{display:none}
-.tag{font-size:11px;padding:0 6px;border-radius:5px;background:var(--dimbg);color:var(--dim)}
-.prog{height:4px;background:var(--dimbg);border-radius:2px;margin-top:8px;overflow:hidden}
+.prog{height:3px;background:var(--dimbg);border-radius:2px;margin-top:9px;overflow:hidden}
 .prog span{display:block;height:100%;background:var(--accent)}
-.col.done .prog span{background:#22c55e}
-.card .cs{font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.card .cb{padding:2px 12px 8px;border-top:1px solid var(--border);font-size:13px;overflow-wrap:anywhere}
+.col.done .prog span{background:var(--ok)}
+.card .cs{font-size:12px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .cb{padding:4px 12px 10px;border-top:1px solid var(--border);font-size:13px;overflow-wrap:anywhere}
 .cb ul{padding-left:18px}
 li.chk{list-style:none;margin-left:-18px}
 /* pages: list and reader */
-.split{display:grid;grid-template-columns:240px 1fr;gap:20px}
+.split{display:grid;grid-template-columns:240px 1fr;gap:24px}
 .toc{border-right:1px solid var(--border);padding-right:12px;max-height:calc(100vh - 150px);overflow:auto;position:sticky;top:60px;align-self:start}
-.toc h4{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 4px}
-.toc a{display:block;padding:3px 8px;border-radius:6px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toc h4{margin:14px 8px 4px}
+.toc a{display:block;padding:4px 8px;border-radius:var(--r);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toc a:hover{background:var(--hover);text-decoration:none}
-.toc a.on{background:var(--border)}
+.toc a.on{background:var(--active);font-weight:500}
 article{min-width:0}
 article .path{font:12px "JetBrainsMono NF",ui-monospace,monospace;margin:4px 0 0}
-.doc h1{font-size:22px;margin:8px 0 12px}.doc h2{font-size:17px;margin:20px 0 8px}.doc h3{font-size:14px;text-transform:none;letter-spacing:0;color:var(--text);border:0}
+.doc h1{font-size:22px;margin:8px 0 12px}.doc h2{font-size:17px;margin:20px 0 8px}
+.doc h3,.doc h4{font-size:14px;text-transform:none;letter-spacing:0;color:var(--text)}
 @media (max-width:900px){.kanban{grid-template-columns:repeat(2,minmax(200px,1fr))}.split{grid-template-columns:1fr}.toc{position:static;max-height:none;border:0}}
 /* new, edit, actions */
-.tools{display:flex;gap:6px;align-items:center;margin:0 0 10px}
-.upload{display:inline-flex;align-items:center;font-size:12.5px;border:1px solid var(--border);border-radius:7px;padding:3px 9px;cursor:pointer;background:var(--surface)}
-.upload:hover{background:var(--hover)}
+.tools{display:flex;gap:6px;align-items:center;margin:0 0 12px}
 .cact{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
-.editor{border:1px solid var(--accent);border-radius:9px;margin:0 0 12px;overflow:hidden}
-.edh{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg);font-size:12.5px}
+.editor{border:1px solid var(--border);border-radius:var(--R);margin:0 0 12px;overflow:hidden}
+.edh{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;background:var(--bg);border-bottom:1px solid var(--border);font-size:12.5px}
 .edh .right{margin-left:auto;display:flex;gap:6px}
 .editor textarea{display:block;width:100%;box-sizing:border-box;min-height:50vh;border:0;border-radius:0;padding:12px;font:13px/1.5 "JetBrainsMono NF",ui-monospace,monospace;background:var(--surface);color:var(--text);resize:vertical}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.editor textarea:focus{box-shadow:none}
 .ah{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
 .ah .cact{margin:0}
 .embed{max-width:100%;border:0}iframe.embed{width:100%;height:75vh}
 /* side panel of an agent tab, and its switches at the right edge */
-.term .side{width:340px;flex:none;overflow:auto;padding:0 8px;border-left:1px solid var(--border)}
-.side h3{margin:8px 0}
+.term .side{width:340px;flex:none;overflow:auto;padding:0 10px;border-left:1px solid var(--border)}
+.side h3{margin:10px 0 8px}
 .side .card{margin:0 0 6px}
-.side a.sl{display:block;padding:4px 6px;border-radius:6px;color:var(--text)}
+.side a.sl{display:block;padding:4px 8px;border-radius:var(--r);color:var(--text)}
 .side a.sl:hover{background:var(--hover);text-decoration:none}
-.term .sbtns{display:flex;flex-direction:column;gap:4px;flex:none}
-.sbtns button{padding:6px;border:0;background:none;color:var(--muted)}.sbtns button:hover{color:var(--text)}
-.sbtns button.on{background:var(--border);color:var(--text)}.sbtns .ic{margin:0}
+.term .sbtns{display:flex;flex-direction:column;gap:2px;flex:none}
+.sbtns button{padding:0 6px;border:0;background:none;color:var(--muted)}.sbtns button:hover{background:var(--hover);color:var(--text)}
+.sbtns button.on{background:var(--active);color:var(--text)}.sbtns .ic{margin:0}
