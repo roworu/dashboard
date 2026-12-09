@@ -50,3 +50,7 @@ article .path{font:12px "JetBrainsMono NF",ui-monospace,monospace;margin:4px 0 0
 .term .sbtns{display:flex;flex-direction:column;gap:2px;flex:none}
 .sbtns button{padding:0 6px;border:0;background:none;color:var(--muted)}.sbtns button:hover{background:var(--hover);color:var(--text)}
 .sbtns button.on{background:var(--active);color:var(--text)}.sbtns .ic{margin:0}
+.sst{display:flex;gap:2px;margin:0 0 8px}
+.sst button{flex:auto;justify-content:center;border:0;background:none;color:var(--muted);padding:0 4px;font-size:12px}
+.sst .count{margin-left:4px;min-width:16px;height:16px;padding:0 4px;font-size:10.5px}.sst button:hover{background:var(--hover);color:var(--text)}
+.sst button.on{background:var(--active);color:var(--text)}

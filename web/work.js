@@ -7,7 +7,8 @@ PATHS.plus = 'M12 5v14M5 12h14';
 const STATES = ['backlog', 'todo', 'doing', 'done'], DONE_SHOWN = 12;
 let doc = null, ed = null, focusItem = null;  // the page open in Pages; the file in the editor {path, text, orig, mtime}; a card to open
 let items = [], docs = [], scopes = [''];
-const W = Object.assign({scope: ''}, JSON.parse(localStorage.getItem('liteWork') || '{}'));  // the space new tasks, pages and uploads go to
+const W = Object.assign({scope: '', side: 'open'}, JSON.parse(localStorage.getItem('liteWork') || '{}'));  // the space new tasks, pages and uploads go to; the side panel's task filter
+const saveW = () => localStorage.setItem('liteWork', JSON.stringify(W));
 const scopeSel = () => `<select data-scope title="where new tasks, pages and uploads go">${scopes.map(s => opt(s, s || 'workspace', W.scope)).join('')}</select>`;
 async function loadWork() {
   [items, docs, scopes] = await Promise.all([getJSON('/api/items'), getJSON('/api/docs'), getJSON('/api/scopes')]);
@@ -92,7 +93,7 @@ $('#view').addEventListener('click', async e => {
 $('#view').addEventListener('input', e => { if (ed && e.target.matches('.editor textarea')) ed.text = e.target.value; });
 $('#view').addEventListener('change', async e => {
   const el = e.target, card = el.closest('details.card');
-  if (el.matches('[data-scope]')) { W.scope = el.value; localStorage.setItem('liteWork', JSON.stringify(W)); }
+  if (el.matches('[data-scope]')) { W.scope = el.value; saveW(); }
   else if (el.matches('.upload input')) {
     for (const f of el.files) {
       const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(f); });
@@ -104,7 +105,7 @@ $('#view').addEventListener('change', async e => {
 });
 addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.preventDefault(); });
 
-// ---- side panel of an agent tab: the open tasks or the pages of its repo or the workspace, right of the terminal ----
+// ---- side panel of an agent tab: the tasks (open, or of one status) or the pages of its repo or the workspace, right of the terminal ----
 let side = {repos: {}, open: {}};
 // An agent tab's scope: its repo, '' (the workspace) in the workspace folder, else undefined (no panel).
 const sideScope = t => {
@@ -116,7 +117,7 @@ function sideBtns(t, id) {  // the tasks and notes switches at the right edge of
   const sc = sideScope(t); let b = t.el.querySelector('.sbtns');
   if (sc === undefined) { b?.remove(); return; }
   if (!b) { b = Object.assign(document.createElement('div'), {className: 'sbtns'}); t.el.append(b); }
-  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'open tasks' : 'pages'} of ${esc(sc || 'the workspace')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
+  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'tasks' : 'pages'} of ${esc(sc || 'the workspace')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
 }
 $('#terms').addEventListener('click', e => {
   const b = e.target.closest('[data-side]'); if (!b) return;
@@ -135,14 +136,18 @@ async function sideRender() {
   t.el.classList.add('hasside'); t.fit.fit();
   await loadWork();
   const sd = p.dataset.doc && docs.find(d => d.path === p.dataset.doc);
+  const mine = items.filter(i => i.scope === repo), of = s => mine.filter(i => s === 'open' ? i.state !== 'done' : i.state === s);
   p.innerHTML = `<h3>${esc(repo || 'workspace')} · ${v}</h3>` + (v === 'tasks'
-    ? items.filter(i => i.scope === repo && i.state !== 'done').sort((a, b) => STATES.indexOf(b.state) - STATES.indexOf(a.state) || b.mtime - a.mtime).map(taskCard).join('') || '<p class=dim>No open tasks.</p>'
+    ? `<div class=sst>${['open', ...STATES].map(s => `<button data-sst=${s}${s === W.side ? ' class=on' : ''}>${s}<span class=count>${of(s).length}</span></button>`).join('')}</div>`
+      + (of(W.side).sort((a, b) => STATES.indexOf(b.state) - STATES.indexOf(a.state) || b.mtime - a.mtime).slice(0, W.side === 'done' ? DONE_SHOWN : undefined)
+        .map(taskCard).join('') || `<p class=dim>No ${W.side} tasks.</p>`) + (W.side === 'done' && of('done').length > DONE_SHOWN ? `<p class=dim>${of('done').length - DONE_SHOWN} older</p>` : '')
     : sd ? `<p><a href="#" data-sdoc="">← pages</a></p><div class=doc>${wiki((await getJSON('/kb/doc?path=' + encodeURIComponent(sd.path))).html || '', repo)}</div>`
     : docs.filter(d => d.scope === repo && d.ext === '.md').map(d => `<a href="#" class=sl data-sdoc="${esc(d.path)}">${esc(d.title || d.name)}</a>`).join('') || '<p class=dim>No pages.</p>');
 }
 $('#terms').addEventListener('click', e => {
-  const a = e.target.closest('[data-sdoc], [data-doc], [data-edit], [data-agent]'); if (!a) return;
+  const a = e.target.closest('[data-sdoc], [data-doc], [data-edit], [data-agent], [data-sst]'); if (!a) return;
   e.preventDefault();
+  if (a.dataset.sst) { W.side = a.dataset.sst; saveW(); sideRender(); return; }
   if (a.dataset.doc) { doc = a.dataset.doc; show('pages'); return; }
   if (a.dataset.edit) { show('tasks'); startEdit(a.dataset.edit); return; }
   if (a.dataset.agent) { post('/agent', JSON.parse(a.dataset.agent)).then(handle); return; }
