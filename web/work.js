@@ -65,7 +65,7 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
     + `<div class=tools>${scopeSel()}<button data-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
     + edHtml() + '<div class=split><nav class=toc>' + list.map(s => `<h4>${esc(s || 'workspace')}</h4>`
     + docs.filter(x => x.scope === s).map(x => `<a href="#" data-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
-    + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
+    + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
 
 HANDLERS.push(r => {

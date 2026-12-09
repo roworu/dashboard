@@ -128,6 +128,18 @@ def outside_json(_q: dict) -> list[dict]:
              "cwd": d["cwd"].replace(home, "~", 1), "started": ago(d["started"])} for d in outside()]
 
 
+def gone(pid: int) -> bool:
+    """True once pid has exited; a zombie (exited, not yet reaped by its parent) counts as gone."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except (OSError, IndexError):  # no /proc (macOS)
+        return False
+
+
 def stop_outside(sid: str) -> dict:
     """Stop an outside session's process (TERM, wait up to 5 s) so it can be resumed here."""
     d = next((x for x in outside() if x["sid"] == sid), None)
@@ -137,9 +149,7 @@ def stop_outside(sid: str) -> dict:
     os.kill(pid, signal.SIGTERM)
     for _ in range(50):
         time.sleep(0.1)
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if gone(pid):
             MOVED[sid] = (d["cwd"], d["name"], d["args"])
             return {"ok": True}
     return toast("err", "Session did not stop", f"pid {pid} still runs; close it in its terminal and try again.")

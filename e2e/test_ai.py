@@ -197,9 +197,13 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
         expect(self.panel.locator("[data-ai=output]")).to_be_visible()
         expect(self.panel.locator("[data-ai=save]")).to_have_text("Save and restart")
         self.panel.locator("input[name=args]").fill("-c 'echo model-two; sleep 60'")
+        old = self.page.evaluate("aiTerm")
         self.panel.locator("[data-ai=save]").click()
         self.msg("Starting sh")
-        self.page.wait_for_function(f"() => {{ const id = aiTerm; return terms[id] && (() => {{ {SCREEN_JS} }})().includes('model-two'); }}", timeout=15000)
+        self.page.wait_for_function("o => aiTerm !== o && terms[aiTerm]", arg=old, timeout=15000)  # its new output tab
+        self.panel.locator("[data-ai=output]").click()  # shown: tmux redraws what it printed before the page knew the tab
+        self.page.wait_for_function(f"() => {{ const id = aiTerm; return (() => {{ {SCREEN_JS} }})().includes('model-two'); }}", timeout=15000)
+        self.page.click("#bar a[data-v=settings]")
         self.panel.locator("[data-ai=stop]").click()
         expect(self.state()).to_have_text("Stopped")
         expect(self.panel.locator("[data-ai=start]")).to_have_text("Start")

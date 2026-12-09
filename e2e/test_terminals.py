@@ -144,6 +144,9 @@ class ShellTabTest(TermTest):
         settle()
         first = size()
         self.page.set_viewport_size({"width": 900, "height": 600})
+        self.page.wait_for_function(
+            "([id, f]) => terms[id].term.cols + 'x' + terms[id].term.rows !== f", arg=[tid, first]
+        )  # the page fits first; until then both still match the old size
         settle()
         self.assertNotEqual(size(), first)
 

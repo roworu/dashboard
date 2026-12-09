@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -318,6 +319,17 @@ class Outside(unittest.TestCase):
         self.assertEqual(r["toast"]["title"], "Session did not stop")
         self.assertEqual(kill.call_count, 51)
         self.assertEqual(claude.MOVED, {})
+
+    def test_gone(self) -> None:
+        p = subprocess.Popen(["sleep", "60"])
+        self.assertFalse(claude.gone(p.pid))
+        p.kill()
+        while not claude.gone(p.pid):  # a zombie until reaped
+            time.sleep(0.01)
+        p.wait()
+        self.assertTrue(claude.gone(p.pid))
+        with mock.patch.object(claude.Path, "read_text", side_effect=OSError):
+            self.assertFalse(claude.gone(os.getpid()))
 
     def test_stop_unknown(self) -> None:
         with mock.patch.object(claude, "outside", return_value=[]):

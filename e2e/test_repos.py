@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import uuid
@@ -64,7 +65,6 @@ class RepoTest(PageTest):
         expect(row.locator(".chip")).to_have_text("main")
         expect(row.locator(".sub")).to_contain_text("add README.md")
         expect(row.locator("button[data-post='/pull']")).to_have_count(0)
-        expect(self.page.locator("#view .vh")).to_contain_text("remotes")
         commit(self.other, "new.txt")
         git(self.other, "push", "-q")
         git(
@@ -72,7 +72,7 @@ class RepoTest(PageTest):
         )  # what the background fetch does every few minutes
         row = self.show()
         expect(row.locator(".badge.bad")).to_have_text("↓ 1 behind")
-        expect(row.locator(".badge.bad")).to_have_attribute("title", "add new.txt")
+        expect(row.locator(".badge.bad")).to_have_attribute("title", re.compile(r"\badd new\.txt\b"))
         row.locator("button[data-post='/pull']").click()
         expect(self.page.locator("#msg")).to_contain_text(
             f"{self.name}: pulled 1 new commit(s)"
@@ -164,9 +164,10 @@ class RemoteRepoTest(OwnPageTest):
             "fetch failed", timeout=15000
         )
         expect(self.row("gone").locator(".dot")).to_have_class("dot bad")
-        expect(self.row("fresh").locator("button")).to_have_count(
-            0
-        )  # no agent, no VS Code
+        expect(self.page.locator("#view .vh")).to_contain_text("remotes checked")
+        expect(
+            self.row("fresh").locator("button[data-post='/agent'], button[data-post='/code']")
+        ).to_have_count(0)  # no agent, no VS Code
         row = self.row("split")
         expect(row.locator(".badge.bad")).to_have_text("↓ 1 behind", timeout=15000)
         expect(row.locator(".badge.warn", has_text="ahead")).to_have_text("↑ 1 ahead")
@@ -175,6 +176,10 @@ class RemoteRepoTest(OwnPageTest):
         self.assertEqual(
             self.post("/pull", {"repo": "nope"})["toast"]["title"], "unknown repo: nope"
         )
+        self.assertEqual(
+            self.post("/pull", {"repo": "fresh"})["toast"]["title"],
+            "fresh: pulled 1 new commit(s)",
+        )  # cloned before the origin's second commit
         self.assertEqual(
             self.post("/pull", {"repo": "fresh"})["toast"]["title"],
             "fresh: already up to date",

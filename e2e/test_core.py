@@ -221,13 +221,9 @@ class RequestTest(unittest.TestCase):
         )
         self.assertEqual(res["toast"]["kind"], "err")
         self.assertIn("unknown kind", res["toast"]["title"])
-        res = json.loads(
-            self.post("/boards/save", json.dumps({"boards": "nope"}).encode())[1]
-        )
-        self.assertEqual(res["toast"]["title"], "Boards not saved")
 
     def test_static_and_data(self) -> None:
-        code, body = http(self.url + "/vendor/gridstack-all.js")
+        code, body = http(self.url + "/vendor/xterm.js")
         self.assertEqual(code, 200)
         self.assertGreater(len(body), 1000)
         self.assertEqual(http(self.url + "/vendor/../defaults.toml")[0], 404)
@@ -248,44 +244,6 @@ class RequestTest(unittest.TestCase):
             self.assertEqual(r.headers["Content-Type"], "text/event-stream")
             self.assertEqual(r.readline(), b"event: hello\n")
             self.assertTrue(r.readline().startswith(b'data: {"build"'))
-
-
-class UnknownSourceTest(PageTest):
-    """A panel whose source is gone (extension removed) shows why."""
-
-    def test_panel_shows_error(self) -> None:
-        f = WS / ".dashboard" / "boards.json"
-        old = f.read_text() if f.exists() else None
-        self.addCleanup(
-            lambda: f.write_text(old) if old is not None else f.unlink(missing_ok=True)
-        )
-        f.write_text(
-            json.dumps(
-                {
-                    "boards": [
-                        {
-                            "id": "dash",
-                            "title": "Dashboard",
-                            "icon": "layout",
-                            "panels": [
-                                {
-                                    "id": "gone-1",
-                                    "src": "gone.thing",
-                                    "x": 0,
-                                    "y": 0,
-                                    "w": 4,
-                                    "h": 4,
-                                }
-                            ],
-                        }
-                    ]
-                }
-            )
-        )
-        self.page.reload()
-        expect(self.page.locator(".grid-stack-item[gs-id=gone-1]")).to_contain_text(
-            "No source gone.thing: its extension is not enabled."
-        )
 
 
 class CodeChangeTest(PageTest):
@@ -310,39 +268,22 @@ class CodeChangeTest(PageTest):
         good = f.read_text()
         self.addCleanup(self.wait_back)
         self.addCleanup(lambda: f.read_text() == good or f.write_text(good))
-        task = (
-            WS
-            / ".dashboard"
-            / "tasks"
-            / "open"
-            / f"2026-12-01_code-{uuid.uuid4().hex[:6]}.md"
-        )
-        write(task, "---\nstatus: todo\n---\n# Code change task\n\n- [ ] a\n")
-        self.addCleanup(task.unlink, missing_ok=True)
         f.write_text(good + "\ndef broken(:\n")
-        toasts = self.page.locator("#toasts")
-        expect(toasts).to_contain_text(
+        msg = self.page.locator("#msg")
+        expect(msg).to_contain_text(
             "Dashboard code changed but does not load", timeout=60000
         )
-        self.page.click(".tab.fixed[data-id=settings]")
-        self.page.locator("#setpage .setsec", has_text="Dashboard server").locator(
-            "button", has_text="Restart now"
+        self.page.click("#bar a[data-v=settings]")
+        self.page.locator(".form label", has_text="Server").locator(
+            "button", has_text="Restart"
         ).click()
-        expect(toasts).to_contain_text(
-            "Not restarted: the code does not load", timeout=60000
-        )
-        # an open editor holds the page: it says so instead of reloading
-        self.page.reload()
-        self.page.click(".tab.fixed[data-id=dash]")
-        self.page.locator(".kcard", has_text="Code change task").click()
-        self.page.locator("#tdetail [data-ract=edit]").click()
-        expect(self.page.locator("#tdetail textarea.ed")).to_be_visible()
+        expect(msg).to_contain_text("Not restarted: the code does not load")
+        self.page.evaluate("window.e2eMark = 1")
         f.write_text(good)
-        expect(toasts).to_contain_text(
-            "Dashboard code changed: restarting", timeout=60000
-        )
-        expect(toasts).to_contain_text("Dashboard was updated", timeout=60000)
-        expect(self.page.locator("#tdetail textarea.ed")).to_be_visible()
+        expect(msg).to_contain_text("Dashboard code changed: restarting", timeout=60000)
+        self.page.wait_for_function(
+            "!window.e2eMark", timeout=60000
+        )  # back on the new code: the page reloaded itself
 
     def test_update_button(self) -> None:
         bare = TMP / f"bare-{uuid.uuid4().hex[:6]}.git"
@@ -366,14 +307,16 @@ class CodeChangeTest(PageTest):
 
         self.addCleanup(restore)
         git("remote", "set-url", "origin", str(bare))
-        ver = self.page.locator("#dver")
-        old = ver.inner_text()
-        toasts = self.page.locator("#toasts")
+        old = self.page.evaluate("VERSION")
+        self.page.click("#bar a[data-v=settings]")
+        ver = self.page.locator(".form label", has_text="Version").locator("button", has_text="Update")
+        msg = self.page.locator("#msg")
         ver.click()
-        expect(toasts.locator(".toast", has_text="Up to date")).to_contain_text(old)
+        expect(msg).to_contain_text("Up to date")
+        expect(msg).to_contain_text(old)
         git("remote", "set-url", "origin", str(TMP / "no-such-remote.git"))
-        ver.click()
-        expect(toasts.locator(".toast.err")).to_contain_text("Update failed")
+        ver.click()  # enabled again after the answer
+        expect(self.page.locator("#msg.err")).to_contain_text("Update failed")
         git("remote", "set-url", "origin", str(bare))
         work = TMP / f"work-{uuid.uuid4().hex[:6]}"
         subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True)
@@ -384,11 +327,10 @@ class CodeChangeTest(PageTest):
         git("push", "-q", cwd=work)
         new = git("log", "-1", "--format=%h %cs", cwd=work)
         ver.click()
-        expect(toasts.locator(".toast", has_text="Updated")).to_contain_text(
-            f"{old} → {new}"
-        )
-        expect(self.page.locator("#dver")).to_have_text(
-            new, timeout=60000
+        expect(msg).to_contain_text("Updated")
+        expect(msg).to_contain_text(f"{old} → {new}")
+        self.page.wait_for_function(
+            "v => VERSION === v", arg=new, timeout=60000
         )  # restarted on the new code, page reloaded
 
 
@@ -398,38 +340,36 @@ class ProcessTest(OwnDashTest):
     def test_ctrl_c_and_stale_page(self) -> None:
         d = self.dash()
         page = self.open(d)
-        expect(page.locator("#wsname")).to_have_text("ws")
-        page.click(".tab.fixed[data-id=settings]")
-        restart = page.locator("#setpage .setsec", has_text="Dashboard server").locator(
-            "button", has_text="Restart now"
+        expect(page.locator("#bar a.ws")).to_contain_text("ws")
+        page.click("#bar a[data-v=settings]")
+        restart = page.locator(".form label", has_text="Server").locator(
+            "button", has_text="Restart"
         )
         d.stop(signal.SIGINT)
         self.assertIn("stopped; tabs keep running in tmux", d.log())
         restart.click()  # nobody answers
-        expect(page.locator("#toasts .toast.err")).to_contain_text(
-            "dashboard not reachable"
-        )
+        expect(page.locator("#msg.err")).to_contain_text("dashboard not reachable")
         d.start()  # a fresh process: a new token, so the open page is stale
         restart.click()
-        expect(page.locator("#toasts .toast.err").first).to_contain_text("HTTP 403")
-        expect(page.locator("#toasts .toast.err").first).to_contain_text("stale page")
+        expect(page.locator("#msg.err")).to_contain_text("HTTP 403")
+        expect(page.locator("#msg.err")).to_contain_text("stale page")
 
     def test_bad_saved_state(self) -> None:
         d = self.dash(env={"DASHBOARD_STATE": str(TMP / "no-such-state.json")})
         self.assertIn("could not restore state", d.log())
 
     def test_without_terminals(self) -> None:
-        d = self.dash(config='extensions = ["work", "settings"]\n')
+        d = self.dash(config='extensions = ["work"]\n')
         page = self.open(d)
         self.assertIsNone(page.evaluate("AGENT"))
         task = d.ws / ".dashboard" / "tasks" / "open" / "2026-12-01_solo.md"
         write(task, "# Solo task\n\n- [ ] a\n")
         page.reload()
-        page.locator(".kcard", has_text="Solo task").click()
-        expect(page.locator("#tdetail .reader")).to_be_visible()
-        expect(page.locator("#tdetail [data-ract=agent]")).to_have_count(
-            0
-        )  # no agent: no agent button
+        page.click("#bar a[data-v=tasks]")
+        card = page.locator("#view details.card", has_text="Solo task")
+        card.locator("summary").click()
+        expect(card.locator(".cb")).to_be_visible()
+        expect(card.locator("[data-agent]")).to_have_count(0)  # no agent: no agent button
 
 
 class StoreTest(OwnDashTest):

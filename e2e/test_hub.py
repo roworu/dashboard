@@ -13,6 +13,7 @@ from pathlib import Path
 
 from e2e import BIN, CODE, TMP, browser, expect, python, track, write
 
+WS = "#bar a.ws"  # the workspace name, which opens the picker (#wspick)
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
   for (let i = 0; i < b.length; i++) { const l = b.getLine(i); s += (l.isWrapped || !i ? '' : '\n') + l.translateToString(true); }
   return s;"""
@@ -119,6 +120,9 @@ class HubTest(unittest.TestCase):
         self.addCleanup(self.ctx.close)
         self.errors: list[str] = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.on(
+            "dialog", lambda d: d.accept()
+        )  # stop and forget in the picker ask first
         self.page.goto(self.url + "/")
 
     def tearDown(self) -> None:
@@ -178,7 +182,7 @@ class HubTest(unittest.TestCase):
         self.page.wait_for_url(
             re.compile(rf"{re.escape(self.url)}/[a-z0-9-]+/$"), timeout=30000
         )  # the server starts first
-        expect(self.page.locator("#wsname")).to_have_text(title)
+        expect(self.page.locator(WS)).to_contain_text(title)
 
     def token(self) -> str:
         return self.page.evaluate("TOKEN")
@@ -198,21 +202,20 @@ class HubTest(unittest.TestCase):
 
     def test_open_through_hub(self) -> None:
         self.open_ws()
-        links = self.page.locator(
-            "main#dash .grid-stack-item[gs-id=links-links] ul.links li"
-        )
+        self.page.click("#bar a[data-v=links]")
+        links = self.page.locator("#view a.lcard")
         expect(links).to_have_count(1)
-        expect(links.locator("a")).to_have_text("Example")
-        expect(links.locator("a")).to_have_attribute("href", "https://example.com")
-        expect(links.locator(".meta")).to_have_text("a test link")
-        # page actions go through the hub prefix: the board button's menu and a POST work
+        expect(links.locator("b")).to_have_text("Example")
+        expect(links).to_have_attribute("href", "https://example.com")
+        expect(links.locator(".dim")).to_have_text("a test link")
+        # page actions go through the hub prefix: a POST works
         self.assertEqual(
             self.page.evaluate(
-                "post('/boards/save', {boards: BOARDS}).then(r => JSON.stringify(r))"
+                "post('/side', {id: 0, view: ''}).then(r => JSON.stringify(r))"
             ),
             "{}",
         )
-        self.assertTrue((self.ws / ".dashboard" / "boards.json").exists())
+        self.assertTrue((self.ws / ".dashboard" / "state.json").exists())
 
     def test_prefix_rewrites_urls(self) -> None:
         self.open_ws()
@@ -256,13 +259,15 @@ class HubTest(unittest.TestCase):
     def test_prefix_local_storage(self) -> None:
         other = self.make_ws(f"other-{os.getpid()}", 'name = "Other"\n')
         self.open_ws()
-        self.page.click("#tabfold")
-        expect(self.page.locator("body")).to_have_class(re.compile(r"\btabsmini\b"))
+        dark = self.page.locator("html[data-theme=dark]")
+        self.page.click("#bar a[data-v=settings]")
+        self.page.select_option("select[data-set=theme]", "dark")
+        expect(dark).to_have_count(1)
         keys = self.page.evaluate("Object.keys(localStorage)")
         self.assertIn(
-            f"/{self.slug}:tabs", keys
+            f"/{self.slug}:liteSettings", keys
         )  # stored under this workspace's prefix
-        self.assertNotIn("tabs", keys)
+        self.assertNotIn("liteSettings", keys)
         self.page.evaluate(
             "localStorage.setItem('e2e', '1'); localStorage.removeItem('e2e')"
         )
@@ -272,9 +277,9 @@ class HubTest(unittest.TestCase):
         self.open_ws(
             other, "Other"
         )  # same browser origin, another workspace: its own settings
-        expect(self.page.locator("body")).not_to_have_class(re.compile(r"\btabsmini\b"))
+        expect(dark).to_have_count(0)
         self.page.goto(f"{self.url}/{self.slug}/")
-        expect(self.page.locator("body")).to_have_class(re.compile(r"\btabsmini\b"))
+        expect(dark).to_have_count(1)
 
     def test_redirect_and_referer(self) -> None:
         self.open_ws()
@@ -282,11 +287,11 @@ class HubTest(unittest.TestCase):
         self.assertEqual((code, h.get("Location")), (301, f"/{self.slug}/"))
         # a stray absolute path from a workspace page goes to that workspace (Referer)
         ref = {"Referer": f"{self.url}/{self.slug}/"}
-        code, body, h = http(f"{self.url}/vendor/gridstack.min.css", headers=ref)
+        code, body, h = http(f"{self.url}/vendor/xterm.css", headers=ref)
         self.assertEqual(code, 200)
         self.assertIn("text/css", h["Content-Type"])
         self.assertEqual(
-            http(f"{self.url}/vendor/gridstack.min.css")[0], 404
+            http(f"{self.url}/vendor/xterm.css")[0], 404
         )  # without it: the hub's own 404
         self.assertEqual(
             json.loads(http(f"{self.url}/whoami", headers=ref)[1]).get("hub"), True
@@ -297,8 +302,7 @@ class HubTest(unittest.TestCase):
     def test_terminal_through_hub(self) -> None:
         self.open_ws()
         before = self.page.evaluate("Object.keys(terms)")
-        self.page.click("#tabs .newtab")
-        self.page.locator("#tabmenu .ntitem", has_text="Shell").click()
+        self.page.click("#tabs [data-new=shell]")
         self.page.wait_for_function(
             "n => Object.keys(terms).length > n", arg=len(before)
         )
@@ -318,55 +322,54 @@ class HubTest(unittest.TestCase):
 
     def test_ws_menu_back_to_hub(self) -> None:
         self.open_ws()
-        self.page.click("#wsname")
-        expect(self.page.locator("#tabmenu .wsgo.cur")).to_contain_text("E2E Project")
+        self.page.click(WS)
+        expect(self.page.locator("#wspick a.on")).to_contain_text("E2E Project")
         self.page.locator(
-            "#tabmenu .wsgo.cur"
-        ).click()  # this workspace: nothing happens
-        self.page.click("#wsname")
-        self.page.click("#tabmenu [data-a=hub]")
+            "#wspick a.on"
+        ).click()  # this workspace: nothing happens, the picker stays open
+        self.page.click("#wspick [data-ws=hub]")
         self.page.wait_for_url(f"{self.url}/")
         expect(self.page.locator("#list .row")).to_have_count(1)
 
     def test_ws_menu_open_and_switch(self) -> None:
         other = self.make_ws(f"two-{os.getpid()}", 'name = "Two"\n')
         self.open_ws()
-        self.page.click("#wsname")
-        inp = self.page.locator("#tabmenu .wsopen input")
-        inp.fill(str(other))
-        inp.press("Enter")
+        self.page.click(WS)
+        self.page.fill("#wspick [data-wsopen]", str(other))
+        self.page.click("#wspick [data-ws=open]")
         self.page.wait_for_url(f"{self.url}/{other.name}/", timeout=30000)
-        expect(self.page.locator("#wsname")).to_have_text("Two")
-        self.page.click("#wsname")  # back to the first through its row
-        self.page.locator("#tabmenu .wsgo", has_text="E2E Project").click()
+        expect(self.page.locator(WS)).to_contain_text("Two")
+        self.page.click(WS)  # back to the first through its row
+        self.page.locator("#wspick a[data-ws=go]", has_text="E2E Project").click()
         self.page.wait_for_url(f"{self.url}/{self.slug}/")
-        expect(self.page.locator("#wsname")).to_have_text("E2E Project")
+        expect(self.page.locator(WS)).to_contain_text("E2E Project")
 
     def test_ws_menu_stop_and_forget_other(self) -> None:
         other = self.make_ws(f"three-{os.getpid()}", 'name = "Three"\n')
         self.open_ws(other, "Three")
         self.open_ws()
-        self.page.click("#wsname")
-        row = self.page.locator("#tabmenu .wsrow", has_text="Three")
-        row.locator("[data-a=stop]").click()
-        expect(self.page.locator("#toasts")).to_contain_text("Stopped Three")
+        self.page.click(WS)
+        row = self.page.locator("#wspick .wsrow", has_text="Three")
+        row.locator("[data-ws=stop]").click()
+        expect(self.page.locator("#msg")).to_contain_text("Stopped Three")
         end = time.time() + 10
         while whoami(self.ws_port(other)) and time.time() < end:
             time.sleep(0.1)
-        self.assertIsNone(whoami(self.ws_port(other)))
-        self.page.click("#wsname")
-        self.page.locator("#tabmenu .wsrow", has_text="Three").locator(
-            "[data-a=forget]"
+        self.assertIsNone(
+            whoami(self.ws_port(other))
+        )  # the picker stays open with its rows redrawn
+        self.page.locator("#wspick .wsrow", has_text="Three").locator(
+            "[data-ws=forget]"
         ).click()
-        expect(self.page.locator("#toasts")).to_contain_text("Removed Three")
+        expect(self.page.locator("#msg")).to_contain_text("Removed Three")
         self.assertNotIn(str(other), [w["path"] for w in self.entries()])
 
     def test_ws_menu_stop_this_one(self) -> None:
         self.open_ws()
         port = self.ws_port()
-        self.page.click("#wsname")
-        self.page.locator("#tabmenu .wsrow", has_text="E2E Project").locator(
-            "[data-a=stop]"
+        self.page.click(WS)
+        self.page.locator("#wspick .wsrow", has_text="E2E Project").locator(
+            "[data-ws=stop]"
         ).click()
         self.page.wait_for_url(
             f"{self.url}/"
@@ -414,7 +417,7 @@ class HubTest(unittest.TestCase):
         expect(row.locator(".dot.on")).to_have_count(0)
         row.locator(".nm").click()
         self.page.wait_for_url(f"{self.url}/{self.slug}/", timeout=30000)
-        expect(self.page.locator("#wsname")).to_have_text("E2E Project")
+        expect(self.page.locator(WS)).to_contain_text("E2E Project")
 
     def test_open_running_again(self) -> None:
         self.open_ws()
@@ -428,7 +431,7 @@ class HubTest(unittest.TestCase):
         self.page.goto(
             f"{self.url}/{self.slug}/"
         )  # the hub starts it on the first request
-        expect(self.page.locator("#wsname")).to_have_text("E2E Project", timeout=30000)
+        expect(self.page.locator(WS)).to_contain_text("E2E Project", timeout=30000)
 
     def test_slugs_names_and_missing(self) -> None:
         a = self.make_ws("same", parent=self.root / "a")
@@ -459,7 +462,7 @@ class HubTest(unittest.TestCase):
         expect(rows.nth(4)).to_contain_text("folder missing")
         rows.nth(1).locator(".nm").click()
         self.page.wait_for_url(f"{self.url}/same-2/", timeout=30000)
-        expect(self.page.locator("#wsname")).to_have_text("Second same")
+        expect(self.page.locator(WS)).to_contain_text("Second same")
 
     def test_port_taken_gets_new_port(self) -> None:
         with socket.socket() as s:

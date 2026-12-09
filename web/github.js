@@ -5,7 +5,7 @@ const PR_ST = {open: ['var(--ok)', 'open'], draft: ['var(--muted)', 'draft'], me
 const REVIEW = {APPROVED: ['ok', '✓ approved'], CHANGES_REQUESTED: ['bad', '✗ changes requested'], REVIEW_REQUIRED: ['warn', '○ needs review']};
 let prChanged = {}, prQ = '', prFound = '';  // name -> what changed; the search and its result
 function prRow(p, d, mine = false) {
-  const st = PR_ST[p.st] || PR_ST.open, rv = REVIEW[p.review], w = prChanged[p.name];
+  const st = PR_ST[p.st] || PR_ST.open, rv = REVIEW[p.review], w = mine && prChanged[p.name];
   const checks = p.checks === 'SUCCESS' ? badge('ok', '✓ checks') : ['FAILURE', 'ERROR'].includes(p.checks) ? badge('bad', '✗ checks')
     : p.checks ? badge('warn', '● checks running') : '';
   const l = p.last;

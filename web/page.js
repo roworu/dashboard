@@ -203,7 +203,7 @@ async function draw(fresh = false) {
 }
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('button[data-post]');
-  if (b) { b.disabled = true; post(b.dataset.post, JSON.parse(b.dataset.body)).then(handle); }
+  if (b) { b.disabled = true; post(b.dataset.post, JSON.parse(b.dataset.body)).then(r => { b.disabled = false; handle(r); }); }
 });
 $('#view').addEventListener('change', e => { const k = e.target.dataset.set; if (k && SETTERS[k]) SETTERS[k](e.target); });
 $('#view').addEventListener('input', e => { const f = e.target.closest('form'); if (f) f.dataset.dirty = 1; });  // see draw: no redraw over unsaved edits
