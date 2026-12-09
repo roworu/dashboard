@@ -476,10 +476,7 @@ class Items(Base):
         )
         self.assertEqual(work.item_move("nope")["toast"]["kind"], "err")
 
-    @unittest.expectedFailure
     def test_set_meta_adds_frontmatter(self) -> None:
-        # BUG: work.py set_meta: the added "---\n---\n" has no "\n---" after the first 4 chars, so the line
-        # lands after the body: "---\n---\nbody\nstatus: doing"
         self.assertEqual(
             work.set_meta("body", "status", "doing"), "---\nstatus: doing\n---\nbody"
         )
@@ -510,10 +507,7 @@ class Items(Base):
         self.assertEqual(r["moved"], {"path": rel, "from": "done", "to": "backlog"})
         self.assertIn("status: backlog", p.read_text())
 
-    @unittest.expectedFailure
     def test_status_without_frontmatter(self) -> None:
-        # BUG: work.py item_status -> set_meta on a task with no frontmatter writes the status after the body,
-        # so the card stays in todo
         rel = f"{T}/open/a.md"
         p = self.write(rel, "# A\n")
         work.item_status(rel, "doing")

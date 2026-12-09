@@ -260,10 +260,7 @@ class MoveTest(TaskTest):
         )
         self.assertIn("To do", screen.replace("\n", ""))
 
-    @unittest.expectedFailure
     def test_drag_no_frontmatter(self) -> None:
-        # BUG: dash/ext/work.py:470 set_meta on text without frontmatter appends `status: doing` after the body,
-        # so the task stays in To do after the drop.
         _, title = self.task("- [ ] a\n", front=False)
         self.load()
         self.card(title).drag_to(self.column("doing"))

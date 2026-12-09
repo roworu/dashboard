@@ -60,7 +60,8 @@ its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledg
 
 On start, a workspace that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
 `.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,
-tasks and the knowledge base, the dashboard config). It is the workspace's own after that and is never overwritten. It stays
+tasks and the knowledge base, the dashboard config). Agents write tasks and pages with `dashboard.py --work <workspace> task|note|check` (`dash/notes.py`): the
+same format the Tasks board and Knowledge base page use, and `check --fix` repairs dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the workspace) and links from `home`. It is the workspace's own after that and is never overwritten. It stays
 out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
 `--append-system-prompt`); agents started outside the dashboard do not see it.
 

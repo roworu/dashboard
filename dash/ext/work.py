@@ -9,6 +9,7 @@ import csv
 import json
 import mimetypes
 import re
+import shlex
 import threading
 import time
 from pathlib import Path
@@ -371,10 +372,11 @@ def parse_item(p: Path) -> dict:
         ],
         "done": sum(checks),
         "total": len(checks),
+        "id": int(meta["id"]) if meta.get("id", "").isdigit() else 0,
         "step": next((m[4] for _, l in rows if (m := CHECK.match(l)) and m[2] == " "), ""),
         "html": render_md(rows),
         "next_html": next_html,
-        "text": (title + " " + clean(raw)).lower(),
+        "text": ((f"#{meta['id']} " if meta.get("id") else "") + title + " " + clean(raw)).lower(),
         "mtime": mtime,
         "editable": not any(is_secret(l) for l in lines),
     }
@@ -491,7 +493,7 @@ def item_move(rel: str) -> dict:
 def set_meta(text: str, key: str, value: str) -> str:
     """Set (or with value "" remove) one frontmatter line; adds frontmatter if there is none."""
     if not text.startswith("---\n"):
-        text = "---\n---\n" + text
+        text = "---\n\n---\n" + text  # an empty head, so the split below finds its end
     head, sep, rest = text[4:].partition("\n---")
     lines = [l for l in head.split("\n") if l and not l.startswith(key + ":")]
     if value:
@@ -524,6 +526,23 @@ def item_status(rel: str, state: str) -> dict:
     return {"items": True, "moved": {"path": rel, "from": old, "to": state}}
 
 
+def task_ids() -> list[int]:
+    """The `id:` numbers of every task, open and done, in the workspace and its repos."""
+    out = []
+    for dirs in scopes().values():
+        for s in ("open", "done"):
+            for p in (ROOT / dirs["task"] / s).glob("*.md"):
+                m = re.search(r"^id:\s*(\d+)\s*$", p.read_text(errors="replace").partition("\n---")[0], re.MULTILINE)
+                if m:
+                    out.append(int(m[1]))
+    return out
+
+
+def next_id() -> int:
+    """The number for a new task: one more than the highest, so a number (#12) names one task in the workspace."""
+    return max(task_ids(), default=0) + 1
+
+
 def item_new(kind: str, title: str, scope: str = "", state: str = "") -> dict:
     """Create a new task in the open/ folder of the workspace or a repo and open it in the editor."""
     title = title.strip()
@@ -538,9 +557,10 @@ def item_new(kind: str, title: str, scope: str = "", state: str = "") -> dict:
     now = time.strftime("%Y-%m-%d %H:%M")
     body = "- [ ] \n"
     status = f"status: {state}\n" if state in STATES[:3] else ""
-    (ROOT / rel).write_text(
-        f"---\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
-    )
+    with _write_lock:  # two new tasks at once must not get the same number
+        (ROOT / rel).write_text(
+            f"---\nid: {next_id()}\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
+        )
     return {"items": True, "open": rel, "edit": True}
 
 
@@ -600,6 +620,7 @@ def init_rules() -> None:
         repos_line=line,
         defaults=str(TOOLS / "defaults.toml"),
         code=str(TOOLS),
+        tool=f"python3 {shlex.quote(str(TOOLS / 'dashboard.py'))} --work {shlex.quote(str(ROOT))}",
     )
     RULES.parent.mkdir(exist_ok=True)
     RULES.write_text(text)
@@ -784,7 +805,7 @@ CSS = """
 .kl{flex:1;min-height:40px;overflow:auto;display:flex;flex-direction:column;gap:6px}.kempty{margin:8px 4px;color:#94a3b8;font-size:12px}
 .kcard{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;cursor:grab;box-shadow:0 1px 2px #0f172a0d}
 .kcard:hover{border-color:#cbd5e1}.kcard.on{border-color:#6366f1;box-shadow:0 0 0 1px #6366f1}.kcard.drag{opacity:.4}
-.kt{font-weight:600;font-size:13px;line-height:1.3}.kcol[data-st=done] .kt{color:#6b7280;font-weight:500}
+.kid{color:#6b7280;font-weight:500}.kt{font-weight:600;font-size:13px;line-height:1.3}.kcol[data-st=done] .kt{color:#6b7280;font-weight:500}
 .km{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:#64748b}.km .grow{flex:1}
 .kscope{font-size:10.5px;font-weight:600;padding:0 6px;border-radius:4px;background:#f1f5f9;color:#475569;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tags{display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;color:#64748b;margin-top:3px}.tag{cursor:pointer}.tag:hover{color:#4f46e5;text-decoration:underline}
@@ -908,7 +929,7 @@ function reader(it, closable) {
   const body = ed && ed.path === it.path
     ? `<textarea class=ed></textarea><div class=act><button class=primary data-ed=save>Save</button><button data-ed=cancel>Cancel</button><span class=meta>Ctrl+S saves · Esc cancels</span></div>`
     : `<div class=rd-b>${wikiHtml(it.html, '', it.scope)}</div><div class=rd-p>${esc(it.path)}</div>`;
-  return `<div class=reader data-path="${esc(it.path)}"><div class=rd-t>${esc(it.title)}</div><div class=rd-m>${facts.join('')}</div>`
+  return `<div class=reader data-path="${esc(it.path)}"><div class=rd-t>${kid(it)}${esc(it.title)}</div><div class=rd-m>${facts.join('')}</div>`
     + `${tagsHtml(it)}<div class=rd-a>${acts.join('')}</div>${body}</div>`;
 }
 function bindEditor() {
@@ -923,9 +944,10 @@ function bindEditor() {
   if (!ta.dataset.f) { ta.dataset.f = 1; ta.focus(); }
 }
 // ---- board ----
+const kid = it => it.id ? `<span class=kid>#${it.id}</span> ` : '';  // the task number, like a ticket's
 function kcard(it) {
   const pct = it.total ? Math.round(100 * it.done / it.total) : null;
-  return `<div class="kcard${detail === it.path ? ' on' : ''}" draggable=true data-path="${esc(it.path)}"><div class=kt>${esc(it.title)}</div>${tagsHtml(it, 3)}
+  return `<div class="kcard${detail === it.path ? ' on' : ''}" draggable=true data-path="${esc(it.path)}"><div class=kt>${kid(it)}${esc(it.title)}</div>${tagsHtml(it, 3)}
     <div class=km>${W.tscope === '*' && it.scope ? `<span class=kscope>${esc(it.scope)}</span>` : ''}
     ${pct === null ? '' : `<span>${it.done}/${it.total}</span><span class=mini><span style="width:${pct}%"></span></span>`}<span class=grow></span><span>${relDay(it.edited)}</span></div></div>`;
 }
@@ -1272,7 +1294,7 @@ function renderSide(t) {
   const rows = view === 'tasks'
     ? items.filter(i => i.scope === repo && i.kind === 'task' && shown(i) && matches(i, t.side.q || ''))
         .sort((a, b) => SIDE_ORDER.indexOf(a.state) - SIDE_ORDER.indexOf(b.state) || byEdited(a, b))
-        .map(i => `<a href="#" data-task="${esc(i.path)}" title="${esc(i.name)}"><div class=s1><span class="kdot ${i.state}"></span>${esc(i.title)}</div>`
+        .map(i => `<a href="#" data-task="${esc(i.path)}" title="${esc(i.name)}"><div class=s1><span class="kdot ${i.state}"></span>${kid(i)}${esc(i.title)}</div>`
           + `<div class=s2>${[LABEL[i.state], i.total ? `${i.done}/${i.total} done` : '', relDay(i.edited), ...i.tags.map(t => '#' + t)].filter(Boolean).map(esc).join(' · ')}</div>`
           + (i.step ? `<div class=s2>next: ${esc(i.step)}</div>` : '') + '</a>')
     : docs.filter(d => d.scope === repo && d.ext === '.md').sort((a, b) => pageTitle(a).localeCompare(pageTitle(b)))

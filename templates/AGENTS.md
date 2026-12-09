@@ -23,36 +23,36 @@ This folder is a workspace with a local dashboard (`dashboard`): a web page with
 - $repos_line
 - To change a repo, the user starts an agent tab inside it (the repo's agent button on the dashboard).
 
+## Tools
+
+Write tasks and knowledge base pages with `$tool` (`--help` on any command lists its options):
+
+- `task list [--repo R] [--all]`: open tasks with their numbers (`--all`: done ones too)
+- `task new "Title" [--repo R] [--status backlog|todo|doing] [--tags a,b] --body "- [ ] step"`: prints its number and path
+- `task status 12|PATH backlog|todo|doing|done`: done moves it to `done/` and fixes links to it
+- `note list [--repo R]`: pages and the line that says what each is about
+- `note new "Title" [--repo R] [--tags a,b] --body "One line: what the page is about."`: links it from `home`, prints the path
+- `check [--fix]`: finds format problems in all tasks and pages; `--fix` repairs dates, status lines, missing task numbers and links from `home`
+
+`--body -` reads stdin. `--repo` takes a repo name: a repo session uses its repo's tasks and pages; a root session uses the workspace's. Edit a task or page as a plain file, then run `check --fix`.
+
 ## Tasks
 
-Markdown files, one per piece of work, named `YYYY-MM-DD_topic-words.md`. The Tasks board shows them.
+One file per piece of work. The Tasks board shows them. Each task has a number, unique in the workspace, like a ticket: call it `#12` in tasks, pages and replies.
 
-- Folders: `$tasks/open/` and `$tasks/done/` (workspace); `$repo_tasks/` (each repo, same folders). A repo session uses only its repo's tasks; a root session uses the workspace's.
 - A task is a checklist (`- [ ] step`) of work to do, with links to tickets, PRs and knowledge base pages (`[[page-name]]`).
-- Status: the `done/` folder is done. In `open/`, a `status:` frontmatter line is the board column: `backlog`, `todo` (the default) or `doing`. Keep it when you edit the file; set `doing` when you start.
-- At the start: read the open tasks. Check the live status of their tickets and PRs before you rely on it.
-- Tick a step when it is done. When all steps are done or moved into another task, `mv` the file to `done/` and fix links to its old path.
-- Next steps and follow-ups go into a task (a new one with `status: backlog` if none fits), never into the knowledge base.
+- At the start: list the open tasks and read them. Check the live status of their tickets and PRs before you rely on it.
+- Set `doing` when you start. Tick a step when it is done. When all steps are done or moved into another task, set it `done`.
+- Next steps and follow-ups go into a task (a new one with `--status backlog` if none fits), never into the knowledge base.
 
 ## Knowledge base
 
 A wiki: one page per topic, always current. It holds what stays true and is not plain from the code, git history or tickets: how things work, decisions and their reasons, gotchas, who does what. It is not a log: never write what a session did, or when.
 
-- Folders: `$docs/` (workspace) and `$repo_docs/` (each repo). A repo session uses its repo's pages and also reads the workspace's (team, rules, systems).
-- A page is markdown, named `topic-words.md` (no date). It starts with frontmatter, then a `# Title`, then one line that says what the page is about. Short sections, simple sentences.
-
-  ```
-  ---
-  tags: [topic, other]
-  created: YYYY-MM-DD HH:MM
-  edited: YYYY-MM-DD HH:MM
-  ---
-  ```
-
-  Update `tags` and `edited` when you change a page.
-- Link pages with `[[page-name]]` (the file name without `.md`); `[[page-name|text]]` sets the link text. Link the first mention of any topic that has its own page. `home` is the index: link every page from it.
-- Before you work on a topic, read its page and the pages it links (the session start may list every page with its first line). Search the folder for other mentions.
-- When you learn something that stays true, update the page for that topic: fix wrong lines, add the fact in the right section, delete what is no longer true. Make a new page only for a new topic, and link it from `home` and from related pages.
+- A page starts with one line that says what it is about. Short sections, simple sentences.
+- Link pages with `[[page-name]]`; `[[page-name|text]]` sets the link text. Link the first mention of any topic that has its own page. `home` is the index.
+- Before you work on a topic, read its page and the pages it links. Search the folder (`$docs/`, `$repo_docs/`) for other mentions.
+- When you learn something that stays true, update the page for that topic: fix wrong lines, add the fact in the right section, delete what is no longer true. Make a new page only for a new topic, and link it from related pages.
 - A fact that changes (ticket or PR status, versions, counts) carries its date, like "(state 2026-12-08)". Check the live state before you rely on it.
 - Files you did not write (PDF, office files, CSV exports, client copies) are sources: read them, never edit them. If one looks stale, say so.
 - The user uploads and removes files on the Knowledge base page. Never delete, move or rename a page or file without asking.
