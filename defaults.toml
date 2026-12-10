@@ -12,7 +12,7 @@ dir = ""  # take the page's CSS and JS from this folder to try a UI copy; files 
 task_dir = "tasks"  # in the project's store folder; each has open/ and done/
 doc_dir = "docs"  # knowledge base: wiki pages (markdown, [[links]]) and files; each repo: <repo_dir>/<repo>/<doc_dir name>
 repo_dir = "repos"  # each repo's own tasks and knowledge base: <repo_dir>/<repo>/<task_dir name>, <doc_dir name>
-store = "~/Notes/dashboard"  # every project's tasks, pages and agent rules (AGENTS.md) live in <store>/<project folder name>/, never in the project; edited prompts in <store>/prompts/, page links in <store>/links.json; "" = ~/.config/dashboard/store; Settings → Storage overrides it on this machine; a synced store shares a project with the same folder name between machines
+store = "~/Notes/dashboard"  # every project's tasks, pages and notes for agents live in <store>/<project folder name>/, never in the project; edited prompts in <store>/prompts/, page links in <store>/links.json; "" = ~/.config/dashboard/store; Settings → Storage overrides it on this machine; a synced store shares a project with the same folder name between machines
 
 [repos]
 dir = "repos"  # a project's git repos are the folders in <project>/<dir>; if it does not exist, the project's folders

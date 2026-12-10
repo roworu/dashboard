@@ -55,7 +55,7 @@ class ViewsTest(PageTest):
         """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""
         p = self.page
         p.click("#bar a[data-v=settings]")
-        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "Storage", "Prompts", "VS Code", "About"])
+        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "Storage", "Prompts", "Projects", "VS Code", "About"])
         expect(p.locator(".setnav a.on")).to_have_text("AI agent")
         p.click("[data-setpane=store]")
         p.fill("[data-store]", "notes")

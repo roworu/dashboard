@@ -393,7 +393,6 @@ class StoreTest(OwnDashTest):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(home)], check=False)
         self.assertRegex(home.name, r"^ws-\d+$")
         self.assertEqual((home / ".workspace").read_text().strip(), f"{socket.gethostname()} {d.ws}")
-        self.assertTrue((home / "AGENTS.md").is_file())
         d.stop()
         d.start()  # the next start finds its own store folder again
         self.assertEqual(set(store.iterdir()) - before, {home})

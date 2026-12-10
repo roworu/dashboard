@@ -173,7 +173,8 @@ class Helpers(Base):
 
     def test_names(self) -> None:
         self.assertEqual(core.ident("a"), "a")
-        self.assertEqual(core.rules("a"), self.h / "a" / "AGENTS.md")
+        self.assertEqual(core.notes_file("a"), self.h / "a" / "agent-notes.md")
+        self.assertEqual(core.rules("a"), core.STATE_DIR / "agent-prompts" / "a.md")
         self.assertEqual(core.mcp_server("a")["args"][-2:], ["--mcp", str(self.dir / "a")])
         t = core.target("root", "inner")
         self.assertEqual((t.cwd, t.title), (self.dir / "a" / "inner", "inner"))

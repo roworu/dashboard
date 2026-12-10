@@ -29,7 +29,6 @@ from dash.core import (
     ident,
     mcp_server,
     project_of,
-    rules,
     set_setting,
     setting,
     target,
@@ -232,8 +231,8 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     cwd = t.cwd or PROJECTS[project]
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
     cmd = [*ag.cmd(title, prompt), *t.args]
-    if rules(project).exists():
-        cmd[1:1] = [a.replace("{}", str(rules(project))) for a in ag.rules]
+    for f in hook("agent_rules"):  # work: the main prompt and the project's notes, as a file outside the project
+        cmd[1:1] = [a.replace("{}", str(f(project))) for a in ag.rules]
     if ag.tools and ag.name not in setting("mcp_off", []):  # Settings → AI agent: "Dashboard tools", on by default
         cmd[1:1] = ag.tools(mcp_server(project))
     for f in hook("agent_cmd"):  # e.g. ai: the local model server as the agent's provider

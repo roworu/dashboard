@@ -1,11 +1,12 @@
 import json
+import time
 import re
 import subprocess
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from e2e import TMP, WS, PageTest, expect, fake, server
+from e2e import TMP, WS, PageTest, expect, fake, server, tmux
 from e2e.own import Dash, OwnPageTest, offline
 
 # Fake gh: answers from files in its data folder, logs each call. A file starting with "ERR:" fails with that text.
@@ -378,9 +379,10 @@ class PrTabTest(GhTest):
             expect(s).to_contain_text(t)
         s.click()
         expect(bar.locator(".doc b")).to_have_text("bold")
-        self.page.wait_for_function(  # the agent got the PR prompt
-            "id => { const b = terms[id].term.buffer.active; let s = ''; for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true); return s.includes('gh pr view'); }",
-            arg=tid, timeout=15000)
+        end = time.time() + 15  # the agent got the PR prompt: tmux's copy of the pane (the browser's may show a redraw at a wrap)
+        while "gh pr view" not in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", f"tab-{tid}").stdout.replace("\n", ""):
+            self.assertLess(time.time(), end)
+            time.sleep(0.2)
 
     def test_states(self) -> None:
         """Draft, merged and closed PRs; failed and running checks; no description; errors."""

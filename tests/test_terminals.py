@@ -333,10 +333,13 @@ class Spawn(Base):
 
 
 class StartAgent(Base):
-    """start_agent builds the command: target, prompt, rules file, agent_cmd hooks."""
+    """start_agent builds the command: target, prompt, system prompt file (agent_rules hook), agent_cmd hooks."""
 
     def setUp(self) -> None:
         super().setUp()
+        self.no_rules = mock.patch.object(tm, "hook", side_effect=lambda n: [] if n == "agent_rules" else core.hook(n))
+        self.no_rules.start()  # rules() turns the system prompt on
+        self.addCleanup(mock.patch.stopall)
         p = mock.patch.object(tm, "spawn", return_value=11)
         self.spawn = p.start()
         self.addCleanup(p.stop)
@@ -386,8 +389,7 @@ class StartAgent(Base):
         self.assertNotIn("--mcp-config", self.spawn.call_args[0][2])
 
     def rules(self) -> None:
-        core.rules("").parent.mkdir(exist_ok=True)
-        core.rules("").write_text("rules")
+        self.no_rules.stop()
         self.addCleanup(core.rules("").unlink, missing_ok=True)
 
     def test_free(self) -> None:
@@ -409,6 +411,8 @@ class StartAgent(Base):
             self.spawn.call_args[0][2],
             ["claude", "--append-system-prompt-file", str(core.rules("")), "-n", "claude"],
         )
+        self.assertIn("# ws project", core.rules("").read_text())  # the main prompt, written at the start
+        self.assertNotIn(str(WS), str(core.rules("")))  # outside the project
 
     def test_rules_pi(self) -> None:
         self.rules()
@@ -423,9 +427,8 @@ class StartAgent(Base):
         )
         self.assertLess(i, cmd.index("--append-system-prompt"))
 
-    def test_no_rules_file(self) -> None:
-        core.rules("").unlink(missing_ok=True)
-        tm.start_agent("free", "", "")
+    def test_no_rules_hook(self) -> None:
+        tm.start_agent("free", "", "")  # without the work extension: no system prompt
         self.assertNotIn("--append-system-prompt-file", self.spawn.call_args[0][2])
 
     def test_hook_order(self) -> None:

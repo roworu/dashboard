@@ -92,8 +92,8 @@ answer may be `{error}`.
 | `GET /kb/doc?path=` | `{html, ...}`, `{text, editable}`, `{embed}` or `{error}` (work.doc_view) |
 | `GET /kb/file?path=` | the raw file |
 | `GET /api/store` | `{store, conf, homes: {slug: folder}}`: the store saved in Settings, the config's, each open project's folder in it |
-| `GET /prompts` | `{prompts: [{name, about, text, custom, file, default}], rules: [{slug, name, file, text}]}` (work.prompts_info) |
-| `POST /prompts` `{name, text}`, `/rules` `{slug, text}` | save an edited prompt ("" = the default), a project's rules ("" = written again) |
+| `GET /prompts` | `{prompts: [{name, about, text, custom, file, default}], projects: [{slug, name, path, home, file, text}]}`: the dashboard's prompts and each open project's notes for agents (work.prompts_info) |
+| `POST /prompts` `{name, text}`, `/project/notes` `{slug, text}` | save a prompt ("" = the default), a project's notes for agents ("" = none) |
 | `POST /links/add` `{name, url, note}`, `/links/remove` `{own}` | links added in the page |
 | `GET /api/side` | `{projects: {slug: path}, repos: {name: path}, open: {tab: view}}` |
 | `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |

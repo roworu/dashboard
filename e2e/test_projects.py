@@ -116,6 +116,22 @@ class ProjectsTest(OwnPageTest):
         expect(p.locator("#msg")).to_contain_text("No such folder")
         expect(p.locator("#tabs .proj")).to_have_count(1)
 
+    def test_notes(self) -> None:
+        """A project's menu opens its notes for agents in Settings → Projects; saving puts them in its store folder."""
+        p = self.page
+        self.open_other()
+        self.proj("other").locator(".ph").hover()
+        self.proj("other").locator("[data-pmenu]").click()
+        p.locator("#menu button", has_text="Notes for agents").click()
+        form = p.locator("#view form[data-pform=notes][data-k=other]")
+        expect(form.locator("textarea")).to_be_focused()
+        expect(form.locator("textarea")).to_have_value("")
+        form.locator("textarea").fill("Our facts.")
+        form.locator("[data-psave]").click()
+        expect(p.locator("#msg")).to_contain_text("Saved the notes of other")
+        self.assertEqual((self.dash.data.parent / "other" / "agent-notes.md").read_text(), "Our facts.\n")
+        self.assertEqual(sorted(x.name for x in self.other.iterdir()), [])  # nothing in the project
+
     def test_pick_cancelled(self) -> None:
         """The picker closed without a folder: nothing opens."""
         self.pick("")

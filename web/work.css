@@ -59,4 +59,4 @@ article .path{font:12px "JetBrainsMono NF",ui-monospace,monospace;margin:4px 0 0
 .pick button.on{background:var(--active);font-weight:500}
 .form textarea.ptext{display:block;width:100%;box-sizing:border-box;min-height:90px;padding:8px 10px;font:12.5px/1.5 "JetBrainsMono NF",ui-monospace,monospace;
   color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:var(--R);resize:vertical}
-.form form[data-pform=rules] textarea.ptext,.form form[data-k="AGENTS.md"] textarea.ptext{min-height:260px}
+.form form[data-k="AGENTS.md"] textarea.ptext{min-height:260px}.form form[data-pform=notes] textarea.ptext{min-height:120px}

@@ -187,20 +187,35 @@ $('#view').addEventListener('click', e => {
   const f = e.target.closest('[data-storeact]')?.closest('form'); if (!f) return;
   post('/store', {store: f.querySelector('[data-store]').value}).then(r => { handle(r); if (r.toast?.kind !== 'err') { delete f.dataset.dirty; draw(true); } });
 });
-// Settings → Prompts: the first messages of agent tabs and the rules they get (/prompts), edited into the store; defaults in prompts/.
+// Settings → Prompts: the dashboard's prompts (/prompts), files in the store; defaults in prompts/. Settings → Projects: each
+// project's notes for its agent tabs, added below the main prompt (optional). Both use the same forms (data-pform).
+const parea = text => `<textarea class=ptext spellcheck=false>${esc(text)}</textarea>`;
 SETTINGS.push({id: 'prompts', label: 'Prompts', icon: 'edit', order: 36, html: async () => {
-  const d = await getJSON('/prompts'), area = (attrs, text) => `<textarea class=ptext ${attrs} spellcheck=false>${esc(text)}</textarea>`;
-  return '<h3>Prompts</h3><p class=dim>What agent tabs are told. Each is a file in the store; Default puts back the text from the dashboard\'s <code>prompts/</code> folder. $words are filled in.</p>'
+  const d = await getJSON('/prompts');
+  return '<h3>Prompts</h3><p class=dim>What the dashboard tells every agent tab, in every project. Each is a file in the store; Default puts back the text from the dashboard\'s <code>prompts/</code> folder. $words are filled in.</p>'
     + d.prompts.map(x => `<h4>${esc(x.name)}${x.custom ? ' ' + badge('', 'edited', 'differs from ' + x.default) : ''}</h4><p class="dim note">${esc(x.about)}</p>`
-      + `<form data-pform=prompt data-k="${esc(x.name)}">${area('', x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
-      + `<button type=button data-pdefault${x.custom ? '' : ' disabled'}>Default</button><span class=dim>${esc(x.file)}</span></div></form>`).join('')
-    + '<h4>Rules of each project</h4><p class="dim note">AGENTS.md in the project\'s store folder: new agent tabs get it in their system prompt. Empty: written again from AGENTS.md above.</p>'
-    + d.rules.map(x => `<h4>${esc(x.name)}</h4><form data-pform=rules data-k="${esc(x.slug)}">${area('', x.text)}<div class=cact>`
-      + `<button type=button class=primary data-psave>Save</button><span class=dim>${esc(x.file)}</span></div></form>`).join('');
+      + `<form data-pform=prompt data-k="${esc(x.name)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
+      + `<button type=button data-pdefault${x.custom ? '' : ' disabled'}>Default</button><span class=dim>${esc(x.file)}</span></div></form>`).join('');
 }});
+SETTINGS.push({id: 'projects', label: 'Projects', icon: PATHS.repos ? 'repos' : 'settings', order: 37, html: async () => {
+  const d = await getJSON('/prompts');
+  return '<h3>Projects</h3><p class=dim>Optional notes for each project\'s agent tabs: its own facts (team, systems, links, where things are). They go below the main prompt (Settings → Prompts → AGENTS.md); empty: the main prompt only.</p>'
+    + d.projects.map(x => `<h4 data-pnotes="${esc(x.slug)}">${esc(x.name)}</h4><p class="dim note">${esc(x.path)} · data: ${esc(x.home)}</p>`
+      + `<form data-pform=notes data-k="${esc(x.slug)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
+      + `<span class=dim>${esc(x.file)}</span></div></form>`).join('');
+}});
+async function projectNotes(slug) {  // Settings → Projects at one project's notes
+  SET.setPane = 'projects'; saveSet(); show('settings');
+  for (let i = 0; i < 100; i++) {
+    const f = $(`#view form[data-pform=notes][data-k="${CSS.escape(slug)}"]`);
+    if (f) { $(`#view [data-pnotes="${CSS.escape(slug)}"]`).scrollIntoView({block: 'start'}); return f.querySelector('textarea').focus(); }
+    await new Promise(r => setTimeout(r, 50));
+  }
+}
+PROJ_MENU.push(slug => ['Notes for agents…', () => projectNotes(slug)]);
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('[data-psave], [data-pdefault]'), f = b?.closest('[data-pform]'); if (!f) return;
   const text = b.matches('[data-pdefault]') ? '' : f.querySelector('textarea').value;
-  post(f.dataset.pform === 'rules' ? '/rules' : '/prompts', f.dataset.pform === 'rules' ? {slug: f.dataset.k, text} : {name: f.dataset.k, text})
+  post(f.dataset.pform === 'notes' ? '/project/notes' : '/prompts', f.dataset.pform === 'notes' ? {slug: f.dataset.k, text} : {name: f.dataset.k, text})
     .then(r => { if (r.toast?.kind !== 'err') delete f.dataset.dirty; handle(r); });
 });

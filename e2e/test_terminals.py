@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 
-from e2e import DATA, HOME, TMP, PageTest, expect, tmux
+from e2e import HOME, TMP, WS, PageTest, expect, tmux
 
 # The xterm buffer as text; wrapped rows are joined (long agent command lines wrap).
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
@@ -167,20 +167,19 @@ class AgentTabTest(TermTest):
     """Agent tabs: command line, status from the screen, a notice when it asks while you look elsewhere."""
 
     def test_args(self) -> None:
-        """The agent gets the rules file and its name; without the file, no rules argument."""
-        rules = DATA / "AGENTS.md"
-        self.assertTrue(rules.exists())  # written by work.start on the first run
+        """The agent gets the system prompt file (the main prompt, then the project's notes) and its name."""
+        rules = HOME / ".local" / "state" / "dashboard" / "agent-prompts" / "ws.md"
+        self.post("/project/notes", {"slug": "ws", "text": "Our notes."})
+        self.addCleanup(lambda: self.post("/project/notes", {"slug": "ws", "text": ""}))
         tid = self.open_new("agent")
         self.wait_screen(tid, "fake-agent")
         line = next(l for l in self.screen(tid).splitlines() if "fake-agent" in l)
         self.assertIn(f"--append-system-prompt-file {rules}", line)
         self.assertIn("-n claude", line)
         text = rules.read_text()
-        rules.unlink()
-        self.addCleanup(rules.write_text, text)
-        tid = self.open_new("agent")
-        self.wait_screen(tid, "fake-agent")
-        self.assertNotIn("--append-system-prompt-file", self.screen(tid))
+        self.assertTrue(text.startswith("# ws project"))
+        self.assertTrue(text.endswith("## Notes for this project\n\nOur notes.\n"))
+        self.assertEqual(sorted(p.name for p in WS.iterdir()), ["README.md"])  # nothing in the project
 
     def test_status(self) -> None:
         """idle, working, asks you, idle again: in the tab's dot and tooltip."""

@@ -11,7 +11,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import socket
 import subprocess
@@ -147,14 +146,20 @@ PROMPTS_DIR = TOOLS / "prompts"  # defaults: agent rules (AGENTS.md) and the fir
 
 
 def prompt_file(name: str) -> Path:
-    """A prompt's file in the store, <store>/prompts/<name>: the default from prompts/ is copied there when missing."""
+    """A prompt's file in the store, <store>/prompts/<name>: the default from prompts/ is copied there when missing, and
+    again when the default changed and the copy was not edited (.defaults.json: the text each copy started from)."""
     own = Path(store()).expanduser() / "prompts" / name
-    if not own.is_file():
-        try:
+    marks = own.parent / ".defaults.json"
+    try:
+        default = (PROMPTS_DIR / name).read_text()
+        seen = json.loads(marks.read_text()) if marks.is_file() else {}
+        if not own.is_file() or (own.read_text() == seen.get(name) and default != seen.get(name)):
             own.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(PROMPTS_DIR / name, own)
-        except OSError:
-            return PROMPTS_DIR / name
+            own.write_text(default)
+        if seen.get(name) != default and own.read_text() == default:
+            marks.write_text(json.dumps(seen | {name: default}, indent=2) + "\n")
+    except (OSError, ValueError):
+        return own if own.is_file() else PROMPTS_DIR / name
     return own
 
 
@@ -191,9 +196,14 @@ def project_of(p: Path | str | None) -> str | None:
     return max(hits)[1] if hits else None
 
 
+def notes_file(slug: str) -> Path:
+    """A project's notes for its agent tabs (optional), added below the main prompt: agent-notes.md in its store folder."""
+    return home(slug) / "agent-notes.md"
+
+
 def rules(slug: str) -> Path:
-    """A project's rules for its agent tabs, kept out of its folder: AGENTS.md in its store folder."""
-    return home(slug) / "AGENTS.md"
+    """The system prompt file of a project's agent tabs: a copy made at each tab start (work.agent_rules), outside the project."""
+    return STATE_DIR / "agent-prompts" / f"{ident(slug)}.md"
 
 
 def mcp_server(slug: str) -> dict:
@@ -419,7 +429,7 @@ class Agent:
     icon: str = ""  # svg path for its tabs and buttons
     color: str = ""  # its icon color
     resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)
-    rules: tuple[str, ...] = ()  # args that add the project's rules file (rules()) to its system prompt; "{}" = the file
+    rules: tuple[str, ...] = ()  # args that add the project's system prompt file (rules()) to its system prompt; "{}" = the file
     mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
     tools: Callable[[dict], list[str]] | None = None  # args that add the dashboard's MCP server (mcp_server()) for one run
 

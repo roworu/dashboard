@@ -39,6 +39,7 @@ from dash.core import (
     rel,
     render_md,
     HOMES,
+    notes_file,
     rules,
     saved_store,
     set_setting,
@@ -83,7 +84,7 @@ STATES = (
     "done",
 )  # task board columns; done = the done/ folder, the others a `status:` line in open/
 PROMPTS = {  # prompts/<name> files Settings → Prompts edits: what each is for
-    "AGENTS.md": "Rules for agent tabs, written into a new project's store folder: $name, $repos, $repos_line, $docs, $repo_docs, $home, $rules, $defaults, $code",
+    "AGENTS.md": "Main prompt of every agent tab: what the dashboard is and how to use it; a project's notes (Settings → Projects) go below it. $name, $repos, $repos_line, $docs, $repo_docs, $home, $defaults, $code",
     "task.md": "First message of a task's agent tab: $path",
     "doc.md": "First message of a page's agent tab: $path",
     "pr.md": "First message of a PR's agent tab: $owner, $repo, $n",
@@ -565,24 +566,16 @@ def task_target(name: str) -> Target:
 TARGETS = {"task": task_target, "doc": doc_target}
 
 
-def init_rules(project: str) -> None:
-    """Write AGENTS.md (rules for agent tabs) into the project's store folder if missing; a repo, or a project with its own
-    AGENTS.md or CLAUDE.md, gets none."""
-    root, rules_file = PROJECTS[project], rules(project)
-    if (
-        rules_file.exists()
-        or (root / ".git").exists()
-        or (root / "AGENTS.md").exists()
-        or (root / "CLAUDE.md").exists()
-    ):
-        return
+def main_prompt(project: str) -> str:
+    """The main prompt of a project's agent tabs (what the dashboard is, how to use it): the AGENTS.md prompt, filled in."""
+    root = PROJECTS[project]
     repos = conf("repos").get("dir", "repos")
     line = (
         f"Repos in `{repos}/` are read-only in a root session: read them, but never edit, commit, push or open PRs from here."
         if (root / repos).is_dir()
         else "The git repos in this folder are read-only in a root session: read them, but never edit, commit, push or open PRs from here."
     )
-    text = prompt(
+    return prompt(
         "AGENTS.md",
         name=root.name,
         docs=str(path(join(project, DOCS))),
@@ -590,20 +583,30 @@ def init_rules(project: str) -> None:
         repos=f"`{repos}/`" if (root / repos).is_dir() else "a git repo in this folder",
         repos_line=line,
         home=str(home(project)),
-        rules=str(rules_file),
         defaults=str(TOOLS / "defaults.toml"),
         code=str(TOOLS),
-    )
-    rules_file.write_text(text + "\n")
+    ) + "\n"
+
+
+def agent_rules(project: str) -> Path:
+    """Write the system prompt for a new agent tab: the main prompt, then the project's notes if it has any. It is a copy
+    outside the project (core.rules), made again at each start, so edits reach the next tab."""
+    nf = notes_file(project)
+    notes = nf.read_text().strip() if nf.is_file() else ""
+    p = rules(project)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(main_prompt(project) + (f"\n## Notes for this project\n\n{notes}\n" if notes else ""))
+    return p
 
 
 def prompts_info() -> dict:
-    """The prompts Settings → Prompts edits (the text in use, the edited file, the default) and each open project's rules."""
+    """The dashboard's prompts Settings → Prompts edits (the text in use, its file, the default) and each open project's notes."""
     ps = [{"name": n, "about": about, "text": (text := prompt_file(n).read_text()), "file": str(prompt_file(n)), "default": str(PROMPTS_DIR / n),
            "custom": text.strip() != (PROMPTS_DIR / n).read_text().strip()} for n, about in PROMPTS.items()]
-    rs = [{"slug": s, "name": PROJECTS[s].name, "file": str(rules(s)), "text": rules(s).read_text() if rules(s).is_file() else ""}
-          for s in list(PROJECTS)]
-    return {"prompts": ps, "rules": rs}
+    nf = {s: notes_file(s) for s in list(PROJECTS)}
+    pr = [{"slug": s, "name": PROJECTS[s].name, "path": str(PROJECTS[s]), "home": str(home(s)), "file": str(f),
+           "text": f.read_text() if f.is_file() else ""} for s, f in nf.items()]
+    return {"prompts": ps, "projects": pr}
 
 
 def prompt_save(q: dict) -> dict:
@@ -616,18 +619,17 @@ def prompt_save(q: dict) -> dict:
     return toast("ok", f"Saved {name}" if text.strip() else f"{name}: back to the default", str(own), reload=True)
 
 
-def rules_save(q: dict) -> dict:
-    """Save a project's rules for its agent tabs; empty text writes them again from the AGENTS.md prompt."""
+def notes_save(q: dict) -> dict:
+    """Save a project's notes for its agent tabs; empty text removes them (its tabs get the main prompt only)."""
     slug, text = str(q.get("slug", "")), str(q.get("text", ""))
     if slug not in PROJECTS:
         return toast("err", f"unknown project: {slug}")
     if text.strip():
-        rules(slug).write_text(text.rstrip() + "\n")
-        return toast("ok", f"Saved the rules of {PROJECTS[slug].name}", str(rules(slug)), reload=True)
-    rules(slug).unlink(missing_ok=True)
-    init_rules(slug)
-    return toast("ok", f"Rules of {PROJECTS[slug].name} written again" if rules(slug).exists() else f"Rules of {PROJECTS[slug].name} removed",
-                 "New agent tabs get them.", reload=True)
+        notes_file(slug).write_text(text.rstrip() + "\n")
+    else:
+        notes_file(slug).unlink(missing_ok=True)
+    return toast("ok", f"Saved the notes of {PROJECTS[slug].name}" if text.strip() else f"No notes for {PROJECTS[slug].name}",
+                 "New agent tabs get them below the main prompt." if text.strip() else "New agent tabs get the main prompt only.", reload=True)
 
 
 def move_home(old: Path, new: Path) -> None:
@@ -696,9 +698,8 @@ def save_store(q: dict) -> dict:
 
 
 def project_open(project: str) -> None:
-    """Take over the project's old .dashboard folder, then write its rules."""
+    """Take over the project's old .dashboard folder."""
     take_old(project)
-    init_rules(project)
 
 
 def start() -> None:
@@ -795,6 +796,6 @@ POST = {
     "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
     "/store": save_store,
     "/prompts": prompt_save,
-    "/rules": rules_save,
+    "/project/notes": notes_save,
 }
 check = items_json

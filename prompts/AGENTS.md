@@ -57,4 +57,4 @@ A wiki: one page per topic, always current. It holds what stays true and is not 
 - The dashboard's code is in its own repository (`$code`), not here. Don't change it from this project.
 - Tabs run in tmux and survive restarts. Don't kill tmux sessions or the dashboard server.
 
-The dashboard wrote this file (`$rules`) once and never overwrites it; Settings → Prompts edits it. Add this project's own facts there (team, systems, links, where things are).
+The dashboard gives this text to every agent tab it starts (Settings → Prompts edits it). A project's own facts (team, systems, links, where things are) go in its notes (Settings → Projects), added below.

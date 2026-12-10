@@ -313,5 +313,5 @@ class StoreTest(unittest.TestCase):
         from e2e import server
 
         server()
-        self.assertTrue((DATA / "AGENTS.md").is_file())
+        self.assertTrue((DATA / ".workspace").is_file())
         self.assertFalse((WS / ".dashboard").exists())

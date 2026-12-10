@@ -642,7 +642,7 @@ class MultiProject(unittest.TestCase):
 
 
 class Rules(Base):
-    """init_rules writes AGENTS.md into the store folder once; prompts and rules are edited in Settings."""
+    """The main prompt, each project's notes below it, and the prompts edited in Settings."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -658,34 +658,17 @@ class Rules(Base):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_writes(self) -> None:
-        work.init_rules("")
-        text = (self.home / "AGENTS.md").read_text()
+    def test_main_prompt(self) -> None:
+        text = work.main_prompt("")
         self.assertIn(f"# {self.root.name} project", text)
         self.assertIn("a git repo in this folder", text)
         self.assertIn(str(self.home), text)
         self.assertNotIn("$repos", text)
-        self.assertFalse((self.root / "CLAUDE.md").exists())
-        self.assertFalse((self.root / ".dashboard").exists())
 
     def test_repos_dir(self) -> None:
         (self.root / "repos").mkdir()
         with mock.patch.dict(core.CFG, {"repos": {}}):
-            work.init_rules("")
-        self.assertIn("`repos/`", (self.home / "AGENTS.md").read_text())
-
-    def test_skips(self) -> None:
-        for name in (".git", "AGENTS.md", "CLAUDE.md"):
-            p = self.root / name
-            p.mkdir() if name == ".git" else p.write_text("x")
-            work.init_rules("")
-            self.assertFalse((self.home / "AGENTS.md").exists(), name)
-            shutil.rmtree(p) if name == ".git" else p.unlink()
-
-    def test_keeps_existing(self) -> None:
-        (self.home / "AGENTS.md").write_text("mine")
-        work.init_rules("")
-        self.assertEqual((self.home / "AGENTS.md").read_text(), "mine")
+            self.assertIn("`repos/`", work.main_prompt(""))
 
     def test_prompt_edit(self) -> None:
         default = core.prompt("task.md", path="x.md")
@@ -702,12 +685,33 @@ class Rules(Base):
         self.assertEqual(own.read_text(), (core.PROMPTS_DIR / "task.md").read_text())
         self.assertEqual(work.prompt_save({"name": "nope.md", "text": "x"})["toast"]["kind"], "err")
 
-    def test_rules_edit(self) -> None:
-        work.rules_save({"slug": "", "text": "mine"})
-        self.assertEqual((self.home / "AGENTS.md").read_text(), "mine\n")
-        self.assertEqual(work.prompts_info()["rules"][0]["text"], "mine\n")
-        work.rules_save({"slug": "", "text": " "})
-        self.assertIn(f"# {self.root.name} project", (self.home / "AGENTS.md").read_text())
+    def test_notes(self) -> None:
+        state = Path(tempfile.mkdtemp(dir=WS))
+        self.addCleanup(shutil.rmtree, state)
+        with mock.patch.object(core, "STATE_DIR", state):
+            p = work.agent_rules("")  # no notes: the main prompt only
+            self.assertEqual(p, state / "agent-prompts" / f"{core.ident('')}.md")
+            self.assertEqual(p.read_text(), work.main_prompt(""))
+            self.assertEqual(work.prompts_info()["projects"][0]["text"], "")
+            work.notes_save({"slug": "", "text": "We use Jira X.\n"})
+            self.assertEqual((self.home / "agent-notes.md").read_text(), "We use Jira X.\n")
+            self.assertEqual(work.prompts_info()["projects"][0]["text"], "We use Jira X.\n")
+            self.assertTrue(work.agent_rules("").read_text().endswith("\n## Notes for this project\n\nWe use Jira X.\n"))
+            work.notes_save({"slug": "", "text": " "})
+            self.assertFalse((self.home / "agent-notes.md").exists())
+            self.assertEqual(work.agent_rules("").read_text(), work.main_prompt(""))
+        self.assertFalse(any(self.root.rglob("*.md")))  # nothing in the project
+        self.assertEqual(work.notes_save({"slug": "zz", "text": ""})["toast"]["kind"], "err")
+
+    def test_prompt_follows_default(self) -> None:
+        own = core.prompt_file("doc.md")
+        with mock.patch.object(core, "PROMPTS_DIR", self.home / "defaults"):
+            (self.home / "defaults").mkdir()
+            (self.home / "defaults" / "doc.md").write_text("new default")
+            self.assertEqual(core.prompt_file("doc.md").read_text(), "new default")  # not edited: follows it
+            own.write_text("mine")
+            (self.home / "defaults" / "doc.md").write_text("newer default")
+            self.assertEqual(core.prompt_file("doc.md").read_text(), "mine")  # edited: kept
 
 
 class Store(Base):
@@ -828,7 +832,6 @@ class Store(Base):
         work.start()
         self.assertFalse((self.root / ".dashboard").exists())
         self.assertTrue((self.home / D / "p.md").is_file())
-        self.assertTrue((self.home / "AGENTS.md").is_file())
         self.assertEqual(work._files["sig"], work.files_sig())  # the first look: no change event at start
         self.assertTrue(work._files["sig"])
 

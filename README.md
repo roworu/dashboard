@@ -57,23 +57,26 @@ Later wins; tables merge, lists are replaced. Every project shares it:
 
 Nothing of the dashboard goes into a project's folder. Its data lives in its store folder, `<store>/<project folder name>/`
 (`[work] store` or Settings → Storage, default `~/Notes/dashboard`; `""` = `~/.config/dashboard/store`): `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
-its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload) and `AGENTS.md` (below). A changed store moves the open projects' folders along. Put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number. A project an older version set up has `<project>/.dashboard/` (folders or links into the store): on open its tasks, docs, repos and `AGENTS.md` move into the store folder, and the folder goes when nothing else is in it. The store also holds the prompts edited in Settings (`prompts/`) and the links added in the page (`links.json`). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
+its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload) and the project's optional notes for agents, `agent-notes.md` (below). A changed store moves the open projects' folders along. Put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number. A project an older version set up has `<project>/.dashboard/` (folders or links into the store): on open its tasks, docs, repos and `AGENTS.md` move into the store folder, and the folder goes when nothing else is in it. The store also holds the prompts edited in Settings (`prompts/`) and the links added in the page (`links.json`). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
 
-When it opens, a project that is not a git repo and has no `AGENTS.md` or `CLAUDE.md` (and no rules yet) gets
-`AGENTS.md` in its store folder from the `AGENTS.md` prompt (rules for any model or harness: scope, minimal changes, read-only repos,
-tasks and the knowledge base, the dashboard config). Agent tabs get the dashboard's MCP server (`dashboard.py --mcp <project folder>`, `dash/mcp.py`, actions in `dash/notes.py`:
+Every agent tab gets the main prompt (the `AGENTS.md` prompt: what the dashboard is and how to use it, for any model or
+harness: scope, minimal changes, read-only repos, tasks and the knowledge base, the dashboard config). A project can add
+notes for its agents (its own facts: team, systems, links), written in Settings → Projects or from its ⋯ menu (Notes for
+agents) and kept in its store folder as `agent-notes.md`; they go below the main prompt. At each start the two are written
+into `~/.local/state/dashboard/agent-prompts/<project>.md` and passed by flag (claude `--append-system-prompt-file`, pi
+`--append-system-prompt`), so nothing is put in the project folder and edits reach the next tab; agents started outside
+the dashboard do not see it. Agent tabs get the dashboard's MCP server (`dashboard.py --mcp <project folder>`, `dash/mcp.py`, actions in `dash/notes.py`:
 claude through `--mcp-config`, pi through `templates/pi-mcp.ts`; for that run only, your own MCP config is not changed). Its
 tools write tasks and pages in the same format the Tasks board and Knowledge base page use, and `check` with `fix` repairs
-dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the project) and links from `home`. It is the project's own after that and is never overwritten (Settings → Prompts edits it). It stays
-out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
-`--append-system-prompt`); agents started outside the dashboard do not see it.
+dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the project) and links from `home`.
 
 ## Prompts
 
-The texts agent tabs get are files in `prompts/` of this repository: `AGENTS.md` (the rules a new project gets; `$name`,
-`$home` and other `$words` are filled in), `task.md`, `doc.md` and `pr.md` (the first message of a task's, a page's and a
-PR's agent tab). Settings → Prompts edits them; an edited one is saved in `<store>/prompts/` and wins over the file here
-(Default removes it). The same section edits each open project's `AGENTS.md` in its store folder.
+The dashboard's prompts, the same for every project, are files in `<store>/prompts/`: `AGENTS.md` (the main prompt;
+`$name`, `$home` and other `$words` are filled in per project), `task.md`, `doc.md` and `pr.md` (the first message of a
+task's, a page's and a PR's agent tab). The defaults are in `prompts/` of this repository; they are copied to the store
+when missing, and again when a default changes and the copy was not edited. Settings → Prompts edits them (Default puts
+back the repository's text). Settings → Projects holds each project's own notes for its agents (above).
 
 ## Links
 
