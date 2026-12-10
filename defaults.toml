@@ -62,7 +62,7 @@ gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in 
 
 [vscode.editor]  # added to the editor's settings on each start when missing; keys already there stay
 "window.autoDetectColorScheme" = true  # follow the system light/dark mode like the dashboard
-"chat.disableAIFeatures" = true  # turns off Copilot; the chat panel stays (this build has no chat agent to tear down)
+"chat.disableAIFeatures" = true  # turns off Copilot and hides the chat panel
 "window.commandCenter" = false  # with it off the web build shows no title bar: the menu is the ☰ button
 "workbench.layoutControl.enabled" = false
 
