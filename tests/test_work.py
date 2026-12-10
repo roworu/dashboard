@@ -643,11 +643,6 @@ class Store(Base):
         self.assertEqual((h / ".workspace").read_text(), f"me {self.root}\n")
         self.assertEqual(work.store_home(), h)
 
-    def test_home_old_mark(self) -> None:
-        self.mark(f"{self.root}\n")
-        self.assertEqual(work.store_home(), self.store / core.SLUG)
-        self.assertEqual((self.store / core.SLUG / ".workspace").read_text(), f"me {self.root}\n")
-
     def test_home_other_machine(self) -> None:
         self.mark("work /home/x/github\n")
         self.assertEqual(work.store_home(), self.store / core.SLUG)
@@ -699,7 +694,7 @@ class Store(Base):
 
     def test_home_taken(self) -> None:
         (self.store / core.SLUG).mkdir(parents=True)
-        (self.store / core.SLUG / ".workspace").write_text("/other\n")
+        (self.store / core.SLUG / ".workspace").write_text("me /other\n")
         self.assertEqual(work.store_home(), self.store / f"{core.SLUG}-2")
 
     def test_link(self) -> None:

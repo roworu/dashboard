@@ -608,7 +608,7 @@ def store_home() -> Path:
         home = base / (SLUG if n == 1 else f"{SLUG}-{n}")
         mark = home / ".workspace"
         old = mark.read_text() if mark.exists() else ""
-        lines = [f"{HOST} {l}" if l.startswith("/") else l for l in old.splitlines() if l.strip()]  # a bare path: written here
+        lines = [l for l in old.splitlines() if l.strip()]
         if me in lines or all(l.split(" ", 1)[0] != HOST for l in lines):
             text = "\n".join(lines if me in lines else [*lines, me]) + "\n"
             if text != old:  # the store may be synced: write only on a change

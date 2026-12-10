@@ -56,13 +56,6 @@ Later wins; tables merge, lists are replaced:
 its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload; all three are symlinks into one shared store, `[work] store` or Settings → Storage, default `~/Notes/dashboard/<workspace>/`; a folder that does not exist yet is created there and linked; a changed store moves the linked folders along; move real folders by hand; put the store in a synced folder (Syncthing, Nextcloud, git) and a workspace with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number), `icons/`
 (favicons for links; `vendor/icons` has github, jira, confluence, aws) and `state.json` (the agent picked in the page, the side panel of each repo agent tab). Workspace specifics belong there, never in this repository.
 
-Move to a synced store (from one store per machine):
-
-1. On the machine with the most data: Settings → Storage, put the synced folder (say `~/Sync/dashboard`), Save. Its folders move there. The old `.workspace` mark (a bare path) becomes `<host> <path>` on its own at start.
-2. Wait for the sync. On the other machine, check that its workspace folder has the same name, then do the same in Settings. If the synced store already has a folder, it wins: the local one stays in the old store.
-3. Copy what you want to keep from the old store (`~/Notes/dashboard/<workspace>/`) into the synced one by hand. Then run `check`: for a task with a number that another task also has, delete its `id:` line and run `check` with fix to give it a new number.
-4. Folders that are not links yet (a workspace from before the store): stop the dashboard, move `.dashboard/tasks`, `docs` and `repos` into `<store>/<workspace>/`, then start it. It links them.
-
 On start, a workspace that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
 `.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,
 tasks and the knowledge base, the dashboard config). Agent tabs get the dashboard's MCP server (`dashboard.py --mcp <workspace>`, `dash/mcp.py`, actions in `dash/notes.py`:
