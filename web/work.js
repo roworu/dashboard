@@ -162,3 +162,15 @@ TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
 loadSide();
 TERM_ADD.push(t => { if (t.agent && sideScope(t) === undefined) loadSide(); });  // a repo made after the page loaded
+// Settings → Storage: the folder every workspace's tasks and pages live in (/api/store), saved machine-wide over [work] store.
+SETTINGS.push({id: 'store', label: 'Storage', icon: 'pages', order: 35, html: async () => {
+  const d = await getJSON('/api/store');
+  return '<h3>Storage</h3><p class=dim>Where tasks and pages live, for every workspace on this machine. A synced folder shares them with your other computers: the same workspace name uses the same folder.</p><form data-form=store><div class=group>'
+    + setRow('Folder', `empty: the config file's [work] store${d.conf ? ` (${esc(d.conf)})` : ''}`, `<input data-store value="${esc(d.store)}" placeholder="${esc(d.conf || '~/Sync/dashboard')}">`)
+    + infoRow('This workspace', '', `<code>${esc(d.home || 'in the workspace folder')}</code>`) + '</div>'
+    + '<div class=cact><button type=button class=primary data-storeact>Save</button></div></form>';
+}});
+$('#view').addEventListener('click', e => {
+  const f = e.target.closest('[data-storeact]')?.closest('form'); if (!f) return;
+  post('/store', {store: f.querySelector('[data-store]').value}).then(r => { handle(r); if (r.toast?.kind !== 'err') { delete f.dataset.dirty; draw(true); } });
+});

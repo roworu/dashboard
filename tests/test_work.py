@@ -628,15 +628,74 @@ class Store(Base):
     def setUp(self) -> None:
         super().setUp()
         self.store = self.root / "store"
-        p = mock.patch.object(work, "STORE", str(self.store))
-        p.start()
-        self.addCleanup(p.stop)
+        for name, val in {"STORE": str(self.store), "SAVED": self.root / "state" / "store.json", "HOST": "me"}.items():
+            p = mock.patch.object(work, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def mark(self, text: str, name: str = core.SLUG) -> None:
+        (self.store / name).mkdir(parents=True)
+        (self.store / name / ".workspace").write_text(text)
 
     def test_home(self) -> None:
         h = work.store_home()
         self.assertEqual(h, self.store / core.SLUG)
-        self.assertEqual((h / ".workspace").read_text(), f"{self.root}\n")
+        self.assertEqual((h / ".workspace").read_text(), f"me {self.root}\n")
         self.assertEqual(work.store_home(), h)
+
+    def test_home_old_mark(self) -> None:
+        self.mark(f"{self.root}\n")
+        self.assertEqual(work.store_home(), self.store / core.SLUG)
+        self.assertEqual((self.store / core.SLUG / ".workspace").read_text(), f"me {self.root}\n")
+
+    def test_home_other_machine(self) -> None:
+        self.mark("work /home/x/github\n")
+        self.assertEqual(work.store_home(), self.store / core.SLUG)
+        self.assertEqual((self.store / core.SLUG / ".workspace").read_text(), f"work /home/x/github\nme {self.root}\n")
+
+    def test_home_taken_here(self) -> None:
+        self.mark("work /a\nme /other\n")
+        self.assertEqual(work.store_home(), self.store / f"{core.SLUG}-2")
+
+    def test_saved_over_config(self) -> None:
+        self.assertEqual(work.store(), str(self.store))
+        self.assertEqual(work.save_store({"store": str(self.root / "s2")})["toast"]["kind"], "ok")
+        self.assertEqual(work.store(), str(self.root / "s2"))
+        self.assertEqual(work.store_info()["store"], str(self.root / "s2"))
+        work.save_store({"store": " "})
+        self.assertEqual(work.store(), str(self.store))
+        self.assertFalse(work.SAVED.exists())
+
+    def test_save_relative(self) -> None:
+        self.assertEqual(work.save_store({"store": "notes"})["toast"]["kind"], "err")
+        self.assertFalse(work.SAVED.exists())
+
+    def test_move(self) -> None:
+        work.link_store()
+        self.write(f"{T}/open/a.md", "a")
+        work.save_store({"store": str(self.root / "s2")})
+        new = self.root / "s2" / core.SLUG
+        self.assertEqual((self.root / T).resolve(), new / "tasks")
+        self.assertEqual((new / "tasks/open/a.md").read_text(), "a")
+        self.assertFalse((self.store / core.SLUG / "tasks").exists())
+        self.assertEqual(work.store_info()["home"], str(new))
+
+    def test_move_target_exists(self) -> None:
+        work.link_store()
+        self.write(f"{T}/open/a.md", "here")
+        (self.root / "s2" / core.SLUG / "tasks/open").mkdir(parents=True)
+        (self.root / "s2" / core.SLUG / "tasks/open/b.md").write_text("synced")
+        with mock.patch("builtins.print"):
+            work.save_store({"store": str(self.root / "s2")})
+        self.assertTrue((self.root / T / "open/b.md").is_file())
+        self.assertEqual((self.store / core.SLUG / "tasks/open/a.md").read_text(), "here")
+
+    def test_hand_link_kept(self) -> None:
+        (self.root / "mine").mkdir()
+        (self.root / ".dashboard").mkdir()
+        os.symlink(self.root / "mine", self.root / T)
+        work.link_store()
+        self.assertEqual((self.root / T).resolve(), self.root / "mine")
 
     def test_home_taken(self) -> None:
         (self.store / core.SLUG).mkdir(parents=True)

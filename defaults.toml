@@ -13,7 +13,7 @@ dir = ""  # take the page's CSS and JS from this folder (relative to the workspa
 task_dir = ".dashboard/tasks"  # each has open/ and done/
 doc_dir = ".dashboard/docs"  # knowledge base: wiki pages (markdown, [[links]]) and files; each repo: <repo_dir>/<repo>/<doc_dir name>
 repo_dir = ".dashboard/repos"  # each repo's own tasks and knowledge base: <repo_dir>/<repo>/<task_dir name>, <doc_dir name>
-store = "~/Notes/dashboard"  # every workspace's tasks, docs and repos dirs live in <store>/<workspace>/, linked from the workspace; "" = off
+store = "~/Notes/dashboard"  # every workspace's tasks, docs and repos dirs live in <store>/<workspace>/, linked from the workspace; "" = off; Settings → Storage overrides it on this machine; a synced store shares a workspace with the same name between machines
 link_dirs = ["docs"]  # links to a moved file are fixed here, in the root and in the item folders
 
 [repos]

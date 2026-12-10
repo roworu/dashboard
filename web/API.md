@@ -86,9 +86,11 @@ answer may be `{error}`.
 | `GET /api/scopes` | `{"" or repo: {task: dir}}` |
 | `GET /kb/doc?path=` | `{html, ...}`, `{text, editable}`, `{embed}` or `{error}` (work.doc_view) |
 | `GET /kb/file?path=` | the raw file |
+| `GET /api/store` | `{store, conf, home}`: the store saved in Settings, the config's, this workspace's folder in it |
 | `GET /api/side` | `{repos: {name: path}, open: {tab: view}}` |
 | `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |
 | `POST /kb/new`, `/kb/upload`, `/kb/remove` | pages and files |
+| `POST /store` `{store}` | save the store ("" = the config's) and move this workspace's linked folders there |
 | `POST /side` `{id, view}` | the side panel view of a tab |
 
 ## Events

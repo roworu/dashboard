@@ -69,8 +69,12 @@ class ViewsTest(PageTest):
         """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""
         p = self.page
         p.click("#bar a[data-v=settings]")
-        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "VS Code", "About"])
+        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "Storage", "VS Code", "About"])
         expect(p.locator(".setnav a.on")).to_have_text("AI agent")
+        p.click("[data-setpane=store]")
+        p.fill("[data-store]", "notes")
+        p.click("[data-storeact]")
+        expect(p.locator("#msg.err")).to_contain_text("Storage not saved")
         p.click("[data-setpane=about]")
         expect(p.locator("#view .srow.key").first).to_contain_text("Ctrl + Alt + 1…9")
         expect(p.locator("#view .aipanel")).to_have_count(0)  # one section at a time

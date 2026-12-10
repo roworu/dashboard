@@ -7,8 +7,12 @@ The workspace has its own; each repo has its own under <repo_dir>/<repo>/ (same 
 import base64
 import csv
 import fcntl
+import json
 import mimetypes
+import os
 import re
+import shutil
+import socket
 import threading
 import time
 from pathlib import Path
@@ -42,6 +46,9 @@ REPO_DIR = CONF.get("repo_dir", ".dashboard/repos")
 STORE = CONF.get(
     "store", ""
 )  # shared folder for every workspace's tasks and docs; "" = keep them in the workspace
+# the store folder saved in Settings, machine-wide; over [work] store
+SAVED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "store.json"
+HOST = socket.gethostname()
 LINK_DIRS = CONF.get(
     "link_dirs", ["docs"]
 )  # besides the root and the item folders: where links follow a moved file
@@ -576,39 +583,95 @@ def init_rules() -> None:
     RULES.write_text(text)
 
 
+def saved_store() -> str:
+    """The store folder saved in Settings, "" if none."""
+    try:
+        return str(json.loads(SAVED.read_text())["store"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def store() -> str:
+    """The store folder: the one saved in Settings, else [work] store."""
+    return saved_store() or STORE
+
+
 def store_home() -> Path:
-    """This workspace's folder in the store: <store>/<folder name>, -2, -3... if another workspace has it."""
-    base = Path(STORE).expanduser()
+    """This workspace's folder in the store: <store>/<folder name>, -2, -3... if another workspace on this machine has it.
+
+    The .workspace mark lists "<host> <path>" per machine, so the same workspace on another machine (the store synced
+    between them) shares the folder."""
+    base = Path(store()).expanduser()
+    me = f"{HOST} {ROOT}"
     n = 1
     while True:
         home = base / (SLUG if n == 1 else f"{SLUG}-{n}")
-        mark = (
-            home / ".workspace"
-        )  # the workspace path, so a same-named folder elsewhere gets its own
-        if not mark.exists():
-            home.mkdir(parents=True, exist_ok=True)
-            mark.write_text(f"{ROOT}\n")
-            return home
-        if mark.read_text().strip() == str(ROOT):
+        mark = home / ".workspace"
+        old = mark.read_text() if mark.exists() else ""
+        lines = [f"{HOST} {l}" if l.startswith("/") else l for l in old.splitlines() if l.strip()]  # a bare path: written here
+        if me in lines or all(l.split(" ", 1)[0] != HOST for l in lines):
+            text = "\n".join(lines if me in lines else [*lines, me]) + "\n"
+            if text != old:  # the store may be synced: write only on a change
+                home.mkdir(parents=True, exist_ok=True)
+                mark.write_text(text)
             return home
         n += 1
 
 
 def link_store() -> None:
-    """Link missing task, doc and repo folders to the store, so every path still works; existing folders are left alone."""
-    dirs = [
-        d
-        for d in (TASKS, DOCS, REPO_DIR)
-        if not (ROOT / d).exists() and not (ROOT / d).is_symlink()
-    ]
-    if not STORE or not dirs:
+    """Link task, doc and repo folders to the store, so every path still works.
+
+    Missing folders are linked. A link into another store home (the store changed) is moved over with its folder,
+    unless the new store has that folder already (the other machine's copy wins; the old one stays). Real folders and
+    links made by hand are left alone."""
+    if not store():
         return
-    home = store_home()
-    for d in dirs:
+    home = None
+    for d in (TASKS, DOCS, REPO_DIR):
+        p = ROOT / d
+        if p.is_symlink():
+            old = Path(os.readlink(p))
+            if not (old.parent / ".workspace").is_file():
+                continue
+            home = home or store_home()
+            if old.parent.resolve() == home.resolve():
+                continue
+            shared = home / Path(d).name
+            if old.exists() and not shared.exists():
+                shutil.move(old, shared)
+            elif old.exists():
+                print(f"store: {shared} exists, {old} left as it is")
+            p.unlink()
+        elif p.exists():
+            continue
+        home = home or store_home()
         shared = home / Path(d).name
         shared.mkdir(exist_ok=True)
-        (ROOT / d).parent.mkdir(parents=True, exist_ok=True)
-        (ROOT / d).symlink_to(shared, target_is_directory=True)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.symlink_to(shared, target_is_directory=True)
+
+
+def store_info() -> dict:
+    """The store saved in Settings ("" = none), the one in the config, and the folder this workspace's tasks are in."""
+    tasks = ROOT / TASKS
+    return {"store": saved_store(), "conf": STORE, "home": str(tasks.resolve().parent) if tasks.is_symlink() else ""}
+
+
+def save_store(q: dict) -> dict:
+    """Save the store folder from Settings ("" = back to [work] store) and move this workspace's folders there."""
+    path = str(q.get("store", "")).strip()
+    if path and not Path(path).expanduser().is_absolute():
+        return toast("err", "Storage not saved", "a full path, like ~/Sync/dashboard")
+    if path:
+        SAVED.parent.mkdir(parents=True, exist_ok=True)
+        SAVED.write_text(json.dumps({"store": path}, indent=2) + "\n")
+    else:
+        SAVED.unlink(missing_ok=True)
+    try:
+        link_store()
+    except OSError as e:
+        return toast("err", "Storage saved, folders not moved", str(e))
+    return toast("ok", "Storage saved", "This workspace uses it now; other workspaces when they start next.")
 
 
 def start() -> None:
@@ -681,6 +744,7 @@ GET = {
     "/kb/doc": lambda q: doc_view(q.get("path", [""])[0]),
     "/kb/file": lambda q: doc_file(q.get("path", [""])[0]),
     "/api/side": lambda q: side_info(),
+    "/api/store": lambda q: store_info(),
 }
 POST = {
     "/item/check": lambda q: item_check(
@@ -702,5 +766,6 @@ POST = {
     ),
     "/kb/remove": lambda q: doc_remove(q.get("path", "")),
     "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
+    "/store": save_store,
 }
 check = items_json
