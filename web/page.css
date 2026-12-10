@@ -21,15 +21,24 @@ a:hover{text-decoration:underline}
 .ic{width:15px;height:15px;flex:none;vertical-align:-2px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* frame: link bar on top, the projects with their tabs in a column on the left; both are plain items (gray on hover, darker gray when on) */
-#bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:2px;height:44px;box-sizing:border-box;padding:0 8px;overflow-x:auto;
+#bar{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;height:44px;box-sizing:border-box;padding:0 8px;overflow-x:auto;
   background:var(--bg);border-bottom:1px solid var(--border)}
 #bar a,#tabs a,#tabs .tacts button,#bar button{display:inline-flex;align-items:center;height:30px;box-sizing:border-box;padding:0 10px;
   color:var(--muted);background:none;border:0;border-radius:var(--r);white-space:nowrap;font-size:13.5px}
 #bar a:hover,#tabs a:hover,#tabs .tacts button:hover,#bar button:hover{background:var(--hover);color:var(--text);text-decoration:none}
 #bar a.on,#tabs a.on{background:var(--active);color:var(--text);font-weight:500}
-#bar .right{margin-left:auto;display:flex;gap:2px;align-items:center}
-#bar a[data-v=settings],#bar button{width:30px;padding:0;justify-content:center}
-#bar a[data-v=settings] .ic,#bar button .ic{margin:0}
+#bar .mid,#bar .views{display:flex;gap:2px;align-items:center}#bar .mid{gap:10px}
+#bar>button,#bar .upd>button{width:30px;padding:0;justify-content:center;justify-self:start;position:relative}
+#bar>button .ic,#bar .upd>button .ic{margin:0}
+#bar .search{display:flex;align-items:center;height:30px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border);border-radius:var(--r);
+  background:var(--surface);color:var(--muted)}
+#bar .search input{border:0;background:none;padding:0;width:180px;outline:0}#bar .search:focus-within{border-color:var(--accent)}
+#bar .upd{justify-self:end}#bar .upd .dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#bar .pop{position:fixed;top:36px;right:8px;z-index:9;max-width:220px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--R);box-shadow:var(--pop);font-size:12px;white-space:normal;visibility:hidden;opacity:0;transition:visibility 0s .4s,opacity .1s .3s}
+#bar .upd:hover .pop,#bar .upd:focus-within .pop{visibility:visible;opacity:1;transition-delay:0s}  /* hides after a moment: time to reach its buttons */
+#bar .pop .dim{margin-top:2px;overflow-wrap:anywhere}
+body.notabs #tabs{display:none}body.notabs #main{margin-left:0}
 #tabs{position:fixed;left:0;top:44px;bottom:0;width:200px;box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px;
   background:var(--bg);border-right:1px solid var(--border)}
 #tabs a.tab{min-width:0;padding:0 6px 0 10px}
@@ -38,6 +47,7 @@ a:hover{text-decoration:underline}
 #tabs .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 #tabs .tclose{margin-left:auto;padding:3px;border-radius:var(--r);display:flex;opacity:0}
 #tabs .tclose .ic{margin:0;width:13px;height:13px}
+#tabs .tpin{margin-left:auto;padding:3px;display:flex;color:var(--muted);opacity:.6}#tabs .tpin .ic{margin:0;width:12px;height:12px}
 #tabs a.tab:hover .tclose,#tabs a.tab.on .tclose{opacity:.7}
 #tabs .tclose:hover{opacity:1;background:var(--active)}
 #tabs .proj{flex:none;display:flex;flex-direction:column;gap:1px;margin-bottom:6px}
@@ -60,7 +70,7 @@ a:hover{text-decoration:underline}
 #tabs .tacts:empty{display:none}
 #main{margin-left:200px}
 .tdot{flex:none;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--muted);opacity:.5}
-.tdot.busy{background:var(--warn);opacity:1}.tdot.ask{background:var(--accent);opacity:1}.tdot.done{background:transparent;border:1px solid var(--muted)}
+.tdot.off{visibility:hidden}.tdot.busy{background:var(--warn);opacity:1}.tdot.ask{background:var(--accent);opacity:1}.tdot.done{background:transparent;border:1px solid var(--muted)}
 
 /* controls: one size; .primary is the accent; buttons with only an icon are square */
 button,select,input,.upload{font:inherit;font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--border);
@@ -84,6 +94,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 #menu button{border:0;background:none;text-align:left;justify-content:flex-start}
 #menu button:hover{background:var(--hover)}
 #menu .dim{margin-left:6px}
+#menu.found{max-height:70vh;overflow:auto;width:420px;max-width:90vw}#menu.found button{min-width:0}#menu .sempty{margin:6px 8px}
+#menu.found .dim{margin-left:auto;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .porow{display:flex;gap:6px;padding:4px;min-width:300px}.porow input{flex:1}
 .orow{display:flex;align-items:center;gap:10px;padding:6px 8px;max-width:420px}
 .orow span{display:flex;flex-direction:column;flex:1;min-width:0}
@@ -167,3 +179,5 @@ kbd{border:1px solid var(--border);background:var(--surface)}
 .group>label>input[type=checkbox]:checked::before{transform:translateX(14px);background:var(--onaccent)}
 .group>label>input[type=checkbox]:disabled{opacity:.45;cursor:default}
 .group>label>input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h3.gh{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}h3.gh:hover{color:var(--text)}
+h3.gh .ic{width:13px;height:13px;transition:transform .1s}h3.gh.fold .ic{transform:rotate(-90deg)}

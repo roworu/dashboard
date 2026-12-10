@@ -15,6 +15,7 @@ from e2e import (
     BIN,
     CODE,
     HOME,
+    TIMING,
     TMP,
     WS,
     PageTest,
@@ -97,7 +98,7 @@ class Dash:
         self.tmux_sock = f"{self.sock}-{re.sub(r'[^a-z0-9]+', '-', ws.name.lower()).strip('-')}"
         write(
             self.home / ".config" / "dashboard" / "config.toml",
-            config + f'[terminals]\ntmux_socket = "{self.sock}"\n',
+            config + f'[terminals]\ntmux_socket = "{self.sock}"\n' + TIMING,
         )
         (ws / ".dashboard").mkdir(parents=True, exist_ok=True)
         self.port = port or free_port()
@@ -328,7 +329,8 @@ class CodeChangeTest(PageTest):
         git("add", ".", cwd=work)
         git("commit", "-q", "-m", "e2e update", cwd=work)
         git("push", "-q", cwd=work)
-        new = git("log", "-1", "--format=%h %cs", cwd=work)
+        new = git("log", "-1", "--format=%h %cd", "--date=format:%Y-%m-%d %H:%M", cwd=work)
+        msg.click()  # the error stays up and covers the button
         ver.click()
         expect(msg).to_contain_text("Updated")
         expect(msg).to_contain_text(f"{old} → {new}")

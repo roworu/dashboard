@@ -181,7 +181,7 @@ class GhTest(PageTest):
     def refresh(self) -> None:
         """Draw the view from fresh gh answers."""
         with self.page.expect_response(lambda r: "/data?src=github.prs" in r.url and "fresh=1" in r.url):
-            self.page.click("#bar [data-refresh]")
+            self.page.evaluate("draw(true)")
 
     def fresh_page(self) -> None:
         """Reload with nothing seen yet: the first PR load records what is there."""

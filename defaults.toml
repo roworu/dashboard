@@ -65,5 +65,12 @@ gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in 
 "window.commandCenter" = false  # with it off the web build shows no title bar: the menu is the ☰ button
 "workbench.layoutControl.enabled" = false
 
+[timing]  # tests set these low
+watch_every = 2  # seconds between looks at the code (restart on a change) and at the task and page folders
+status_every = 2  # seconds between checks of a quiet tab's agent status
+session_stop = 5  # seconds to wait for an outside agent session to stop before it moves into a tab
+server_stop = 15  # seconds to wait for the local model server's port to free on a stop
+outside_every = 5  # seconds between the page's looks for agent sessions outside the dashboard
+
 [links]
 items = []  # {icon = "github.ico", name = "...", url = "...", note = "..."}; icons from ~/.config/dashboard/icons/ or vendor/icons/

@@ -51,6 +51,8 @@ function prSeen(k) {  // a PR (or all with '*') as seen now
   localStorage.setItem('prSeen', JSON.stringify(seen)); prMark(prLast); draw(); bar();
 }
 HEALTH.push(() => Object.entries(prChanged).map(([k, w]) => ({text: `PR ${k}: ${w.join(', ')}`, key: 'prs'})));
+SEARCH.push(async w => ((prLast || await getJSON('/data?src=github.prs')).groups || []).flatMap(g => g.prs || [])
+  .filter(p => hit(`${p.name} ${p.title}`, w)).map(p => ({icon: 'prs', label: p.title, sub: p.name, go: () => open(p.url, '_blank')})));
 VIEWS.push({id: 'prs', label: 'PRs', icon: 'prs', order: 20, src: 'github.prs', draw(d) {
   prLast = d; prMark(d); bar();
   const n = Object.keys(prChanged).length;

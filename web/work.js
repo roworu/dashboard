@@ -8,10 +8,15 @@ let doc = null, ed = null, focusItem = null;  // the page open in Pages; the fil
 let items = [], docs = [], scopes = [''];
 const W = Object.assign({scope: '', side: 'open'}, JSON.parse(localStorage.getItem('liteWork') || '{}'));  // the space new tasks, pages and uploads go to; the side panel's task filter
 const saveW = () => localStorage.setItem('liteWork', JSON.stringify(W));
-const scopeSel = () => `<select data-scope title="where new tasks, pages and uploads go">${scopes.map(s => opt(s, s || 'project', W.scope)).join('')}</select>`;
+// W.project: the project Tasks and Pages show ('' for all open ones)
+const inProj = s => !W.project || s === W.project || s.startsWith(W.project + '/');
+const projPick = () => openProjects().length < 2 ? '' : '<span class=pick>' + [{slug: '', name: 'All'}, ...openProjects()]
+  .map(p => `<button data-wproj="${esc(p.slug)}"${W.project === p.slug ? ' class=on' : ''}>${esc(p.name)}</button>`).join('') + '</span>';
+const scopeSel = () => `<select data-scope title="where new tasks, pages and uploads go">${scopes.filter(inProj).map(s => opt(s, s || 'project', W.scope)).join('')}</select>`;
 async function loadWork() {
   [items, docs, scopes] = await Promise.all([getJSON('/api/items'), getJSON('/api/docs'), getJSON('/api/scopes')]);
-  if (!scopes.includes(W.scope)) W.scope = scopes[0] ?? '';
+  if (!openProjects().some(p => p.slug === W.project)) W.project = '';
+  if (!scopes.filter(inProj).includes(W.scope)) W.scope = scopes.find(inProj) ?? '';
 }
 // [[page]], [[page#part]], [[page|text]] -> a link that opens the page (same space first)
 const wiki = (html, scope) => html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, name, text) => {
@@ -41,9 +46,9 @@ function taskCard(i) {
 }
 VIEWS.push({id: 'tasks', label: 'Tasks', icon: 'tasks', order: 30, async draw() {
   await loadWork();
-  const tasks = [...items].sort((a, b) => b.mtime - a.mtime);
+  const tasks = items.filter(i => inProj(i.scope)).sort((a, b) => b.mtime - a.mtime);
   return head(ic('tasks') + 'Tasks', `${tasks.filter(i => i.state !== 'done').length} open`)
-    + `<div class=tools>${scopeSel()}<button data-new=task>${ic('plus')}New task</button></div>` + edHtml() + '<div class=kanban>' + STATES.map(s => {
+    + `<div class=tools>${projPick()}${scopeSel()}<button data-new=task>${ic('plus')}New task</button></div>` + edHtml() + '<div class=kanban>' + STATES.map(s => {
     const list = tasks.filter(i => i.state === s), cut = s === 'done' ? list.slice(0, DONE_SHOWN) : list;
     return `<div class="col ${s}"><h3>${s} <span class=count>${list.length}</span></h3>${cut.map(taskCard).join('')}`
       + (list.length > cut.length ? `<p class=dim>${list.length - cut.length} older</p>` : '') + '</div>';
@@ -59,25 +64,33 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
     : `<p><a href="/kb/file?path=${encodeURIComponent(doc)}" target=_blank>${ic('ext')}open the file</a></p>`;
   const acts = !doc ? '' : `<div class=cact>${d?.editable && doc.endsWith('.md') ? `<button data-edit="${esc(doc)}">${ic('edit')}Edit</button>` : ''}`
     + workAgent({kind: 'doc', name: doc}, 'new agent tab on this page') + `<button data-remove="${esc(doc)}" title="move it to the Trash">${ic('x')}Remove</button></div>`;
-  const list = [...new Set(docs.map(x => x.scope))];
-  return head(ic('pages') + 'Pages', `${docs.length} pages and files`)
-    + `<div class=tools>${scopeSel()}<button data-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
+  const shown = docs.filter(x => inProj(x.scope)), list = [...new Set(shown.map(x => x.scope))];
+  return head(ic('pages') + 'Pages', `${shown.length} pages and files`)
+    + `<div class=tools>${projPick()}${scopeSel()}<button data-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
     + edHtml() + '<div class=split><nav class=toc>' + list.map(s => `<h4>${esc(s || 'project')}</h4>`
-    + docs.filter(x => x.scope === s).map(x => `<a href="#" data-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
+    + shown.filter(x => x.scope === s).map(x => `<a href="#" data-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
     + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
 
+SEARCH.push(async w => { await loadWork();
+  const go = (x, fn) => () => { if (!inProj(x.scope)) W.project = ''; fn(); };
+  return [...items.filter(i => hit(i.text, w)).map(i => ({icon: 'tasks', label: i.title, sub: `${i.id ? '#' + i.id + ' ' : ''}${i.state} · ${i.scope}`,
+      go: go(i, () => { focusItem = i.path; show('tasks'); })})),
+    ...docs.filter(d => hit(d.text + ' ' + d.name, w)).map(d => ({icon: 'pages', label: d.title || d.name, sub: d.scope, go: go(d, () => { doc = d.path; show('pages'); })}))];
+});
 HANDLERS.push(r => {
+  if (r.open && !inProj(r.open)) W.project = '';  // show the project of the task or page it opens
   if (r.open) { if (r.items) { focusItem = r.open; show('tasks'); } else { doc = r.open; show('pages'); } }
   else if (r.items || r.docs) draw();
   if (r.edit && r.open) startEdit(r.open);
 });
 on('work', () => { if (view === 'tasks' || view === 'pages') draw(); sideRender(); });
 $('#view').addEventListener('click', async e => {
-  const el = e.target.closest('[data-doc], [data-new], [data-edit], [data-ed], [data-agent], [data-remove]'); if (!el) return;
+  const el = e.target.closest('[data-doc], [data-new], [data-edit], [data-ed], [data-agent], [data-remove], [data-wproj]'); if (!el) return;
   e.preventDefault();
   const d = el.dataset;
-  if (d.doc) { doc = d.doc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
+  if (d.wproj !== undefined) { W.project = d.wproj; if (d.wproj) W.scope = d.wproj; saveW(); draw(); }
+  else if (d.doc) { doc = d.doc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
   else if (d.new) { const t = prompt(`New ${d.new} in ${W.scope || 'the project'}: title`); if (t && t.trim())
     post(d.new === 'task' ? '/item/new' : '/kb/new', {title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
   else if (d.edit) startEdit(d.edit);

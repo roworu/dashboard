@@ -22,7 +22,7 @@ on('editors', list => {
     if (!eds[e.id]) {
       const el = Object.assign(document.createElement('div'), {className: 'term code', hidden: view !== key});
       $('#terms').append(el);
-      eds[e.id] = TABS[key] = {el, name: e.title, project: e.project, tip: () => 'VS Code · ' + e.folder, bar() { return ic('code', '#3b82f6') + `<span class=tname>${esc(this.name)}</span>`; },
+      eds[e.id] = TABS[key] = {el, name: e.title, project: e.project, tip: () => 'VS Code · ' + e.folder, bar() { return `<span class="tdot${this.url ? ' off' : ' busy'}"></span>` + ic('code', '#3b82f6') + `<span class=tname>${esc(this.name)}</span>`; },
         busy() { return !this.url; }, show() {}, close: () => { if (confirm('Stop this VS Code?')) post('/code/stop', {id: e.id}).then(handle); }};
       edState(eds[e.id], e); tabAdded(key);
     } else edState(eds[e.id], e);

@@ -135,6 +135,7 @@ class KeyTest(TermTest):
         self.wait_screen(tid, "^[x")
         self.assertNotIn("^[1", self.screen(tid))
         self.page.keyboard.press("Control+c")
+        self.wait_screen(tid, "^C")  # the tty drops input that comes before it handles ^C
         self.type_line(tid, "echo after-$((2+3))")
         self.wait_screen(tid, "after-5")
 
@@ -218,7 +219,7 @@ class ClaudeInfoTest(PageTest):
             ),
         )
         self.page.click("#bar a[data-v=mcp]")
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         row = self.page.locator("#view .row", has_text="Claude")
         expect(row.locator(".badge.ok", has_text="Gmail")).to_be_visible(
             timeout=WAIT

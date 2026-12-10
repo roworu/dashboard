@@ -50,9 +50,7 @@ class RepoTest(PageTest):
     def show(self):
         """The Repos view, fresh; return this repo's row."""
         self.page.click("#bar a[data-v=repos]")
-        self.page.click(
-            "#bar [data-refresh]"
-        )  # skip the server's cache, which may predate this repo
+        self.page.evaluate("draw(true)")  # skip the server's cache, which may predate this repo
         return self.page.locator(
             "#view .row", has=self.page.locator(f"b.name:text-is('{self.name}')")
         )

@@ -69,7 +69,7 @@ class ViewsTest(PageTest):
         p.click("#bar a[data-v=settings]")
         expect(p.locator(".setnav a.on")).to_have_text("About")  # the browser keeps the section
         p.click("#bar a[data-v=prs]")
-        p.click("#bar [data-refresh]")  # skip the server cache: other tests may have filled it with fake PR data
+        p.evaluate("draw(true)")  # skip the server cache: other tests may have filled it with fake PR data
         expect(p.locator("#view .err")).to_contain_text("gh: not available in e2e")
         p.click("#bar a[data-v=mcp]")
         expect(p.locator("#view pre.err")).to_have_text(["{}", "{}"])  # both fake agents answer "{}"

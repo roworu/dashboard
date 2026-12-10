@@ -6,6 +6,8 @@ import unittest
 import uuid
 from pathlib import Path
 
+from playwright.sync_api import TimeoutError as PwTimeout
+
 from e2e import WS, PageTest, expect, tmux, write
 
 OPEN = WS / ".dashboard" / "tasks" / "open"
@@ -62,7 +64,7 @@ class TaskTest(PageTest):
     def load(self) -> None:
         """Show the Tasks view with the files written in the test."""
         self.page.click("#bar a[data-v=tasks]")
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         expect(self.page.locator("#view .kanban .col")).to_have_count(4)
 
     def open_card(self, title: str):
@@ -73,14 +75,25 @@ class TaskTest(PageTest):
         expect(c).to_have_attribute("open", "")
         return c
 
+    def once(self, route: str, act) -> None:
+        """Run act until the page posts to route: a redraw (file watcher) can replace the element it acts on first."""
+        for _ in range(3):
+            try:
+                with self.page.expect_response(route, timeout=3000):
+                    act()
+                return
+            except PwTimeout:
+                continue
+        self.fail(f"no POST to {route}")
+
     def status(self, title: str, state: str) -> None:
         """Pick a status in a card's select (one change event: a redraw must not repeat it)."""
-        self.open_card(title).locator("select[data-path]").evaluate(
-            "(e, v) => { e.value = v; e.dispatchEvent(new Event('change', {bubbles: true})); }", state)
+        self.once("**/item/status", lambda: self.open_card(title).locator("select[data-path]").evaluate(
+            "(e, v) => { e.value = v; e.dispatchEvent(new Event('change', {bubbles: true})); }", state))
 
     def tick(self, title: str, n: int) -> None:
         """Click the nth checkbox of a card once."""
-        self.open_card(title).locator("input[type=checkbox]").nth(n).evaluate("e => e.click()")
+        self.once("**/item/check", lambda: self.open_card(title).locator("input[type=checkbox]").nth(n).evaluate("e => e.click()"))
 
     def new(self, kind: str, title: str) -> None:
         """New task or page from the view's button, with this title in the prompt."""
@@ -193,8 +206,9 @@ class EditTest(TaskTest):
         self.tick(plain, 0)
         until(lambda: "- [x] a" in q.read_text())
         self.assertFalse(q.read_text().startswith("---"))  # no frontmatter added
-        q.write_text(q.read_text().replace("- [x] a", "a is no checkbox now"))
-        self.tick(plain, 0)
+        line = int(self.open_card(plain).locator("input[type=checkbox]").first.get_attribute("data-line"))
+        q.write_text(q.read_text().replace("- [x] a", "a is no checkbox now"))  # the page may redraw first: post as it had it
+        self.page.evaluate("b => post('/item/check', b).then(handle)", {"path": "ws/" + q.relative_to(WS).as_posix(), "line": line, "checked": False})
         self.err("File changed on disk")
         rel = "ws/" + p.relative_to(WS).as_posix()
         p.unlink()
@@ -287,9 +301,8 @@ class ScopeTest(TaskTest):
 
     def test_gone_repo(self) -> None:
         self.load()
-        self.page.select_option("#view [data-scope]", "ws/" + self.repo)
-        shutil.rmtree(WS / self.repo)
-        self.new("task", "Lost task")
+        shutil.rmtree(WS / self.repo)  # the page may drop it from its picker first: post as the picker had it
+        self.page.evaluate("b => post('/item/new', b).then(handle)", {"title": "Lost task", "scope": "ws/" + self.repo, "state": "todo"})
         self.err("unknown repo")
 
 

@@ -181,7 +181,7 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 60) -> tuple[int
         return 1, str(e)
 
 
-def cached(key: str, fn, fresh: bool, ttl: int = CACHE_TTL):
+def cached(key: str, fn, fresh: bool, ttl: float = CACHE_TTL):
     """Return fn() result, reusing it for ttl seconds."""
     hit = _cache.get(key)
     if hit and not fresh and time.time() - hit[0] < ttl:
@@ -571,9 +571,18 @@ def reload_server() -> dict:
 
 
 def version() -> str:
-    """The code's git commit and date, e.g. "9014dfc 2026-12-08"; empty outside a git clone."""
-    code, out = run(["git", "log", "-1", "--format=%h %cs"], TOOLS, timeout=5)
+    """The code's git commit and its date and time, e.g. "9014dfc 2026-12-08 14:32"; empty outside a git clone."""
+    code, out = run(["git", "log", "-1", "--format=%h %cd", "--date=format:%Y-%m-%d %H:%M"], TOOLS, timeout=5)
     return out.strip() if code == 0 else ""
+
+
+def update_check() -> dict:
+    """Fetch the code's remote: the commits it has that this code lacks (newest first, "<hash> <date time> <subject>")."""
+    code, out = run(["git", "fetch", "--quiet"], TOOLS, timeout=30)
+    if code:
+        return {"error": out.strip()[-300:] or "git fetch failed"}
+    code, out = run(["git", "log", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M", "HEAD..@{u}"], TOOLS, timeout=5)
+    return {"error": out.strip()[-300:]} if code else {"new": out.splitlines()}
 
 
 def update() -> dict:
@@ -587,11 +596,11 @@ def update() -> dict:
 
 
 def watch_self() -> None:
-    """Restart when a code file changes and stays unchanged for 2 s (e.g. after Claude edits it); reload pages on a web/ change."""
+    """Restart when a code file changes and stays unchanged for [timing] watch_every (e.g. after Claude edits it); reload pages on a web/ change."""
     global WEB
-    last = build()
+    last, every = build(), conf("timing").get("watch_every", 2)
     while True:
-        time.sleep(2)
+        time.sleep(every)
         if (w := web_build()) != WEB:
             with COND:
                 WEB = w
@@ -599,7 +608,7 @@ def watch_self() -> None:
         m = build()
         if m == last:
             continue
-        time.sleep(2)
+        time.sleep(every)
         if build() != m:
             continue  # still being edited
         last = m
@@ -688,7 +697,7 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
-            routes = {**POST, "/reload": lambda q: reload_server(), "/update": lambda q: update()}
+            routes = {**POST, "/reload": lambda q: reload_server(), "/update": lambda q: update(), "/update/check": lambda q: update_check()}
             if self.path not in routes:
                 self.send_error(404)
                 return

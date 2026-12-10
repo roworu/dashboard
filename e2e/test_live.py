@@ -83,6 +83,7 @@ class SideTest(PageTest):
         )
         self.addCleanup(lambda: self.post("/term/close", {"id": int(tid)}))
         self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
+        self.page.evaluate("say(null)")  # the "Started" notice covers the side buttons
         return tid
 
     def saved(self) -> dict:

@@ -3,7 +3,7 @@
 One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket prefix and fake
 claude / pi / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
 Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
-Run: uv run --no-project --with playwright python -m unittest discover -s e2e -t .
+Run: e2e/run.sh (the files in parallel), or uv run --no-project --with playwright python -m unittest discover -s e2e -t .
 (once: uv run --no-project --with playwright python -m playwright install chromium)
 E2E_JS_COVERAGE=1 also measures which lines of the page's own JS ran (block coverage over all tests) and writes
 the lines that never ran to e2e-js-coverage.txt. Coverage is taken when the browser context closes: call track()
@@ -54,6 +54,7 @@ done
 """
 FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
 PY_COV = TMP / "pycov"
+TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\nsession_stop = 1\nserver_stop = 3\noutside_every = 0.5\n"  # short waits: see defaults.toml
 
 
 COV_RUN = """import os, runpy, sys
@@ -132,7 +133,7 @@ class Server:
 
     def __init__(self) -> None:
         # [ai] port: never a real model server on this machine
-        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n')
+        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n' + TIMING)
         (WS / ".dashboard").mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"

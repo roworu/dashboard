@@ -38,6 +38,9 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   chev: 'M6 9l6 6 6-6',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  sidebar: 'M3 4h18v16H3zM9 4v16',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5',
+  pin: 'M12 17v5M9 3h6l-1 7 3 3v2H7v-2l3-3z',
 };
 const ic = (name, color = '') => `<svg class=ic viewBox="0 0 24 24"${color ? ` style="color:${esc(color)}"` : ''}><path d="${PATHS[name] || name}"/></svg>`;
 const badge = (lvl, text, title = '') => `<span class="badge ${lvl}"${title ? ` title="${esc(title)}"` : ''}>${text}</span>`;
@@ -52,6 +55,7 @@ const codeBtn = (d, kind, name) => d.code ? btn('/code', {kind, name}, ic('code'
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
 const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs under their project ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
+const SEARCH = [];    // async fn(words) -> [{icon, label, sub, go()}]: what the search in the bar finds
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
 const PROJ_MENU = []; // fn(slug) -> [label, fn()] or null: items of a project's menu, before Close and Remove
 const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}: sections of the Settings view, listed on its left; inputs carry data-set=<key>
@@ -78,7 +82,7 @@ const group = (...rows) => `<div class=group>${rows.join('')}</div>`;
 SETTINGS.push({id: 'look', label: 'Appearance', icon: 'look', order: 10, html: () => '<h3>Appearance</h3>' + group(setRow('Theme', "System follows the computer's light or dark setting",
   '<select data-set=theme>' + [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => opt(v, l, SET.theme)).join('') + '</select>'))});
 SETTERS.theme = el => { SET.theme = el.value; saveSet(); applyTheme(); };
-VIEWS.push({id: 'settings', label: '', icon: 'settings', order: 1000, draw: async () => {  // two panes: the sections, then the one picked (kept in the browser)
+VIEWS.push({id: 'settings', label: 'Settings', icon: 'settings', order: 1000, draw: async () => {  // two panes: the sections, then the one picked (kept in the browser)
   const ss = SETTINGS.sort((a, b) => a.order - b.order), cur = ss.find(s => s.id === SET.setPane) || ss[0];
   return head(ic('settings') + 'Settings') + '<div class=setwrap><nav class=setnav>'
     + ss.map(s => `<a href="#" data-setpane="${esc(s.id)}"${s === cur ? ' class=on' : ''}>${ic(s.icon || 'settings')}${esc(s.label)}</a>`).join('')
@@ -98,19 +102,62 @@ SETTINGS.push({id: 'about', label: 'About', icon: 'info', order: 920, html: () =
 let view = sessionStorage.getItem('liteView') || '';
 const viewOf = id => VIEWS.find(v => v.id === id);
 function bar() {
-  const link = (k, label, icon, title = '') => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(label)}</a>`;
-  const vs = VIEWS.filter(v => v.id !== 'settings');
-  $('#bar').innerHTML = vs.map(v => link(v.id, v.label, ic(v.icon))).join('')
-    + `<span class=right><button data-refresh title="reload this view, skipping caches">${ic('refresh')}</button>` + link('settings', '', ic('settings'), 'Settings') + '</span>';
+  const link = (k, label, icon) => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}>${icon}${esc(label)}</a>`;
+  if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="hide or show the tabs column">${ic('sidebar')}</button>`  // built once: the search keeps its text and focus
+    + `<span class=mid><span class=views></span><label class=search>${ic('search')}<input type=search data-search placeholder="Search" title="search tabs, repos, PRs, tasks and pages"></label></span>`
+    + '<span class="right upd"></span>';
+  $('#bar .views').innerHTML = VIEWS.map(v => link(v.id, v.label, ic(v.icon))).join('');
+  $('#bar .upd').innerHTML = updHtml();
   $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
   favicon();
 }
+// ---- the tabs column can hide (localStorage 'liteSidebar') ----
+const sidebar = hide => { document.body.classList.toggle('notabs', hide); localStorage.setItem('liteSidebar', hide ? 'hide' : ''); dispatchEvent(new Event('resize')); };
+sidebar(localStorage.getItem('liteSidebar') === 'hide');
+// ---- the update button: a click pulls the code, then restarts; hover shows the version and whether the code's remote has newer commits ----
+let upd = null, updAt = 0;  // the last /update/check result: {new: [lines]} or {error}
+const updHtml = () => `<button data-upd>${ic('refresh')}${upd?.new?.length ? '<i class=dot></i>' : ''}</button>`
+  + `<div class=pop><b>${esc(VERSION || 'unknown version')}</b><div class=dim${upd?.new?.length ? ` title="${esc(upd.new.join('\n'))}"` : ''}>${!upd ? 'checking for updates…'
+    : upd.error ? esc(upd.error) : upd.new.length ? `${upd.new.length} new commit${upd.new.length > 1 ? 's' : ''}` : 'up to date'}</div>`
+  + '<div class=dim>Click: update and restart; tabs keep running.</div></div>';
+async function updCheck() { if (Date.now() - updAt < 60e3) return; updAt = Date.now(); upd = await post('/update/check'); bar(); }
+$('#bar').addEventListener('mouseover', e => { if (e.target.closest('.upd')) updCheck(); });
+$('#bar').addEventListener('click', e => {
+  if (e.target.closest('[data-upd]')) post('/update').then(r => {  // pull (fast-forward only), then restart on the code
+    upd = null; updAt = 0;
+    if (r.toast?.kind === 'err') return handle(r);
+    post('/reload').then(handle);
+  });
+  else if (e.target.closest('[data-sidebar]')) sidebar(!document.body.classList.contains('notabs'));
+});
+// ---- search: every SEARCH source, the hits in a menu under the box; Enter opens the first, ↓ goes into the list ----
+const hit = (text, words) => words.every(w => text.toLowerCase().includes(w));
+SEARCH.push(w => [...VIEWS.map(v => ({icon: v.icon, label: v.label, sub: 'view', go: () => show(v.id)})),
+  ...tabOrder().map(k => ({icon: 'code', label: TABS[k].name, sub: 'tab · ' + tabProject(k), go: () => show(k)}))].filter(x => hit(x.label + ' ' + x.sub, w)));
+let searchN = 0, searchTimer;
+async function search(box) {
+  const n = ++searchN, words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) { menu.hidden = true; return; }
+  const found = (await Promise.all(SEARCH.map(f => Promise.resolve(f(words)).catch(() => []))))  // per source: title hits first, at most 8
+    .flatMap(r => r.sort((a, b) => hit(b.label, words) - hit(a.label, words)).slice(0, 8));
+  if (n !== searchN) return;  // a newer search runs
+  menuAt(box, (found.map((x, i) => `<button data-pa=${i}>${ic(x.icon)}${esc(x.label)}<span class=dim>${esc(x.sub || '')}</span></button>`).join('')
+    || '<p class="dim sempty">nothing found</p>'), found.map(x => () => { box.value = ''; x.go(); }));
+  menu.classList.add('found');
+}
+$('#bar').addEventListener('input', e => { if (e.target.matches('[data-search]')) { clearTimeout(searchTimer); searchTimer = setTimeout(() => search(e.target), 150); } });
+$('#bar').addEventListener('keydown', e => {
+  if (!e.target.matches('[data-search]')) return;
+  if (e.key === 'Escape') { e.target.value = ''; menu.hidden = true; e.target.blur(); }
+  else if (e.key === 'Enter') menu.querySelector('[data-pa]')?.click();
+  else if (e.key === 'ArrowDown') { e.preventDefault(); menu.querySelector('[data-pa]')?.focus(); }
+});
+$('#bar').addEventListener('focusin', e => { if (e.target.matches('[data-search]') && e.target.value.trim()) search(e.target); });
 for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
-  const a = e.target.closest('[data-v], [data-refresh]'); if (!a) return;
+  const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-x]')) return TABS[a.dataset.v]?.close();
-  if (a.dataset.v) show(a.dataset.v);
-  else draw(true);
+  show(a.dataset.v);
 });
 
 // ---- tabs: pinned ones first (localStorage 'liteTabs'); right-click a tab to pin or rename it ----
@@ -132,7 +179,7 @@ const tabOrder = () => { const keys = Object.keys(TABS);
 const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
 const tabHtml = (k, i) => { const t = TABS[k];
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() ? ' needs' : ''}"`
-    + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+    + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
     return `<div class="proj${fold ? ' fold' : ''}" data-proj="${esc(p.slug)}"><div class="ph${fold && ks.some(k => TABS[k].needs?.()) ? ' needs' : ''}" title="${esc(p.short)}">`
@@ -155,7 +202,7 @@ $('#tabs').addEventListener('contextmenu', e => {
 });
 let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
 function menuAt(el, html, acts = []) {  // a menu under el
-  const r = el.getBoundingClientRect(); menuActs = acts;
+  const r = el.getBoundingClientRect(); menuActs = acts; menu.classList.remove('found');
   menu.innerHTML = html; Object.assign(menu.style, {left: r.left + 'px', top: r.bottom + 4 + 'px'}); menu.hidden = false;
 }
 const projMenu = slug => { const p = PROJECTS.find(x => x.slug === slug);
@@ -191,7 +238,12 @@ menu.addEventListener('click', e => {
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
-addEventListener('click', e => { if (!e.target.closest('#menu input')) menu.hidden = true; });
+addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search]')) menu.hidden = true; });
+menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();
+  (bs[i + (e.key === 'ArrowDown' ? 1 : -1)] || (e.key === 'ArrowUp' ? $('#bar [data-search]') : null))?.focus();
+});
 // ---- what needs you (tabs that ask or finished, and what extensions add): a dot on the favicon ----
 const HEALTH = [];  // fn() -> [{text, key}]
 const needs = () => [...tabOrder().filter(k => TABS[k].needs?.()).map(k => ({text: `${TABS[k].name}: ${TABS[k].needs()}`, key: k})), ...HEALTH.flatMap(f => f())];

@@ -20,6 +20,7 @@ without touching Python. Field lists marked "see" are long: the named function i
 |---|---|
 | `PROJECTS` | the known projects (projects.listing; the `projects` event replaces it) |
 | `VERSION` | the dashboard version |
+| `TIMING` | the `[timing]` config table |
 | `TOKEN` | for POST and `/events` |
 | `BUILD`, `WEB` | code and `web/` versions; `hello` compares them |
 | `EXT` | enabled extension names, in load order |

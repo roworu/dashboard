@@ -1,9 +1,9 @@
-// Agent sessions outside any dashboard tab (/claude/outside, every 5 s): a count in the bar; its menu moves one here.
+// Agent sessions outside any dashboard tab (/claude/outside, every [timing] outside_every): a count in the bar; its menu moves one here.
 let outs = [];
 async function loadOuts() {
   try { const l = await getJSON('/claude/outside'); if (JSON.stringify(l) !== JSON.stringify(outs)) { outs = l; bar(); } } catch {}
 }
-loadOuts(); setInterval(loadOuts, 5000);
+loadOuts(); setInterval(loadOuts, (TIMING.outside_every ?? 5) * 1000);
 BAR.push(() => outs.length ? `<button data-outs title="agent sessions not in a dashboard tab">${outs.length} outside</button>` : '');
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-outs]'); if (!b) return;

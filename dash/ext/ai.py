@@ -168,7 +168,7 @@ def stop() -> dict:
     for old in [x for x in terminals.TERMS.values() if x.tag == TAG]:
         terminals.term_close(old.id)
     if t and t.code is None:
-        for _ in range(60):
+        for _ in range(int(conf("timing").get("server_stop", 15) * 4)):
             if probe()[0] == "down":
                 break
             time.sleep(0.25)

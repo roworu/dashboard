@@ -12,7 +12,7 @@ def consts() -> dict:
 
     ag = core.agent()
     agents = {k: {"label": a.label, "commands": list(a.commands), "icon": a.icon, "color": a.color} for k, a in core.AGENTS.items()}
-    return {"PROJECTS": projects.listing(), "VERSION": core.version(), "TOKEN": core.TOKEN,
+    return {"PROJECTS": projects.listing(), "VERSION": core.version(), "TIMING": core.conf("timing"), "TOKEN": core.TOKEN,
             "BUILD": core.BUILD, "WEB": core.WEB, "EXT": [core.short(m) for m in core.EXTS],
             "HELP": [r for m in core.EXTS for r in getattr(m, "HELP", [])], "AGENTS": agents, "AGENT": ag and {"name": ag.name, "label": ag.label}}
 

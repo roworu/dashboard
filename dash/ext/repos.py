@@ -188,11 +188,11 @@ def fetch_loop() -> None:
 
 
 def repo_target(name: str) -> Target:
-    """A repo's folder."""
+    """A repo's folder; its tabs are named after the folder, without the project."""
     p = repo_dir(name)
     if not p:
         raise ValueError(f"unknown repo: {name}")
-    return Target(p, name)
+    return Target(p, p.name)
 
 
 SOURCES = {"repos": Source(lambda o: repos_data(), every=5)}

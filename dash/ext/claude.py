@@ -141,13 +141,13 @@ def gone(pid: int) -> bool:
 
 
 def stop_outside(sid: str) -> dict:
-    """Stop an outside session's process (TERM, wait up to 5 s) so it can be resumed here."""
+    """Stop an outside session's process (TERM, wait up to [timing] session_stop) so it can be resumed here."""
     d = next((x for x in outside() if x["sid"] == sid), None)
     if not d:
         return toast("err", "Session not found", "It ended, or it is already in a tab of a dashboard.")
     pid = d["pid"]
     os.kill(pid, signal.SIGTERM)
-    for _ in range(50):
+    for _ in range(int(conf("timing").get("session_stop", 5) * 10)):
         time.sleep(0.1)
         if gone(pid):
             MOVED[sid] = (d["cwd"], d["name"], d["args"])
@@ -164,5 +164,6 @@ def resume_target(sid: str) -> Target:
 
 
 TARGETS = {"claude-session": resume_target}
-GET = {"/claude/outside": lambda q: cached("outside", lambda: outside_json(q), False, ttl=4)}  # every open page asks each 5 s
+OUTSIDE_EVERY = conf("timing").get("outside_every", 5)
+GET = {"/claude/outside": lambda q: cached("outside", lambda: outside_json(q), False, ttl=OUTSIDE_EVERY * 0.8)}  # every open page asks each OUTSIDE_EVERY s
 POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", "")))}

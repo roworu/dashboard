@@ -11,7 +11,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from e2e import BIN, CODE, TMP, browser, python, track, write
+from e2e import BIN, CODE, TIMING, TMP, browser, python, track, write
 
 EXTERNAL = re.compile(
     r"^https?://(?!127\.0\.0\.1[:/]|localhost[:/])"
@@ -51,7 +51,7 @@ class Dash:
         self.sock = f"dash-e2e-{name}-{os.getpid()}"  # tmux_socket: the project's tabs run on <sock>-ws
         write(
             self.home / ".config" / "dashboard" / "config.toml",
-            f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n[ai]\nport = {free_port()}\n',  # top-level keys first
+            f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n[ai]\nport = {free_port()}\n' + TIMING,  # top-level keys first
         )
         (self.ws / ".dashboard").mkdir(parents=True, exist_ok=True)
         if setup:

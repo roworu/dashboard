@@ -184,7 +184,7 @@ class CodeTest(PageTest):
         write(repo / "a.txt", "x")
         self.addCleanup(subprocess.run, ["rm", "-rf", str(repo)], check=False)
         self.page.click("#bar a[data-v=repos]")
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         self.page.locator("#view .row", has_text=name).locator("button[data-post='/code']").click()
         expect(self.tab()).to_contain_text(name)
         expect(self.frame()).to_have_text("fake vscode")

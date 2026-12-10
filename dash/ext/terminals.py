@@ -82,6 +82,7 @@ class Term:
 TERMS: dict[int, Term] = {}
 # Between a tool result and the next thinking spinner the screen shows neither busy nor ask for a moment.
 IDLE_HOLD = 3.0
+STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between checks of a quiet tab
 _state = {"seq": 0}
 
 
@@ -326,14 +327,14 @@ def term_close(tid: int) -> dict:
 
 
 def status_loop() -> None:
-    """Keep each tmux tab's agent status, command and folder current: check soon after output, else every 2 s.
+    """Keep each tmux tab's agent status, command and folder current: check soon after output, else every STATUS_EVERY.
 
     Agents rarely change the window title while they work, so the screen (Agent.busy / Agent.ask) is the signal."""
     home = str(Path.home())
     while True:
         now = time.time()
         due = [t for t in list(TERMS.values()) if t.session and t.code is None
-               and (t.last_out > t.checked or now - t.checked > 2)]
+               and (t.last_out > t.checked or now - t.checked > STATUS_EVERY)]
         if due:
             panes, kids = {}, {}
             for project in {t.project for t in due}:

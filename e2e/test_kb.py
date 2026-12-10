@@ -37,7 +37,7 @@ class KbTest(PageTest):
     def open_kb(self) -> None:
         """Show the Pages view with the files written in the test."""
         self.page.click("#bar a[data-v=pages]")
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         expect(self.page.locator("#view nav.toc")).to_be_visible()
 
     def pick(self, name: str) -> None:
@@ -98,7 +98,7 @@ class PagesTest(KbTest):
             WS / ".dashboard" / "tasks" / "open",
         )
         self.page.click("#bar a[data-v=tasks]")
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         card = self.page.locator("#view details.card", has_text="KB link task")
         card.locator("summary").click()
         card.locator("a[data-doc]").click()
@@ -147,7 +147,7 @@ class EditPageTest(KbTest):
         self.assertFalse(p.exists())
         self.assertFalse((HOME / ".Trash").exists())
         q, b = self.page_doc()
-        self.page.click("#bar [data-refresh]")
+        self.page.evaluate("draw(true)")
         self.pick(b)
         q.unlink()
         self.page.once("dialog", lambda d: d.accept())
@@ -208,21 +208,24 @@ class FilesTest(KbTest):
         self.addCleanup((DOCS / name.replace(".txt", "-2.txt")).unlink, missing_ok=True)
         self.open_kb()
         upload = self.page.locator("#view .upload input[type=file]")
+
+        def send(files: dict) -> None:
+            """Set the input; a redraw (file watcher) can replace it while it is set: try again."""
+            for _ in range(3):
+                try:
+                    with self.page.expect_response("**/kb/upload", timeout=3000):
+                        upload.set_input_files(files)
+                    return
+                except PwTimeout:
+                    continue
+
         for _ in range(2):  # the second upload does not overwrite
-            upload.set_input_files(
-                {"name": name, "mimeType": "text/plain", "buffer": b"uploaded text"}
-            )
+            send({"name": name, "mimeType": "text/plain", "buffer": b"uploaded text"})
             expect(self.page.locator("#msg")).to_contain_text("Uploaded")
             self.page.evaluate("say(null)")
         until(lambda: (DOCS / name.replace(".txt", "-2.txt")).exists())
         self.assertEqual((DOCS / name).read_bytes(), b"uploaded text")
-        for _ in range(3):  # a redraw (file watcher) can replace the input while it is set: try again
-            try:
-                with self.page.expect_response("**/kb/upload", timeout=3000):
-                    upload.set_input_files({"name": ".env", "mimeType": "text/plain", "buffer": b"x"})
-                break
-            except PwTimeout:
-                continue
+        send({"name": ".env", "mimeType": "text/plain", "buffer": b"x"})
         self.err("Upload refused")
         self.assertFalse((DOCS / ".env").exists())
 

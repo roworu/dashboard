@@ -92,7 +92,7 @@ PROMPTS = {
     "then wait for my questions.",
 }
 _write_lock = threading.Lock()
-WATCH_EVERY = 2  # seconds between looks at the task and doc folders
+WATCH_EVERY = conf("timing").get("watch_every", 2)  # seconds between looks at the task and doc folders
 _files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look; n counts the changes seen
 SIDE_VIEWS = ("tasks", "notes")  # what the side panel of a repo agent tab shows
 
