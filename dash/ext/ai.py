@@ -18,7 +18,7 @@ from pathlib import Path
 
 from dash.core import (
     AGENTS,
-    ROOT,
+    PROJECTS,
     TOOLS,
     Source,
     agent,
@@ -189,7 +189,9 @@ def start_server() -> dict:
     stop()
     if probe()[0] != "down":
         return toast("err", f"Port {PORT} is in use", "a server started outside this dashboard runs there: stop it first")
-    terminals.spawn("local model", ROOT, [os.path.expanduser(s["cmd"]), *args], name="local model", tag=TAG)
+    if not PROJECTS:
+        return toast("err", "Open a project first", "the server runs in a hidden tab of the first project")
+    terminals.spawn("local model", Path.home(), [os.path.expanduser(s["cmd"]), *args], name="local model", tag=TAG, project=next(iter(PROJECTS)))
     return toast("info", f"Starting {s['cmd']}", f"agents ask for {MODEL_ID} on port {PORT}")
 
 

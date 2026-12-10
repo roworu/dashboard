@@ -12,11 +12,12 @@ Python (server):
   agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: the local model as its provider)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
   save_state() / restore_state(d)  keep state over a self-reload (called with core.COND held / at start)
-  start()                   once at start, after restore
-  shutdown()                when the server is stopped (SIGTERM, Stop in the dashboard picker): end what it started
+  start()                   once at start, after restore and after the open projects were opened
+  project_open(slug)        a project opened (at start or in the page): link its folders, attach its tabs, ...
+  project_close(slug)       a project is closed (its menu in the page): end what it started for it
   THREADS                   background loops started at start
   check()                   cheap test run before a self-reload; raise if broken
-  STATIC                    {path: content type} files served under /vendor/, from <workspace>/.dashboard, vendor/ or the assets dir
+  STATIC                    {path: content type} files served under /vendor/, from ~/.config/dashboard, vendor/ or the assets dir
 
 Page (browser):
   web/<name>.css, .js        its CSS and JS (name = module name), added after web/page.css, page.js in web/index.html;

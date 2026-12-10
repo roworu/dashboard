@@ -147,7 +147,7 @@ class BoardTest(TaskTest):
         self.status(title, "done")
         self.err("already exists")
         self.assertTrue(p.exists())
-        rel = q.relative_to(WS).as_posix()
+        rel = "ws/" + q.relative_to(WS).as_posix()
         q.unlink()
         self.assertEqual(self.post("/item/status", {"path": rel, "state": "doing"})["toast"]["title"], f"cannot move {rel} to doing")
 
@@ -196,7 +196,7 @@ class EditTest(TaskTest):
         q.write_text(q.read_text().replace("- [x] a", "a is no checkbox now"))
         self.tick(plain, 0)
         self.err("File changed on disk")
-        rel = p.relative_to(WS).as_posix()
+        rel = "ws/" + p.relative_to(WS).as_posix()
         p.unlink()
         self.assertEqual(self.post("/item/check", {"path": rel, "line": 6, "checked": True})["toast"]["title"], f"unknown file: {rel}")
 
@@ -227,7 +227,7 @@ class EditTest(TaskTest):
         expect(ta).to_be_visible()  # the text is not lost
         self.page.once("dialog", lambda d: d.accept())
         self.page.click("#view [data-ed=cancel]")
-        rel = p.relative_to(WS).as_posix()
+        rel = "ws/" + p.relative_to(WS).as_posix()
         p.unlink()  # a file gone meanwhile (the board drops its card on the next look at the folders)
         self.assertEqual(self.post("/item/raw", {"path": rel})["toast"]["title"], f"unknown file: {rel}")
 
@@ -239,7 +239,7 @@ class EditTest(TaskTest):
         expect(c).not_to_contain_text("hunter2")
         expect(c.locator("[data-edit]")).to_have_count(0)
         self.assertEqual(
-            self.post("/item/raw", {"path": p.relative_to(WS).as_posix()})["toast"][
+            self.post("/item/raw", {"path": "ws/" + p.relative_to(WS).as_posix()})["toast"][
                 "title"
             ],
             "Not editable here",
@@ -263,7 +263,7 @@ class ScopeTest(TaskTest):
 
     def test_new_in_repo_and_agent(self) -> None:
         self.load()
-        self.page.select_option("#view [data-scope]", self.repo)
+        self.page.select_option("#view [data-scope]", "ws/" + self.repo)
         title = f"Repo {uuid.uuid4().hex[:8]}"
         self.new("task", title)
         expect(self.page.locator("#view .editor textarea")).to_be_visible()
@@ -273,7 +273,7 @@ class ScopeTest(TaskTest):
             any(title.lower().replace(" ", "-") in f.name for f in folder.glob("*.md"))
         )
         c = self.card(title)
-        expect(c.locator(".chip")).to_have_text(self.repo)
+        expect(c.locator(".chip")).to_have_text("ws/" + self.repo)
         with self.page.expect_response("**/agent") as r:
             self.open_card(title).locator("[data-agent]").click()
         tid = r.value.json()["term"]
@@ -287,7 +287,7 @@ class ScopeTest(TaskTest):
 
     def test_gone_repo(self) -> None:
         self.load()
-        self.page.select_option("#view [data-scope]", self.repo)
+        self.page.select_option("#view [data-scope]", "ws/" + self.repo)
         shutil.rmtree(WS / self.repo)
         self.new("task", "Lost task")
         self.err("unknown repo")

@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 
-from e2e import TMP, WS, PageTest, expect, tmux
+from e2e import HOME, TMP, WS, PageTest, expect, tmux
 
 # The xterm buffer as text; wrapped rows are joined (long agent command lines wrap).
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
@@ -225,22 +225,22 @@ class AgentPickerTest(TermTest):
         self.addCleanup(lambda: self.post("/agent/use", {"agent": "claude"}))
 
     def test_pick_pi(self) -> None:
-        """The pi card makes pi the agent of the bar button and of new tabs."""
+        """The pi card makes pi the agent of the project's agent button and of new tabs."""
         other = self.ctx.new_page()
         other.goto(self.srv.url + "/")
         agent = self.page.locator("[data-new=agent]")
-        expect(agent).to_contain_text("Claude")
+        expect(agent).to_have_attribute("title", "new Claude tab in this project")
         self.page.click("#bar a[data-v=settings]")
         self.page.click(".aiag[data-aiag=pi]")
         expect(self.page.locator(".aiag.on")).to_have_attribute(
             "data-aiag", "pi", timeout=WAIT
         )
-        expect(agent).to_contain_text("pi")
-        expect(other.locator("[data-new=agent]")).to_contain_text("pi")
-        state = json.loads((WS / ".dashboard" / "state.json").read_text())
+        expect(agent).to_have_attribute("title", "new pi tab in this project")
+        expect(other.locator("[data-new=agent]")).to_have_attribute("title", "new pi tab in this project")
+        state = json.loads((HOME / ".local" / "state" / "dashboard" / "state.json").read_text())
         self.assertEqual(state["agent"], "pi")
         self.page.reload()
-        expect(agent).to_contain_text("pi")
+        expect(agent).to_have_attribute("title", "new pi tab in this project")
         tid = self.open_new("agent")
         self.wait_screen(tid, "fake-agent")
         line = next(l for l in self.screen(tid).splitlines() if "fake-agent" in l)

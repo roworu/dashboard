@@ -43,36 +43,27 @@ def wait_url(url: str, timeout: float = 20) -> bool:
 
 
 class Dash:
-    """A dashboard process with its own workspace, HOME and tmux socket; config is extra TOML for the workspace."""
+    """A dashboard process with its own project (slug "ws"), HOME and tmux socket; config is extra TOML for its config file."""
 
-    def __init__(
-        self,
-        name: str,
-        config: str = "",
-        code: Path = CODE,
-        hub_port: int | None = None,
-        setup=None,
-    ) -> None:
+    def __init__(self, name: str, config: str = "", code: Path = CODE, setup=None) -> None:
         self.root = TMP / f"own-{name}"
         self.home, self.ws = self.root / "home", self.root / "ws"
-        self.sock = f"dash-e2e-{name}-{os.getpid()}"
+        self.sock = f"dash-e2e-{name}-{os.getpid()}"  # tmux_socket: the project's tabs run on <sock>-ws
         write(
-            self.ws / ".dashboard" / "config.toml",
+            self.home / ".config" / "dashboard" / "config.toml",
             f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n[ai]\nport = {free_port()}\n',  # top-level keys first
         )
-        self.home.mkdir(parents=True, exist_ok=True)
+        (self.ws / ".dashboard").mkdir(parents=True, exist_ok=True)
         if setup:
             setup(self)
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
-        self.hub_port = hub_port or free_port()
         env = {
             **os.environ,
             "HOME": str(self.home),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_STATE_HOME": str(self.home / ".local" / "state"),
             "PATH": f"{BIN}:{os.environ['PATH']}",
-            "DASHBOARD_HUB_PORT": str(self.hub_port),
         }
         env.pop("DASHBOARD_STATE", None)
         env.pop("TMUX", None)
@@ -102,9 +93,9 @@ class Dash:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         subprocess.run(
-            ["tmux", "-L", self.sock, "kill-server"], capture_output=True, check=False
+            ["tmux", "-L", f"{self.sock}-ws", "kill-server"], capture_output=True, check=False
         )
-        Path(f"/tmp/tmux-{os.getuid()}/{self.sock}").unlink(missing_ok=True)
+        Path(f"/tmp/tmux-{os.getuid()}/{self.sock}-ws").unlink(missing_ok=True)
         self.log.close()
 
 

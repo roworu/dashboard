@@ -70,14 +70,14 @@ class Call(unittest.TestCase):
 
 
 class Here(unittest.TestCase):
-    """here: the repo the server runs in, else the workspace."""
+    """here: the repo the server runs in, else the project."""
 
     def test_here(self) -> None:
         d = Path(tempfile.mkdtemp(dir=WS))
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         repo = d / "r"
         (repo / "sub").mkdir(parents=True)
-        with mock.patch.object(mcp, "repos", return_value=[repo]):
+        with mock.patch.object(mcp, "repos", return_value={"r": repo}):
             for cwd, want in ((repo, "r"), (repo / "sub", "r"), (d, "")):
                 with mock.patch.object(mcp.Path, "cwd", return_value=cwd):
                     self.assertEqual(mcp.here(), want, cwd)

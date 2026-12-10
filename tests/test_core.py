@@ -60,9 +60,8 @@ class MergeConfTest(unittest.TestCase):
 
     def test_defaults_loaded(self) -> None:
         self.assertIn("work", core.CFG["extensions"])
-        self.assertEqual(core.ROOT, WS)
-        self.assertEqual(core.NAME, WS.name)
-        self.assertRegex(core.SLUG, r"^[a-z0-9-]+$")
+        self.assertEqual(core.PROJECTS, {"": WS})  # tests run in single mode
+        self.assertEqual(core.CONFIGS, [core.TOOLS / "defaults.toml", core.CONFIG_DIR / "config.toml"])  # no project config
 
 
 class SecretTest(unittest.TestCase):
@@ -369,8 +368,9 @@ class ExtensionsTest(unittest.TestCase):
             core.static_file("xterm.js"), core.VENDOR / "xterm.js"
         )
 
-    def test_static_workspace_wins(self) -> None:
-        f = WS / ".dashboard" / "xterm.css"
+    def test_static_config_wins(self) -> None:
+        f = core.CONFIG_DIR / "xterm.css"
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("x")
         self.addCleanup(f.unlink)
         self.assertEqual(core.static_file("xterm.css"), f)
@@ -421,7 +421,8 @@ class ReloadTest(unittest.TestCase):
         files = core.code_files()
         self.assertEqual(files[0], CODE / "dashboard.py")
         self.assertIn(CODE / "dash" / "core.py", files)
-        self.assertIn(WS / ".dashboard" / "config.toml", files)
+        self.assertIn(core.CONFIG_DIR / "config.toml", files)
+        self.assertNotIn(WS / ".dashboard" / "config.toml", files)
 
     def test_build(self) -> None:
         self.assertEqual(
@@ -603,20 +604,11 @@ class HttpTest(unittest.TestCase):
         )
 
     def test_page(self) -> None:
-        with mock.patch(
-            "dash.page.shell_html", side_effect=lambda base="": f"page:{base}"
-        ) as sh:
-            self.assertEqual(self.req("GET", "/")[2], b"page:")
-            self.assertEqual(
-                self.req("GET", "/", **{"X-Forwarded-Prefix": "/ws-1"})[2],
-                b"page:/ws-1",
-            )
-            self.assertEqual(
-                self.req("GET", "/?x=1", **{"X-Forwarded-Prefix": "/'><script>"})[2],
-                b"page:",
-            )
+        with mock.patch("dash.page.shell_html", return_value="page") as sh:
+            self.assertEqual(self.req("GET", "/")[2], b"page")
+            self.assertEqual(self.req("GET", "/?x=1")[2], b"page")
             self.assertEqual(self.req("GET", "/lite")[0], 404)
-        self.assertEqual(sh.call_count, 3)
+        self.assertEqual(sh.call_count, 2)
 
     def test_routes(self) -> None:
         routes = {
@@ -634,7 +626,7 @@ class HttpTest(unittest.TestCase):
     def test_whoami(self) -> None:
         self.assertEqual(
             json.loads(self.req("GET", "/whoami")[2]),
-            {"root": str(WS), "pid": os.getpid()},
+            {"dashboard": True, "pid": os.getpid()},
         )
 
     def test_static(self) -> None:
@@ -703,7 +695,8 @@ class HttpTest(unittest.TestCase):
         ):
             h.events()
         self.assertTrue(writes[0].startswith(b"event: hello"))
-        self.assertEqual(writes[1:], [b": ping\n\n", b": ping\n\n"])
+        self.assertTrue(writes[1].startswith(b"event: projects\ndata: "))  # the project list, once
+        self.assertEqual(writes[2], b": ping\n\n")
 
     def test_post_token(self) -> None:
         self.assertEqual(self.req("POST", "/pull", {})[0], 403)
@@ -754,24 +747,7 @@ class HttpTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    """shutdown, main and dashboard.py."""
-
-    def test_shutdown(self) -> None:
-        done = []
-        mods = [
-            ext("a", shutdown=lambda: 1 / 0),
-            ext("b", shutdown=lambda: done.append(1)),
-        ]
-        out = io.StringIO()
-        with (
-            mock.patch.object(core, "EXTS", mods),
-            contextlib.redirect_stdout(out),
-            self.assertRaises(SystemExit) as e,
-        ):
-            core.shutdown()
-        self.assertEqual(e.exception.code, 0)
-        self.assertEqual(done, [1])
-        self.assertIn("shutdown failed: ZeroDivisionError", out.getvalue())
+    """main and dashboard.py."""
 
     def test_main(self) -> None:
         ran = []
@@ -782,7 +758,7 @@ class MainTest(unittest.TestCase):
             mock.patch.object(core, "EXTS", [mod]),
             mock.patch.object(core, "restore") as restore,
             mock.patch.object(core.signal, "signal") as sig,
-            mock.patch.object(core.hub, "register") as reg,
+            mock.patch("dash.projects.start", side_effect=lambda f: ran.append("projects")) as ps,
             mock.patch.object(core, "watch_self"),
             mock.patch.object(core, "Server") as srv,
             contextlib.redirect_stdout(out),
@@ -790,11 +766,14 @@ class MainTest(unittest.TestCase):
             srv.return_value.serve_forever.side_effect = KeyboardInterrupt
             core.main()
         restore.assert_called_once()
-        sig.assert_called_once_with(core.signal.SIGTERM, core.shutdown)
-        reg.assert_called_once_with(str(WS), core.PORT)
+        self.assertEqual(sig.call_args[0][0], core.signal.SIGTERM)
+        with self.assertRaises(SystemExit) as e:  # SIGTERM, like Ctrl+C, keeps the tabs: just exit
+            sig.call_args[0][1](15, None)
+        self.assertEqual(e.exception.code, 0)
+        ps.assert_called_once_with(core.FOLDER)
         srv.assert_called_once_with(("127.0.0.1", core.PORT), core.Handler)
         self.assertTrue(started.wait(2))
-        self.assertEqual(ran, ["start"])
+        self.assertEqual(ran, ["projects", "start"])  # projects open before the extensions start
         self.assertIn(f"http://127.0.0.1:{core.PORT}", out.getvalue())
         self.assertIn("stopped; tabs keep running", out.getvalue())
 
@@ -809,16 +788,23 @@ class MainTest(unittest.TestCase):
             runpy.run_path(str(CODE / "dashboard.py"), run_name="__main__")
         main.assert_called_once()
 
-    def test_dashboard_hub(self) -> None:
+    def test_dashboard_mcp(self) -> None:
         with (
-            mock.patch("sys.argv", ["dashboard.py", "--hub", "x"]),
-            mock.patch("dash.hub.cli") as cli,
+            mock.patch("sys.argv", ["dashboard.py", "--mcp", str(WS)]),
+            mock.patch("dash.mcp.serve") as serve,
+            mock.patch.object(core, "single") as single,
             mock.patch.object(core, "load") as load,
             self.assertRaises(SystemExit),
         ):
             runpy.run_path(str(CODE / "dashboard.py"), run_name="__main__")
-        cli.assert_called_once_with(["--hub", "x"])
+        single.assert_called_once_with(str(WS))  # one project, plain paths
+        serve.assert_called_once()
         load.assert_not_called()
+        with (
+            mock.patch("sys.argv", ["dashboard.py", "--mcp"]),
+            self.assertRaisesRegex(SystemExit, "usage"),
+        ):
+            runpy.run_path(str(CODE / "dashboard.py"), run_name="__main__")
 
 
 if __name__ == "__main__":

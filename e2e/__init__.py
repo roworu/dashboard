@@ -1,6 +1,6 @@
-"""E2E harness: the real dashboard on a throwaway workspace, driven by Chromium (Playwright).
+"""E2E harness: the real dashboard with one throwaway project (WS, slug "ws"), driven by Chromium (Playwright).
 
-One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket and fake
+One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket prefix and fake
 claude / pi / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
 Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
 Run: uv run --no-project --with playwright python -m unittest discover -s e2e -t .
@@ -34,7 +34,7 @@ HOME, WS, BIN, CODE = TMP / "home", TMP / "ws", TMP / "bin", TMP / "code"
 shutil.copytree(SRC, CODE, symlinks=True, ignore=shutil.ignore_patterns("tests", "e2e", "assets", "__pycache__", ".*cache", ".coverage"))
 if (SRC / "assets").exists():
     (CODE / "assets").symlink_to(SRC / "assets")  # fonts: big, read only
-SOCKET = f"dash-e2e-{os.getpid()}"
+SOCKET = f"dash-e2e-{os.getpid()}"  # [terminals] tmux_socket: the project's tabs run on <SOCKET>-ws
 # Fake agent. It re-execs as `claude` / `pi` (tmux reads argv[0], so the tab gets an agent status) and redraws the
 # screen like a TUI: prints its args, then echoes each line; "busy" shows Claude's working line for 3 s without a
 # child process, "ask" its question.
@@ -124,7 +124,7 @@ for _n in ("gh", "docker", "podman"):
 
 def tmux(*args: str) -> subprocess.CompletedProcess:
     """Run tmux on the test socket."""
-    return subprocess.run(["tmux", "-L", SOCKET, *args], capture_output=True, text=True, check=False)
+    return subprocess.run(["tmux", "-L", f"{SOCKET}-ws", *args], capture_output=True, text=True, check=False)
 
 
 class Server:
@@ -132,13 +132,12 @@ class Server:
 
     def __init__(self) -> None:
         # [ai] port: never a real model server on this machine
-        write(WS / ".dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n')
-        HOME.mkdir(parents=True, exist_ok=True)
+        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n')
+        (WS / ".dashboard").mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         env = {**os.environ, "HOME": str(HOME), "XDG_CONFIG_HOME": str(HOME / ".config"),
-               "XDG_STATE_HOME": str(HOME / ".local" / "state"), "PATH": f"{BIN}:{os.environ['PATH']}",
-               "DASHBOARD_HUB_PORT": str(free_port())}
+               "XDG_STATE_HOME": str(HOME / ".local" / "state"), "PATH": f"{BIN}:{os.environ['PATH']}"}
         env.pop("DASHBOARD_STATE", None)
         env.pop("TMUX", None)
         self.log = open(TMP / "server.log", "w")  # noqa: SIM115 (open for the whole run)
@@ -146,8 +145,8 @@ class Server:
                                      cwd=WS, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
-                with urllib.request.urlopen(self.url + "/whoami", timeout=1) as r:
-                    if json.load(r)["root"] == str(WS):
+                with urllib.request.urlopen(self.url + "/projects", timeout=1) as r:
+                    if any(p["path"] == str(WS) and p["open"] for p in json.load(r)):
                         return
             except OSError:
                 time.sleep(0.1)
@@ -162,7 +161,7 @@ class Server:
         except subprocess.TimeoutExpired:
             self.proc.kill()
         tmux("kill-server")
-        Path(f"/tmp/tmux-{os.getuid()}/{SOCKET}").unlink(missing_ok=True)  # kill-server leaves the socket file
+        Path(f"/tmp/tmux-{os.getuid()}/{SOCKET}-ws").unlink(missing_ok=True)  # kill-server leaves the socket file
         self.log.close()
 
 
@@ -170,7 +169,7 @@ _server: Server | None = None
 _pw = _browser = None
 
 
-JS_COV: dict[str, bool] = {}  # line text of the pages' inline scripts (any page, behind the hub too) -> ran in some test
+JS_COV: dict[str, bool] = {}  # line text of the pages' inline scripts (any page) -> ran in some test
 JS_COV_FILE = SRC / "e2e-js-coverage.txt"
 
 
@@ -205,7 +204,7 @@ def track(page: Page) -> None:
             lines, pos = JS_COV, 0
             for line in src.split("\n"):
                 text = line.strip()
-                if text and not text.startswith(("let ROOT", "//")):  # the consts line differs per server state
+                if text and not text.startswith(("let PROJECTS", "//")):  # the consts line differs per server state
                     lines[text] = lines.get(text, False) or any(ran[pos + i] for i, c in enumerate(line) if not c.isspace())
                 pos += len(line) + 1
 

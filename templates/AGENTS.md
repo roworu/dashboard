@@ -1,10 +1,10 @@
-# $name workspace
+# $name project
 
-This folder is a workspace with a local dashboard (`dashboard`): a web page with agent and shell tabs (tmux), a Tasks board, a Knowledge base (a wiki of pages and files), repos, PRs and more. You may run in one of its tabs. Any model or harness may read this file, so it assumes no hooks or slash commands: do each step yourself.
+This folder is a project with a local dashboard (`dashboard`): a web page with agent and shell tabs (tmux), a Tasks board, a Knowledge base (a wiki of pages and files), repos, PRs and more. You may run in one of its tabs. Any model or harness may read this file, so it assumes no hooks or slash commands: do each step yourself.
 
 ## Scope
 
-- Root session: your working folder is this workspace (not inside a repo). You organize work: tasks, the knowledge base, planning, reading code and tickets.
+- Root session: your working folder is this project (not inside a repo). You organize work: tasks, the knowledge base, planning, reading code and tickets.
 - Repo session: your working folder is inside a repo ($repos). Follow that repo's own `AGENTS.md` or `CLAUDE.md`. The read-only and no-commit rules for repos below do not apply there; the rest does.
 
 ## Rules
@@ -25,11 +25,11 @@ This folder is a workspace with a local dashboard (`dashboard`): a web page with
 
 ## Tools
 
-Agent tabs of the dashboard have its `dashboard` MCP tools: `task_list`, `task_new`, `task_status`, `note_list`, `note_new` and `check`. Use them to create tasks and pages and to change a task's status, not file edits. Their scope is the repo you run in, else the workspace (`repo` changes it). A task has a number, like a ticket: `task_status` takes `12` or a path. Edit an existing task or page as a plain file, then run `check` with `fix`: it repairs dates, status lines, missing task numbers and links from `home`.
+Agent tabs of the dashboard have its `dashboard` MCP tools: `task_list`, `task_new`, `task_status`, `note_list`, `note_new` and `check`. Use them to create tasks and pages and to change a task's status, not file edits. Their scope is the repo you run in, else the project (`repo` changes it). A task has a number, like a ticket: `task_status` takes `12` or a path. Edit an existing task or page as a plain file, then run `check` with `fix`: it repairs dates, status lines, missing task numbers and links from `home`.
 
 ## Tasks
 
-One file per piece of work. The Tasks board shows them. Each task has a number, unique in the workspace: call it `#12` in tasks, pages and replies.
+One file per piece of work. The Tasks board shows them. Each task has a number, unique in the project: call it `#12` in tasks, pages and replies.
 
 - A task is a checklist (`- [ ] step`) of work to do, with links to tickets, PRs and knowledge base pages (`[[page-name]]`).
 - At the start: list the open tasks and read them. Check the live status of their tickets and PRs before you rely on it.
@@ -52,9 +52,9 @@ A wiki: one page per topic, always current. It holds what stays true and is not 
 
 ## The dashboard
 
-- Config: `.dashboard/config.toml` here (this workspace), `~/.config/dashboard/config.toml` (personal). Every key, with comments: `$defaults`. Later files win. The page reloads itself when a config file changes. Edit the config only when asked.
-- `.dashboard/` also holds the tasks above, each repo's tasks and pages (`repos/`), `boards.json` (panel layout), `state.json` (page settings) and `icons/`. The page writes the first two: don't edit them.
-- The dashboard's code is in its own repository (`$code`), not here. Don't change it from this workspace.
+- Config: `~/.config/dashboard/config.toml`, shared by every project. Every key, with comments: `$defaults`. The page reloads itself when a config file changes. Edit the config only when asked.
+- `.dashboard/` also holds the tasks above, each repo's tasks and pages (`repos/`) and `boards.json` (panel layout). The page writes it: don't edit it.
+- The dashboard's code is in its own repository (`$code`), not here. Don't change it from this project.
 - Tabs run in tmux and survive restarts. Don't kill tmux sessions or the dashboard server.
 
-The dashboard wrote this file once and never overwrites it. Add this workspace's own facts here (team, systems, links, where things are).
+The dashboard wrote this file once and never overwrites it. Add this project's own facts here (team, systems, links, where things are).

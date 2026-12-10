@@ -79,7 +79,7 @@ def wait(cond, timeout: float = 30) -> None:
 
 
 class Dash:
-    """A dashboard process of its own (for tests that stop, restart or break it)."""
+    """A dashboard process of its own (for tests that stop, restart or break it), with ws as its project."""
 
     n = 0
 
@@ -93,12 +93,13 @@ class Dash:
     ) -> None:
         Dash.n += 1
         self.ws, self.home = ws, home or ws.parent / "home"
-        self.sock = f"dash-e2e-core-{os.getpid()}-{Dash.n}"
+        self.sock = f"dash-e2e-core-{os.getpid()}-{Dash.n}"  # tmux_socket: the project's tabs run on <sock>-<folder>
+        self.tmux_sock = f"{self.sock}-{re.sub(r'[^a-z0-9]+', '-', ws.name.lower()).strip('-')}"
         write(
-            ws / ".dashboard" / "config.toml",
+            self.home / ".config" / "dashboard" / "config.toml",
             config + f'[terminals]\ntmux_socket = "{self.sock}"\n',
         )
-        self.home.mkdir(parents=True, exist_ok=True)
+        (ws / ".dashboard").mkdir(parents=True, exist_ok=True)
         self.port = port or free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.env = {
@@ -107,7 +108,6 @@ class Dash:
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_STATE_HOME": str(self.home / ".local" / "state"),
             "PATH": f"{BIN}:{os.environ['PATH']}",
-            "DASHBOARD_HUB_PORT": str(free_port()),
             **(env or {}),
         }
         for k in (
@@ -134,7 +134,7 @@ class Dash:
             raise RuntimeError("dashboard did not start:\n" + self.log())
 
     def stop(self, sig: int = signal.SIGTERM) -> None:
-        """Stop the process (SIGINT keeps its tmux tabs, like Ctrl+C)."""
+        """Stop the process; its tmux tabs keep running."""
         if self.proc.poll() is None:
             self.proc.send_signal(sig)
             try:
@@ -146,9 +146,9 @@ class Dash:
         """Stop it and its tmux server."""
         self.stop()
         subprocess.run(
-            ["tmux", "-L", self.sock, "kill-server"], capture_output=True, check=False
+            ["tmux", "-L", self.tmux_sock, "kill-server"], capture_output=True, check=False
         )
-        Path(f"/tmp/tmux-{os.getuid()}/{self.sock}").unlink(missing_ok=True)
+        Path(f"/tmp/tmux-{os.getuid()}/{self.tmux_sock}").unlink(missing_ok=True)
 
     def log(self) -> str:
         return self.logf.read_text()
@@ -181,7 +181,7 @@ class OwnDashTest(unittest.TestCase):
 
 
 class RequestTest(unittest.TestCase):
-    """The HTTP edges of a workspace server: host check, token, unknown routes, bad bodies, static files."""
+    """The HTTP edges of the server: host check, token, unknown routes, bad bodies, static files."""
 
     def setUp(self) -> None:
         self.url = server().url
@@ -343,7 +343,7 @@ class ProcessTest(OwnDashTest):
     def test_ctrl_c_and_stale_page(self) -> None:
         d = self.dash()
         page = self.open(d)
-        expect(page.locator("#bar a.ws")).to_contain_text("ws")
+        expect(page.locator("#tabs .proj[data-proj=ws] .pn")).to_have_text("ws")
         page.click("#bar a[data-v=settings]")
         page.click("[data-setpane=about]")
         restart = page.locator(".form label", has_text="Server").locator(
@@ -377,17 +377,17 @@ class ProcessTest(OwnDashTest):
 
 
 class StoreTest(OwnDashTest):
-    """Tasks and docs live in the shared store; a same-named workspace elsewhere gets its own folder."""
+    """Tasks and docs live in the shared store; a same-named project elsewhere on this machine gets its own folder."""
 
     def test_same_name_gets_own_store(self) -> None:
         main = HOME / "Notes" / "dashboard" / "ws"
         self.assertEqual((WS / ".dashboard" / "tasks").resolve(), main / "tasks")
-        d = self.dash("ws", home=HOME)
+        d = self.dash("ws", config=f'[work]\nstore = "{HOME / "Notes" / "dashboard"}"\n')  # the shared server's store
         home = (d.ws / ".dashboard" / "tasks").resolve().parent
         self.addCleanup(subprocess.run, ["rm", "-rf", str(home)], check=False)
         self.assertNotEqual(home, main)
         self.assertRegex(home.name, r"^ws-\d+$")
-        self.assertEqual((home / ".workspace").read_text().strip(), str(d.ws))
+        self.assertEqual((home / ".workspace").read_text().strip(), f"{socket.gethostname()} {d.ws}")
         d.stop()
         for x in (
             "tasks",

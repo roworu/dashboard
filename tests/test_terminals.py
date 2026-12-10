@@ -71,21 +71,23 @@ class Helpers(Base):
     def test_tmux_ok(self) -> None:
         p = subprocess.CompletedProcess([], 0, "out\n", "err\n")
         with mock.patch.object(tm.subprocess, "run", return_value=p) as run:
-            self.assertEqual(tm.tmux("ls"), (0, "out\nerr"))
+            self.assertEqual(tm.tmux("", "ls"), (0, "out\nerr"))
         cmd = run.call_args[0][0]
-        self.assertEqual(cmd[:2], ["tmux", "-L"])
+        self.assertEqual(cmd[:3], ["tmux", "-L", f"dashboard-{core.ident('')}"])
         self.assertEqual(cmd[-1], "ls")
 
     def test_tmux_error(self) -> None:
         with mock.patch.object(tm.subprocess, "run", side_effect=OSError("no tmux")):
-            self.assertEqual(tm.tmux("ls"), (1, "no tmux"))
+            self.assertEqual(tm.tmux("", "ls"), (1, "no tmux"))
         with mock.patch.object(
             tm.subprocess, "run", side_effect=subprocess.TimeoutExpired("tmux", 10)
         ):
-            self.assertEqual(tm.tmux("ls")[0], 1)
+            self.assertEqual(tm.tmux("", "ls")[0], 1)
 
     def test_socket_name(self) -> None:
-        self.assertEqual(tm.TMUX[2], f"dashboard-{core.SLUG}")
+        self.assertEqual(tm.tmux_cmd("")[2], f"dashboard-{core.slug_of(WS)}")
+        with mock.patch.dict(core.PROJECTS, {"web": WS}), mock.patch.object(tm, "SOCKET", "s"):
+            self.assertEqual(tm.tmux_cmd("web")[2], "s-web")
         self.assertEqual(tm.PREFIX, "tab-")
 
     def test_set_size(self) -> None:
@@ -153,11 +155,11 @@ class Spawn(Base):
         tid = op.call_args[0][0]
         self.assertEqual(
             op.call_args,
-            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h"),
+            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h", project=""),
         )
 
     def test_tmux(self) -> None:
-        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag=""):
+        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project=""):
             tm.TERMS[tid] = term(
                 tid, title=title, session=session, agent=agent, name=name, tag=tag
             )
@@ -171,9 +173,9 @@ class Spawn(Base):
         ):
             tid = tm.spawn("x", WS, ["claude"], "", "nm", "tg")
         first = tx.call_args_list[0][0]
-        self.assertEqual(first[:4], ("new-session", "-d", "-s", f"tab-{tid}"))
+        self.assertEqual(first[:5], ("", "new-session", "-d", "-s", f"tab-{tid}"))
         self.assertEqual(first[-1], "claude")
-        opts = {c[0][3]: c[0][4] for c in tx.call_args_list[1:]}
+        opts = {c[0][4]: c[0][5] for c in tx.call_args_list[1:]}
         self.assertEqual(
             opts, {"@title": "x", "@agent": "-", "@name": "nm", "@tag": "tg"}
         )
@@ -186,6 +188,10 @@ class Spawn(Base):
             self.assertRaisesRegex(RuntimeError, "tmux: boom"),
         ):
             tm.spawn("x", WS, ["bash"])
+
+    def test_no_project(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no open project"):
+            tm.spawn("x", Path("/"), ["bash"])
 
     def test_seq_grows(self) -> None:
         with (
@@ -219,7 +225,7 @@ class Spawn(Base):
             mock.patch.object(tm.shutil, "which", return_value=None),
             mock.patch.object(tm, "tmux") as tx,
         ):
-            tm.adopt()
+            tm.adopt("")
         tx.assert_not_called()
 
     def test_adopt_no_server(self) -> None:
@@ -228,7 +234,7 @@ class Spawn(Base):
             mock.patch.object(tm, "tmux", return_value=(1, "no server")),
             mock.patch.object(tm, "open_pty") as op,
         ):
-            tm.adopt()
+            tm.adopt("")
         op.assert_not_called()
 
     def test_adopt(self) -> None:
@@ -247,7 +253,7 @@ class Spawn(Base):
             mock.patch.object(tm, "tmux", return_value=(0, out)),
             mock.patch.object(tm, "open_pty") as op,
         ):
-            tm.adopt()
+            tm.adopt("")
         calls = {c[0][0]: c[0] for c in op.call_args_list}
         self.assertEqual(sorted(calls), [4, 5, 6, 9])
         self.assertEqual(
@@ -255,32 +261,48 @@ class Spawn(Base):
             (
                 "pi",
                 Path("/w"),
-                [*tm.TMUX, "attach", "-t", "tab-9"],
+                [*tm.tmux_cmd(""), "attach", "-t", "tab-9"],
                 "tab-9",
                 "pi",
                 "nm",
                 "x:h",
+                "",
             ),
         )
-        self.assertEqual(calls[4][2], core.ROOT)  # no path: the root
+        self.assertEqual(calls[4][2], WS)  # no path: the project folder
         self.assertEqual(calls[4][5], "")
         self.assertEqual(calls[5][5], "")
         self.assertEqual(calls[6][5], "")
         self.assertEqual(tm._state["seq"], 9)
 
+    def test_adopt_taken_id(self) -> None:
+        """A session number another project's tab has gets the next free id; the session keeps its name."""
+        self.add(tid=3, session="tab-3", project="other")
+        tm._state["seq"] = 3
+        with (
+            mock.patch.object(tm.shutil, "which", return_value="tmux"),
+            mock.patch.object(tm, "tmux", return_value=(0, "tab-3\tx\t/w\t-\t\t\ntab-1\ty\t/w\t-\t\t\n")),
+            mock.patch.object(tm, "open_pty") as op,
+        ):
+            tm.adopt("")
+        calls = {c[0][4]: c[0][0] for c in op.call_args_list}
+        self.assertEqual(calls, {"tab-3": 4, "tab-1": 1})
+        self.assertEqual(tm._state["seq"], 4)
+
     def test_start(self) -> None:
         self.add(tid=2, session="tab-2")
         self.add(tid=1)  # plain PTY: not printed
+        self.add(tid=3, session="tab-3", project="other")  # another project: not printed
         with mock.patch.object(tm, "adopt") as ad, mock.patch("builtins.print") as pr:
-            tm.start()
-        ad.assert_called_once()
+            tm.project_open("")
+        ad.assert_called_once_with("")
         text = pr.call_args[0][0]
         self.assertIn("attach -t tab-2", text)
         self.assertEqual(text.count("attach"), 1)
 
     def test_start_quiet(self) -> None:
         with mock.patch.object(tm, "adopt"), mock.patch("builtins.print") as pr:
-            tm.start()
+            tm.project_open("")
         pr.assert_not_called()
 
     def test_start_shell(self) -> None:
@@ -288,8 +310,9 @@ class Spawn(Base):
             mock.patch.object(tm, "spawn", return_value=3) as sp,
             mock.patch.dict(os.environ, {"SHELL": "/bin/zsh"}),
         ):
-            self.assertEqual(tm.start_shell(), {"term": 3})
-        sp.assert_called_once_with("shell", core.ROOT, ["/bin/zsh"])
+            self.assertEqual(tm.start_shell(""), {"term": 3})
+        sp.assert_called_once_with("shell", WS, ["/bin/zsh"], project="")
+        self.assertEqual(tm.start_shell("nope")["toast"]["kind"], "err")
 
 
 class StartAgent(Base):
@@ -316,10 +339,10 @@ class StartAgent(Base):
         cmd = self.spawn.call_args[0][2]
         self.assertEqual(cmd[:2], ["claude", "--mcp-config"])
         self.assertEqual(
-            json.loads(cmd[2]), {"mcpServers": {"dashboard": core.MCP_SERVER}}
+            json.loads(cmd[2]), {"mcpServers": {"dashboard": core.mcp_server("")}}
         )
         self.assertEqual(
-            cmd[3:], ["--append-system-prompt-file", str(core.RULES), "-n", "claude"]
+            cmd[3:], ["--append-system-prompt-file", str(core.rules("")), "-n", "claude"]
         )
 
     def test_mcp_pi(self) -> None:
@@ -330,7 +353,7 @@ class StartAgent(Base):
         self.assertEqual(
             cmd[i - 2 : i], ["-e", str(core.TOOLS / "templates" / "pi-mcp.ts")]
         )
-        self.assertEqual(json.loads(cmd[i + 1]), core.MCP_SERVER)
+        self.assertEqual(json.loads(cmd[i + 1]), core.mcp_server(""))
         self.assertEqual(cmd[-3:], ["-n", "pi", "go"])
 
     def test_mcp_off(self) -> None:
@@ -346,16 +369,16 @@ class StartAgent(Base):
         self.assertNotIn("--mcp-config", self.spawn.call_args[0][2])
 
     def rules(self) -> None:
-        core.RULES.parent.mkdir(exist_ok=True)
-        core.RULES.write_text("rules")
-        self.addCleanup(core.RULES.unlink, missing_ok=True)
+        core.rules("").parent.mkdir(exist_ok=True)
+        core.rules("").write_text("rules")
+        self.addCleanup(core.rules("").unlink, missing_ok=True)
 
     def test_free(self) -> None:
         r = tm.start_agent("free", "", "  hi  ")
         self.assertEqual(r["term"], 11)
         self.assertEqual(r["toast"]["title"], "Started Claude: claude")
         title, cwd, cmd, ag = self.spawn.call_args[0]
-        self.assertEqual((title, cwd, ag), ("claude", core.ROOT, "claude"))
+        self.assertEqual((title, cwd, ag), ("claude", WS, "claude"))
         self.assertEqual(cmd, ["claude", "-n", "claude", "hi"])
 
     def test_no_prompt(self) -> None:
@@ -367,7 +390,7 @@ class StartAgent(Base):
         tm.start_agent("free", "", "")
         self.assertEqual(
             self.spawn.call_args[0][2],
-            ["claude", "--append-system-prompt-file", str(core.RULES), "-n", "claude"],
+            ["claude", "--append-system-prompt-file", str(core.rules("")), "-n", "claude"],
         )
 
     def test_rules_pi(self) -> None:
@@ -379,12 +402,12 @@ class StartAgent(Base):
         self.assertTrue(cmd[1].startswith("DASHBOARD_AI="))
         i = cmd.index("pi")
         self.assertEqual(
-            cmd[-5:], ["--append-system-prompt", str(core.RULES), "-n", "pi", "go"]
+            cmd[-5:], ["--append-system-prompt", str(core.rules("")), "-n", "pi", "go"]
         )
         self.assertLess(i, cmd.index("--append-system-prompt"))
 
     def test_no_rules_file(self) -> None:
-        core.RULES.unlink(missing_ok=True)
+        core.rules("").unlink(missing_ok=True)
         tm.start_agent("free", "", "")
         self.assertNotIn("--append-system-prompt-file", self.spawn.call_args[0][2])
 
@@ -413,7 +436,7 @@ class StartAgent(Base):
     def test_target_no_cwd(self) -> None:
         with mock.patch.dict(core.TARGETS, {"thing": lambda n: core.Target(None, "T")}):
             tm.start_agent("thing", "x", "")
-        self.assertEqual(self.spawn.call_args[0][:2], ("T", core.ROOT))
+        self.assertEqual(self.spawn.call_args[0][:2], ("T", WS))
 
     def test_unknown_kind(self) -> None:
         r = tm.start_agent("nope", "x", "")
@@ -432,6 +455,18 @@ class StartAgent(Base):
         with mock.patch.object(tm, "agent", return_value=None):
             r = tm.start_agent("free", "", "")
         self.assertEqual(r["toast"]["kind"], "err")
+
+    def test_no_project(self) -> None:
+        with mock.patch.dict(core.PROJECTS, clear=True):
+            r = tm.start_agent("thing", "x", "")
+        self.assertEqual(r["toast"]["kind"], "err")
+
+    def test_project_of_folder(self) -> None:
+        """The tab belongs to the project its folder is in; a folder outside any goes to the one asked for."""
+        tg = core.Target(Path("/elsewhere"), "T")
+        with mock.patch.dict(core.TARGETS, {"thing": lambda n: tg}):
+            tm.start_agent("thing", "x", "", project="")
+        self.assertEqual(self.spawn.call_args.kwargs["project"], "")
 
     def test_which(self) -> None:
         tm.start_agent("free", "", "", "pi")
@@ -525,7 +560,7 @@ class Input(Base):
         t = self.add(session="tab-1", tty="/dev/pts/9")
         with mock.patch.object(tm, "tmux") as tx:
             tm.term_redraw(t.id)
-        tx.assert_called_once_with("refresh-client", "-t", "/dev/pts/9")
+        tx.assert_called_once_with("", "refresh-client", "-t", "/dev/pts/9")
 
     def test_redraw_pty(self) -> None:
         m, s = os.openpty()
@@ -562,7 +597,7 @@ class Input(Base):
         with mock.patch.object(tm, "tmux") as tx:
             tm.term_rename(t.id, "  " + "n" * 100 + "  ")
         self.assertEqual(t.name, "n" * 80)
-        tx.assert_called_once_with("set-option", "-t", "tab-1", "@name", "n" * 80)
+        tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@name", "n" * 80)
 
     def test_rename_plain(self) -> None:
         t = self.add()
@@ -577,7 +612,7 @@ class Input(Base):
         with mock.patch.object(tm, "tmux") as tx:
             tm.term_close(t.id)
         self.assertNotIn(t.id, tm.TERMS)
-        tx.assert_called_once_with("kill-session", "-t", "tab-1")
+        tx.assert_called_once_with("", "kill-session", "-t", "tab-1")
         os.close(t.master), os.close(t.wfd)
 
     def test_close_pty(self) -> None:
@@ -615,7 +650,7 @@ class Status(Base):
         code: int = 0,
         sleeps: int = 1,
     ) -> None:
-        def tmux(*a):
+        def tmux(project, *a):
             if a[0] == "list-panes":
                 return 0, panes if panes is not None else f"tab-1\t{cmd}\t{HOME}/w\t500"
             return code, screen
@@ -803,6 +838,7 @@ class Events(Base):
                 "tmux": True,
                 "agent": "claude",
                 "tag": "x:h",
+                "project": "",
             },
         )
         self.assertEqual(tm.term_events(sent, exited, status, sizes), [])
@@ -965,25 +1001,32 @@ class State(Base):
         self.assertEqual(bytes(tm.TERMS[2].buf), b"abc")
         tm.TERMS[2].wfd = b.wfd
 
-    def test_shutdown(self) -> None:
+    def test_project_close(self) -> None:
+        """Closing a project kills its tmux server and drops only its tabs."""
         self.add(tid=1, pid=11)
         self.add(tid=2, pid=12, session="tab-2")
-        self.add(tid=3, pid=13, code=0)
+        other = self.add(tid=3, pid=13, session="tab-3", project="other")
         with (
             mock.patch.object(tm, "tmux") as tx,
             mock.patch.object(tm.os, "killpg") as kp,
+            mock.patch.object(tm.threading, "Timer"),
         ):
-            tm.shutdown()
-        tx.assert_called_once_with("kill-server")
+            tm.project_close("")
+        self.assertEqual(tx.call_args_list[0], mock.call("", "kill-server"))
+        self.assertNotIn(mock.call("other", "kill-server"), tx.call_args_list)
         kp.assert_called_once_with(11, signal.SIGHUP)
+        self.assertEqual(list(tm.TERMS), [3])
+        self.assertIs(tm.TERMS[3], other)
 
-    def test_shutdown_gone(self) -> None:
+    def test_project_close_gone(self) -> None:
         self.add(tid=1)
         with (
             mock.patch.object(tm, "tmux"),
             mock.patch.object(tm.os, "killpg", side_effect=ProcessLookupError),
+            mock.patch.object(tm.threading, "Timer"),
         ):
-            tm.shutdown()
+            tm.project_close("")
+        self.assertEqual(tm.TERMS, {})
 
 
 class Routes(Base):
@@ -996,12 +1039,12 @@ class Routes(Base):
                 P["/agent"]({"kind": "repo", "name": "r", "extra": "e", "agent": "pi"}),
                 {"a": 1},
             )
-            sa.assert_called_with("repo", "r", "e", "pi")
-            P["/agent"]({})
-            sa.assert_called_with("", "", "", "")
+            sa.assert_called_with("repo", "r", "e", "pi", "")
+            P["/agent"]({"project": "p"})
+            sa.assert_called_with("", "", "", "", "p")
         with mock.patch.object(tm, "start_shell", return_value={}) as ss:
-            P["/shell"]({})
-            ss.assert_called_once()
+            P["/shell"]({"project": "p"})
+            ss.assert_called_once_with("p")
         with mock.patch.object(tm, "use_agent", return_value={}) as ua:
             P["/agent/use"]({"agent": "pi"})
             ua.assert_called_with("pi")

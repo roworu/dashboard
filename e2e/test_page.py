@@ -51,20 +51,6 @@ class ViewsTest(PageTest):
         p.keyboard.press("Control+Alt+1")
         self.assertEqual(p.evaluate("view"), keys[1])
 
-    def test_dashboard_picker(self) -> None:
-        """The workspace name opens the dashboard picker: this one is marked, a missing folder says so."""
-        p = self.page
-        expect(p.locator("#bar a[data-wspick]")).to_contain_text("ws")
-        p.click("#bar a[data-wspick]")
-        pick = p.locator("#wspick")
-        expect(pick).to_be_visible()
-        expect(pick.locator(".wsrow a.on")).to_contain_text("ws")
-        pick.locator("[data-wsopen]").fill("/no/such/folder-e2e")
-        pick.locator("[data-ws=open]").click()
-        expect(p.locator("#msg.err")).to_contain_text("No such folder")
-        p.click("#bar a[data-v=tasks]")  # a click outside closes it
-        expect(pick).to_be_hidden()
-
     def test_settings_and_missing_tools(self) -> None:
         """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""
         p = self.page
@@ -89,6 +75,7 @@ class ViewsTest(PageTest):
         expect(p.locator("#view pre.err")).to_have_text(["{}", "{}"])  # both fake agents answer "{}"
         p.click("#bar a[data-v=links]")
         expect(p.locator("#view")).to_contain_text("no links")
-        p.click("[data-code]")
+        p.click("[data-proj=ws] [data-pmenu]")
+        p.locator("#menu button", has_text="New VS Code").click()
         expect(p.locator("#msg.err")).to_contain_text("VS Code: no container engine")
         expect(p.locator("#tabs a.tab[data-v^='code:']")).to_have_count(0)

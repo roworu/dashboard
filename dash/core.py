@@ -1,8 +1,8 @@
-"""Dashboard core: config, shared helpers, extension loading, HTTP server and self-reload.
+"""Dashboard core: config, projects, shared helpers, extension loading, HTTP server and self-reload.
 
-Usage: dashboard.py [workspace] [port]; the workspace defaults to the current folder.
-Config, later wins: defaults.toml (here), ~/.config/dashboard/config.toml, <workspace>/.dashboard/config.toml.
-<workspace>/.dashboard/ also holds icons/ (link favicons) and state.json (choices made in the page).
+Usage: dashboard.py [folder] [port]: one server for every project (dash/projects.py); a folder given is opened as one.
+Config, later wins: defaults.toml (here), ~/.config/dashboard/config.toml; every project shares it.
+~/.config/dashboard/icons/ holds link favicons; ~/.local/state/dashboard/state.json the choices made in the page.
 Extensions are modules in dash/ext/, listed in `extensions`; dash/ext/__init__.py says what one can define."""
 
 import html
@@ -26,20 +26,14 @@ from pathlib import Path
 
 import tomllib
 
-from dash import hub
-
 TOOLS = Path(__file__).resolve().parent.parent  # the folder with dashboard.py, defaults.toml, vendor/
 VENDOR = TOOLS / "vendor"
 _args = sys.argv[1:]
-PORT = int(next((a for a in _args if a.isdigit()), 8765))
-ROOT = Path(next((a for a in _args if not a.isdigit()), ".")).expanduser().resolve()  # the workspace
-WS_DIR = ROOT / ".dashboard"  # workspace overrides: config.toml, icons/, state.json
-RULES = WS_DIR / "AGENTS.md"  # workspace rules: agent tabs get them in their system prompt (not in the folder)
-CONFIGS = [  # later wins
-    TOOLS / "defaults.toml",
-    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "dashboard" / "config.toml",
-    WS_DIR / "config.toml",
-]
+PORT = int(next((a for a in _args if a.isdigit()), os.environ.get("DASHBOARD_PORT") or 8765))
+FOLDER = next((a for a in _args if not a.isdigit()), "")  # a folder to open as a project at start
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "dashboard"  # config.toml, projects.json, icons/
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard"  # state.json, logs
+CONFIGS = [TOOLS / "defaults.toml", CONFIG_DIR / "config.toml"]  # later wins
 ASSETS_HOME = TOOLS / "assets"  # terminal fonts: run.sh downloads them here (not kept in git)
 FONTS = ["JetBrainsMonoNerdFontMono-Regular.ttf", "JetBrainsMonoNerdFontMono-Bold.ttf",
          "HackNerdFontMono-Regular.ttf", "HackNerdFontMono-Bold.ttf"]
@@ -57,9 +51,78 @@ CFG: dict = {}
 for _f in CONFIGS:
     if _f.is_file():
         CFG = merge(CFG, tomllib.loads(_f.read_text()))
-NAME = CFG.get("name") or ROOT.name
-SLUG = re.sub(r"[^a-z0-9]+", "-", ROOT.name.lower()).strip("-") or "root"  # per-workspace names (tmux socket, labels)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+# ---- projects: the open ones, slug -> folder. Paths of tasks and pages are "<slug>/<path in the project>". ----
+# The MCP server of an agent tab sees one project with slug "": its paths are plain paths in that project (single()).
+PROJECTS: dict[str, Path] = {}
+
+
+def slug_of(folder: Path) -> str:
+    """The folder name as a slug: lower case, dashes (tmux socket, store folder, container labels)."""
+    return re.sub(r"[^a-z0-9]+", "-", folder.name.lower()).strip("-") or "root"
+
+
+def single(folder: str | Path) -> None:
+    """Serve one project with plain paths (the MCP server, tests)."""
+    PROJECTS.clear()
+    PROJECTS[""] = Path(folder).expanduser().resolve()
+
+
+def ident(slug: str) -> str:
+    """A project's name for tmux sockets, labels and the store: its slug, or the folder slug in single mode."""
+    return slug or slug_of(PROJECTS[""])
+
+
+def join(slug: str, rest: str) -> str:
+    """A project path: "<slug>/<rest>", or rest alone in single mode."""
+    return f"{slug}/{rest}" if slug else rest
+
+
+def split(rel: str) -> tuple[str, str]:
+    """(slug, path in the project) of a project path; ValueError for an unknown project."""
+    if "" in PROJECTS:
+        return "", rel
+    slug, _, rest = rel.partition("/")
+    if slug not in PROJECTS:
+        raise ValueError(f"unknown project: {slug}")
+    return slug, rest
+
+
+def path(rel: str) -> Path:
+    """The file of a project path."""
+    slug, rest = split(rel)
+    return PROJECTS[slug] / rest if rest else PROJECTS[slug]
+
+
+def rel(p: Path) -> str:
+    """The project path of a file under a project folder (not resolved: links into the store keep their path)."""
+    for slug, root in sorted(PROJECTS.items(), key=lambda x: -len(str(x[1]))):
+        try:
+            return join(slug, p.relative_to(root).as_posix()) if p != root else slug
+        except ValueError:
+            continue
+    raise ValueError(f"not in a project: {p}")
+
+
+def project_of(p: Path | str | None) -> str | None:
+    """The slug of the open project a folder is in (the deepest), None if none."""
+    if not p:
+        return None
+    p = Path(p).resolve()
+    hits = [(len(str(r)), s) for s, r in list(PROJECTS.items()) if p == r.resolve() or r.resolve() in p.parents]
+    return max(hits)[1] if hits else None
+
+
+def rules(slug: str) -> Path:
+    """A project's rules for its agent tabs, kept out of its folder: <project>/.dashboard/AGENTS.md."""
+    return PROJECTS[slug] / ".dashboard" / "AGENTS.md"
+
+
+def mcp_server(slug: str) -> dict:
+    """The dashboard's own MCP server (tasks and notes of one project, dash/mcp.py) as an mcp.json entry."""
+    return {"command": sys.executable, "args": [str(TOOLS / "dashboard.py"), "--mcp", str(PROJECTS[slug])]}
 
 
 def conf(module: str) -> dict:
@@ -247,7 +310,14 @@ class Target:
     args: tuple[str, ...] = ()  # extra arguments for the agent command (e.g. --resume <id>)
 
 
-TARGETS = {"root": lambda name: Target(ROOT, ROOT.name)}  # kind -> fn(name) -> Target; raise ValueError if unknown
+def root_target(name: str) -> Target:
+    """A project's folder (name = its slug)."""
+    if name not in PROJECTS:
+        raise ValueError(f"unknown project: {name}")
+    return Target(PROJECTS[name], PROJECTS[name].name)
+
+
+TARGETS = {"root": root_target}  # kind -> fn(name) -> Target; raise ValueError if unknown
 
 
 def target(kind: str, name: str) -> Target:
@@ -273,13 +343,9 @@ class Agent:
     icon: str = ""  # svg path for its tabs and buttons
     color: str = ""  # its icon color
     resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)
-    rules: tuple[str, ...] = ()  # args that add the RULES file to its system prompt; "{}" = the file
+    rules: tuple[str, ...] = ()  # args that add the project's rules file (rules()) to its system prompt; "{}" = the file
     mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
-    tools: Callable[[dict], list[str]] | None = None  # args that add the dashboard's MCP server (MCP_SERVER) for one run
-
-
-# The dashboard's own MCP server (tasks and notes, dash/mcp.py) as an mcp.json entry; agent tabs get it through Agent.tools.
-MCP_SERVER = {"command": sys.executable, "args": [str(TOOLS / "dashboard.py"), "--mcp", str(ROOT)]}
+    tools: Callable[[dict], list[str]] | None = None  # args that add the dashboard's MCP server (mcp_server()) for one run
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order
@@ -327,7 +393,7 @@ def agent() -> Agent | None:
 
 
 # ---- settings changed in the page; kept in a file that is not code, so a change does not restart the server ----
-STATE_FILE = WS_DIR / "state.json"
+STATE_FILE = STATE_DIR / "state.json"
 
 
 def setting(key: str, default=None):
@@ -345,7 +411,7 @@ def set_setting(key: str, value) -> None:
     except (OSError, ValueError):
         d = {}
     d[key] = value
-    STATE_FILE.parent.mkdir(exist_ok=True)
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(d, indent=2) + "\n")
 
 
@@ -376,7 +442,7 @@ EXTS: list = []  # loaded extension modules, in config order
 GET: dict = {}  # path -> fn(query dict) -> JSON value, or (bytes, content type)
 POST: dict = {}  # path -> fn(body dict) -> result dict (toast, reload, ...)
 STATIC = {f"fonts/{f}": "font/ttf" for f in FONTS}  # files served under /vendor/: path -> content type
-STATIC_DIRS = [WS_DIR, VENDOR, ASSETS_HOME]  # searched in this order (workspace icons win)
+STATIC_DIRS = [CONFIG_DIR, VENDOR, ASSETS_HOME]  # searched in this order (your icons win)
 
 
 def static_file(rel: str) -> Path | None:
@@ -396,6 +462,8 @@ def hook(name: str) -> list:
 
 def load() -> None:
     """Import the extensions listed in the config and collect their routes, targets and files."""
+    from dash import projects  # noqa: F401 (its routes)
+
     for name in CFG.get("extensions", []):
         EXTS.append(importlib.import_module(f"dash.ext.{name}"))
     for m in EXTS:
@@ -428,7 +496,7 @@ def build() -> str:
 BUILD = build()
 
 
-WEB_DIRS = [ROOT / Path(d).expanduser() for d in [conf("ui").get("dir")] if d] + [TOOLS / "web"]  # page files: [ui] dir first
+WEB_DIRS = [Path(d).expanduser() for d in [conf("ui").get("dir")] if d] + [TOOLS / "web"]  # page files: [ui] dir first
 
 
 def web_build() -> str:
@@ -446,7 +514,7 @@ def check_code() -> str | None:
         f"spec = importlib.util.spec_from_file_location('d', {str(SELF)!r}); "
         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.selfcheck()"
     )
-    code, out = run([sys.executable, "-c", snippet], ROOT, timeout=60)
+    code, out = run([sys.executable, "-c", snippet], TOOLS, timeout=60)
     return out[-2000:] if code else None
 
 
@@ -565,15 +633,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         path, _, qs = self.path.partition("?")
         q = urllib.parse.parse_qs(qs)
-        if path == "/":  # behind the hub at /<slug>/: the hub names the prefix
-            base = self.headers.get("X-Forwarded-Prefix") or ""
-            base = base if re.fullmatch(r"/[a-z0-9-]+", base) else ""
-            self.send(200, page.shell_html(base).encode(), "text/html; charset=utf-8")
-        elif path in GET or path in hub.GET:
-            r = {**hub.GET, **GET}[path](q)  # JSON, or (bytes, content type) for a raw file
+        if path == "/":
+            self.send(200, page.shell_html().encode(), "text/html; charset=utf-8")
+        elif path in GET:
+            r = GET[path](q)  # JSON, or (bytes, content type) for a raw file
             self.send(200, *r) if isinstance(r, tuple) else self.send(200, json.dumps(r).encode(), "application/json")
-        elif path == "/whoami":  # the hub and other workspaces check which folder this port serves
-            self.send(200, json.dumps({"root": str(ROOT), "pid": os.getpid()}).encode(), "application/json")
+        elif path == "/whoami":  # run.sh and tests check what serves this port
+            self.send(200, json.dumps({"dashboard": True, "pid": os.getpid()}).encode(), "application/json")
         elif path == "/events" and secrets.compare_digest(q.get("token", [""])[0], TOKEN):
             self.events()
         elif path.startswith("/vendor/") and (f := static_file(path[8:])):
@@ -582,7 +648,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def events(self) -> None:
-        """Server-sent events from the extensions (terminal output, editors) and notices, until the browser disconnects."""
+        """Server-sent events from the projects, the extensions (terminal output, editors) and notices, until the browser disconnects."""
+        from dash import projects
+
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -598,7 +666,7 @@ class Handler(BaseHTTPRequestHandler):
                 with COND:
                     COND.wait_for(lambda s=seen: _state["version"] != s, timeout=15)
                     seen = _state["version"]
-                    msgs = [x for f in hook("sse") for x in f(client)] + [("notice", n) for i, n in NOTICES if i > note]
+                    msgs = projects.sse(client) + [x for f in hook("sse") for x in f(client)] + [("notice", n) for i, n in NOTICES if i > note]
                     note = _state["notes"]
                     if WEB != web:  # web/ changed: the page reloads
                         web = WEB
@@ -620,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
-            routes = {**hub.POST, **POST, "/reload": lambda q: reload_server(), "/update": lambda q: update()}
+            routes = {**POST, "/reload": lambda q: reload_server(), "/update": lambda q: update()}
             if self.path not in routes:
                 self.send_error(404)
                 return
@@ -633,22 +701,15 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def shutdown(*_) -> None:
-    """SIGTERM (Stop in the dashboard picker): run each extension's shutdown (end tabs, editors), then exit."""
-    for f in hook("shutdown"):
-        try:
-            f()
-        except Exception as e:  # noqa: BLE001 (one failing extension must not keep the rest running)
-            print(f"shutdown failed: {e!r}", flush=True)
-    raise SystemExit(0)
-
-
 def main() -> None:
-    """Restore state, start the extensions' background work and serve."""
+    """Restore state, open the projects, start the extensions' background work and serve. SIGTERM, like Ctrl+C,
+    keeps the tabs: closing a project in the page ends them."""
+    from dash import projects
+
     restore()
-    signal.signal(signal.SIGTERM, shutdown)
-    print(f"{NAME}: http://127.0.0.1:{PORT}  ({time.strftime('%H:%M:%S')})", flush=True)
-    hub.register(str(ROOT), PORT)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    print(f"dashboard: http://127.0.0.1:{PORT}  ({time.strftime('%H:%M:%S')})", flush=True)
+    projects.start(FOLDER)
     for f in hook("start"):
         f()
     for loops in hook("THREADS"):

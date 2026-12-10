@@ -1,4 +1,4 @@
-"""VS Code tabs: openvscode-server in a docker/podman container per folder, shown in an iframe tab."""
+"""VS Code tabs: openvscode-server in a docker/podman container per folder, shown in an iframe tab of its project."""
 
 import hashlib
 import json
@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from dash.core import COND, SLUG, TOOLS, bump, conf, notify, run, target, toast
+from dash.core import COND, TOOLS, bump, conf, ident, notify, project_of, run, target, toast
 
 CONF = conf(__name__)
 CONTAINERFILE = TOOLS / "templates" / "vscode.Containerfile"
@@ -63,9 +63,13 @@ def reset_setup() -> dict:
     return toast("ok", "VS Code setup reset", "back to the config file")
 
 
-CODE_LABEL = CONF.get("label") or f"dashboard-{SLUG}"  # containers we started carry it, so a restart finds them again
 VOLUME = CONF.get("volume") or "dashboard-vscode"  # editor home: settings and extensions
-EDITORS: dict[str, dict] = {}  # container name -> {id, title, folder, url}
+EDITORS: dict[str, dict] = {}  # container name -> {id, title, folder, url, step, since, project}
+
+
+def label(project: str) -> str:
+    """The label a project's containers carry, so a restart finds them again."""
+    return f"{CONF.get('label') or 'dashboard'}-{ident(project)}"
 
 
 def runtime() -> str | None:
@@ -116,7 +120,7 @@ def host_args(rt: str, su: dict) -> list[str]:
 
 
 def start_code(kind: str, name: str) -> dict:
-    """Open VS Code for a folder in a tab; reuses the editor already open (or starting) on that folder."""
+    """Open VS Code for a folder in a tab of the project it is in; reuses the editor already open (or starting) on that folder."""
     try:
         t = target(kind, name)
     except ValueError as e:
@@ -124,12 +128,16 @@ def start_code(kind: str, name: str) -> dict:
     if not t.cwd:
         return toast("err", f"no folder for {kind} {name}")
     folder, title = t.cwd.resolve(), t.title
-    cname = f"{CODE_LABEL}-code-" + re.sub(r"[^a-z0-9]+", "-", folder.name.lower()).strip("-") + "-" + hashlib.sha1(str(folder).encode()).hexdigest()[:6]
+    project = project_of(folder)
+    if project is None:
+        return toast("err", f"{folder} is not in an open project")
+    cname = f"{label(project)}-code-" + re.sub(r"[^a-z0-9]+", "-", folder.name.lower()).strip("-") + "-" + hashlib.sha1(str(folder).encode()).hexdigest()[:6]
     with COND:
         if cname not in EDITORS:  # the tab shows at once with the start steps; url is set when it is ready
-            EDITORS[cname] = {"id": cname, "title": title, "folder": str(folder), "url": "", "step": "Checking the container engine", "since": time.time()}
+            EDITORS[cname] = {"id": cname, "title": title, "folder": str(folder), "url": "", "step": "Checking the container engine",
+                              "since": time.time(), "project": project}
             bump()
-            threading.Thread(target=run_code, args=(cname, title, folder), daemon=True).start()
+            threading.Thread(target=run_code, args=(cname, title, folder, project), daemon=True).start()
     return {"editor": cname}
 
 
@@ -151,7 +159,7 @@ def code_fail(cname: str, title: str, body: str) -> None:
     notify("err", title, body)
 
 
-def run_code(cname: str, title: str, folder: Path) -> None:
+def run_code(cname: str, title: str, folder: Path, project: str) -> None:
     """Start the container step by step (shown in the tab), wait until it answers, then show the editor."""
     rt = runtime()
     if not rt:
@@ -184,7 +192,7 @@ def run_code(cname: str, title: str, folder: Path) -> None:
     run([rt, "rm", "-f", cname], timeout=30)  # a stopped leftover would block the name
     code, out = run([
         rt, "run", "-d", "--rm", "--init", "--name", cname, "-p", f"127.0.0.1:{port}:3000",
-        "--label", f"{CODE_LABEL}=1", "--label", f"dash.title={title}", "--label", f"dash.folder={folder}", "--label", f"dash.url={url}",
+        "--label", f"{label(project)}=1", "--label", f"dash.title={title}", "--label", f"dash.folder={folder}", "--label", f"dash.url={url}",
         # HOME is a named volume (settings, extensions); /home/workspace is uid 1000 in the image, so the new volume is too
         "-v", f"{VOLUME}:/home/workspace", "-v", f"{folder}:{ws}",
         # SELinux hides an unlabeled bind mount; rootless podman maps your uid to root inside: map it to the image user (1000)
@@ -237,12 +245,12 @@ def stop_code(cname: str) -> dict:
     return {}
 
 
-def adopt_code() -> None:
-    """Find editors from earlier runs (their labels hold title, folder and URL)."""
+def adopt_code(project: str) -> None:
+    """Find a project's editors from earlier runs (their labels hold title, folder and URL)."""
     rt = runtime()
     if not rt:
         return
-    code, ids = run([rt, "ps", "-q", "--filter", f"label={CODE_LABEL}=1"], timeout=30)
+    code, ids = run([rt, "ps", "-q", "--filter", f"label={label(project)}=1"], timeout=30)
     if code or not ids.split():
         return
     code, raw = run([rt, "inspect", *ids.split()], timeout=30)
@@ -252,14 +260,24 @@ def adopt_code() -> None:
         for c in json.loads(raw):
             lb = c["Config"]["Labels"] or {}
             cname = c["Name"].lstrip("/")
-            EDITORS[cname] = {"id": cname, "title": lb.get("dash.title", cname), "folder": lb.get("dash.folder", ""), "url": lb.get("dash.url", ""), "step": "", "since": 0}
+            EDITORS[cname] = {"id": cname, "title": lb.get("dash.title", cname), "folder": lb.get("dash.folder", ""), "url": lb.get("dash.url", ""), "step": "", "since": 0,
+                              "project": project}
         bump()
 
 
-def shutdown() -> None:
-    """Stopped from the picker: remove this dashboard's editor containers."""
+def project_open(project: str) -> None:
+    """Find the project's editors in the background (the engine can be slow to answer)."""
+    threading.Thread(target=adopt_code, args=(project,), daemon=True).start()
+
+
+def project_close(project: str) -> None:
+    """A project was closed: remove its editor containers and tabs."""
+    with COND:
+        for k in [k for k, e in EDITORS.items() if e["project"] == project]:
+            EDITORS.pop(k)
+        bump()
     rt = runtime()
-    code, ids = run([rt, "ps", "-aq", "--filter", f"label={CODE_LABEL}=1"], timeout=30) if rt else (1, "")
+    code, ids = run([rt, "ps", "-aq", "--filter", f"label={label(project)}=1"], timeout=30) if rt else (1, "")
     if not code and ids.split():
         run([rt, "rm", "-f", *ids.split()], timeout=60)
 
@@ -272,7 +290,6 @@ def sse(client: dict) -> list[tuple[str, dict]]:
     return [("editors", list(client["eds"].values()))]
 
 
-THREADS = [adopt_code]
 GET = {"/vscode/setup": lambda q: setup() | {"image": image(setup()["packages"])}}
 POST = {
     "/vscode/setup": save_setup,

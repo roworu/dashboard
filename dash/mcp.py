@@ -1,7 +1,7 @@
-"""MCP server (stdio, JSON-RPC lines) with the task and note tools: dashboard.py --mcp <workspace>.
+"""MCP server (stdio, JSON-RPC lines) with the task and note tools of one project: dashboard.py --mcp <project folder>.
 
 Agent tabs get it (core.Agent.tools: claude --mcp-config, pi templates/pi-mcp.ts). The tools are the actions in
-dash/notes.py. The scope defaults to the repo the agent runs in (its folder), else the workspace."""
+dash/notes.py. The scope defaults to the repo the agent runs in (its folder), else the project."""
 
 import json
 import sys
@@ -11,11 +11,11 @@ from dash import notes
 from dash.ext import work
 from dash.ext.repos import repos
 
-INSTRUCTIONS = """Tasks and knowledge base pages of this dashboard workspace. Use these tools, not file edits, to create
+INSTRUCTIONS = """Tasks and knowledge base pages of this dashboard project. Use these tools, not file edits, to create
 tasks and pages and to change a task's status; edit an existing task or page as a plain file, then run `check` with fix.
 A task is a checklist of work with a number (#12): next steps and follow-ups go into a task, never into a page.
 A page holds what stays true (how things work, decisions and why, gotchas), not a log of what a session did."""
-REPO = {"type": "string", "description": "a repo name, \"\" for the workspace; default: the repo this agent runs in"}
+REPO = {"type": "string", "description": "a repo name, \"\" for the project; default: the repo this agent runs in"}
 TAGS = {"type": "string", "description": "comma separated"}
 TOOLS = {
     "task_list": ("Open tasks: number, state, steps done, path, title.",
@@ -34,16 +34,16 @@ TOOLS = {
     "search": ("Search tasks (done ones too) and pages for all the words of a query, best first; shows matching lines.",
                {"query": {"type": "string", "description": "words, any case; each must appear"},
                 "kind": {"type": "string", "enum": ["task", "note"], "description": "only tasks or only pages; default both"},
-                "repo": REPO | {"description": "a repo name, \"\" for the workspace; default \"*\": all"}}, ["query"]),
+                "repo": REPO | {"description": "a repo name, \"\" for the project; default \"*\": all"}}, ["query"]),
     "check": ("Find format problems in all tasks and pages; fix repairs dates, status lines, task numbers and links from home.",
               {"fix": {"type": "boolean"}}, []),
 }
 
 
 def here() -> str:
-    """The repo this server runs in (its folder is the agent's), else "" (the workspace)."""
+    """The repo this server runs in (its folder is the agent's), else "" (the project)."""
     cwd = Path.cwd().resolve()
-    return next((p.name for p in repos() if cwd == p.resolve() or p.resolve() in cwd.parents), "")
+    return next((k for k, p in repos().items() if cwd == p.resolve() or p.resolve() in cwd.parents), "")
 
 
 def run(name: str, a: dict) -> str:
@@ -95,7 +95,7 @@ def reply(m: dict) -> dict | None:
 
 def serve() -> None:
     """Answer JSON-RPC messages, one per line, until stdin closes."""
-    work.link_store()  # as the server does at start: new task and doc folders go to the shared store
+    work.link_store("")  # as the server does when the project opens: new task and doc folders go to the shared store
     out = sys.stdout
     for line in sys.stdin:
         try:

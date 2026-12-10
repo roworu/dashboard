@@ -1,18 +1,17 @@
 // Tasks (kanban from /api/items) and Pages (/api/docs, /kb/doc): new, edit (raw markdown), agent, remove; 'work' events
-// redraw them. Agent tabs get a side panel with the tasks or notes of their repo or the workspace (/api/side).
+// redraw them. Agent tabs get a side panel with the tasks or notes of their repo or project (/api/side).
 PATHS.tasks = 'M20 6L9 17l-5-5';
 PATHS.pages = 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5';
 PATHS.edit = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
-PATHS.plus = 'M12 5v14M5 12h14';
 const STATES = ['backlog', 'todo', 'doing', 'done'], DONE_SHOWN = 12;
 let doc = null, ed = null, focusItem = null;  // the page open in Pages; the file in the editor {path, text, orig, mtime}; a card to open
 let items = [], docs = [], scopes = [''];
 const W = Object.assign({scope: '', side: 'open'}, JSON.parse(localStorage.getItem('liteWork') || '{}'));  // the space new tasks, pages and uploads go to; the side panel's task filter
 const saveW = () => localStorage.setItem('liteWork', JSON.stringify(W));
-const scopeSel = () => `<select data-scope title="where new tasks, pages and uploads go">${scopes.map(s => opt(s, s || 'workspace', W.scope)).join('')}</select>`;
+const scopeSel = () => `<select data-scope title="where new tasks, pages and uploads go">${scopes.map(s => opt(s, s || 'project', W.scope)).join('')}</select>`;
 async function loadWork() {
   [items, docs, scopes] = await Promise.all([getJSON('/api/items'), getJSON('/api/docs'), getJSON('/api/scopes')]);
-  if (!scopes.includes(W.scope)) W.scope = '';
+  if (!scopes.includes(W.scope)) W.scope = scopes[0] ?? '';
 }
 // [[page]], [[page#part]], [[page|text]] -> a link that opens the page (same space first)
 const wiki = (html, scope) => html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, name, text) => {
@@ -63,7 +62,7 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
   const list = [...new Set(docs.map(x => x.scope))];
   return head(ic('pages') + 'Pages', `${docs.length} pages and files`)
     + `<div class=tools>${scopeSel()}<button data-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
-    + edHtml() + '<div class=split><nav class=toc>' + list.map(s => `<h4>${esc(s || 'workspace')}</h4>`
+    + edHtml() + '<div class=split><nav class=toc>' + list.map(s => `<h4>${esc(s || 'project')}</h4>`
     + docs.filter(x => x.scope === s).map(x => `<a href="#" data-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
     + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
@@ -79,7 +78,7 @@ $('#view').addEventListener('click', async e => {
   e.preventDefault();
   const d = el.dataset;
   if (d.doc) { doc = d.doc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
-  else if (d.new) { const t = prompt(`New ${d.new} in ${W.scope || 'the workspace'}: title`); if (t && t.trim())
+  else if (d.new) { const t = prompt(`New ${d.new} in ${W.scope || 'the project'}: title`); if (t && t.trim())
     post(d.new === 'task' ? '/item/new' : '/kb/new', {title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
   else if (d.edit) startEdit(d.edit);
   else if (d.ed === 'cancel') { if (ed.text === ed.orig || confirm('Discard your changes?')) { ed = null; draw(); } }
@@ -105,19 +104,19 @@ $('#view').addEventListener('change', async e => {
 });
 addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.preventDefault(); });
 
-// ---- side panel of an agent tab: the tasks (open, or of one status) or the pages of its repo or the workspace, right of the terminal ----
-let side = {repos: {}, open: {}};
-// An agent tab's scope: its repo, '' (the workspace) in the workspace folder, else undefined (no panel).
+// ---- side panel of an agent tab: the tasks (open, or of one status) or the pages of its repo or project, right of the terminal ----
+let side = {projects: {}, repos: {}, open: {}};
+// An agent tab's scope: its repo, its project in the project folder, else undefined (no panel).
 const sideScope = t => {
   if (!t.agent || t.tag) return undefined;
-  const r = Object.keys(side.repos).find(n => t.cwd === side.repos[n] || t.cwd?.startsWith(side.repos[n] + '/'));
-  return r ?? (t.cwd === ROOT || t.cwd?.startsWith(ROOT + '/') ? '' : undefined);
+  const inside = d => t.cwd === d || t.cwd?.startsWith(d + '/');
+  return Object.keys(side.repos).find(n => inside(side.repos[n])) ?? Object.keys(side.projects).find(n => inside(side.projects[n]));
 };
 function sideBtns(t, id) {  // the tasks and notes switches at the right edge of the tab, where the panel opens
   const sc = sideScope(t); let b = t.el.querySelector('.sbtns');
   if (sc === undefined) { b?.remove(); return; }
   if (!b) { b = Object.assign(document.createElement('div'), {className: 'sbtns'}); t.el.append(b); }
-  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'tasks' : 'pages'} of ${esc(sc || 'the workspace')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
+  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'tasks' : 'pages'} of ${esc(sc || 'the project')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
 }
 $('#terms').addEventListener('click', e => {
   const b = e.target.closest('[data-side]'); if (!b) return;
@@ -137,7 +136,7 @@ async function sideRender() {
   await loadWork();
   const sd = p.dataset.doc && docs.find(d => d.path === p.dataset.doc);
   const mine = items.filter(i => i.scope === repo), of = s => mine.filter(i => s === 'open' ? i.state !== 'done' : i.state === s);
-  p.innerHTML = `<h3>${esc(repo || 'workspace')} · ${v}</h3>` + (v === 'tasks'
+  p.innerHTML = `<h3>${esc(repo || 'project')} · ${v}</h3>` + (v === 'tasks'
     ? `<div class=sst>${['open', ...STATES].map(s => `<button data-sst=${s}${s === W.side ? ' class=on' : ''}>${s}<span class=count>${of(s).length}</span></button>`).join('')}</div>`
       + (of(W.side).sort((a, b) => STATES.indexOf(b.state) - STATES.indexOf(a.state) || b.mtime - a.mtime).slice(0, W.side === 'done' ? DONE_SHOWN : undefined)
         .map(taskCard).join('') || `<p class=dim>No ${W.side} tasks.</p>`) + (W.side === 'done' && of('done').length > DONE_SHOWN ? `<p class=dim>${of('done').length - DONE_SHOWN} older</p>` : '')
@@ -161,13 +160,14 @@ $('#terms').addEventListener('change', e => {
 TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
 loadSide();
-TERM_ADD.push(t => { if (t.agent && sideScope(t) === undefined) loadSide(); });  // a repo made after the page loaded
-// Settings → Storage: the folder every workspace's tasks and pages live in (/api/store), saved machine-wide over [work] store.
+TERM_ADD.push(t => { if (t.agent && sideScope(t) === undefined) loadSide(); });  // a repo or project made after the page loaded
+on('projects', loadSide);
+// Settings → Storage: the folder every project's tasks and pages live in (/api/store), saved machine-wide over [work] store.
 SETTINGS.push({id: 'store', label: 'Storage', icon: 'pages', order: 35, html: async () => {
   const d = await getJSON('/api/store');
-  return '<h3>Storage</h3><p class=dim>Where tasks and pages live, for every workspace on this machine. A synced folder shares them with your other computers: the same workspace name uses the same folder.</p><form data-form=store><div class=group>'
+  return '<h3>Storage</h3><p class=dim>Where tasks and pages live, for every project on this machine. A synced folder shares them with your other computers: the same project folder name uses the same folder.</p><form data-form=store><div class=group>'
     + setRow('Folder', `empty: the config file's [work] store${d.conf ? ` (${esc(d.conf)})` : ''}`, `<input data-store value="${esc(d.store)}" placeholder="${esc(d.conf || '~/Sync/dashboard')}">`)
-    + infoRow('This workspace', '', `<code>${esc(d.home || 'in the workspace folder')}</code>`) + '</div>'
+    + Object.entries(d.homes).map(([p, h]) => infoRow(esc(p), '', `<code>${esc(h || 'in the project folder')}</code>`)).join('') + '</div>'
     + '<div class=cact><button type=button class=primary data-storeact>Save</button></div></form>';
 }});
 $('#view').addEventListener('click', e => {

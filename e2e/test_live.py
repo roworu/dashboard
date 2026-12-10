@@ -3,7 +3,7 @@ import re
 import shutil
 import uuid
 
-from e2e import TMP, WS, PageTest, expect, write
+from e2e import HOME, TMP, WS, PageTest, expect, write
 from e2e.test_kb import DOCS
 from e2e.test_repos import git
 from e2e.test_tasks import TaskTest
@@ -60,7 +60,7 @@ class SideTest(PageTest):
         super().setUp()
 
     def task(self, title: str, folder: str = "open") -> str:
-        """Write a task of the repo; return its path relative to the workspace."""
+        """Write a task of the repo; return its path relative to the project."""
         p = write(
             self.meta
             / "tasks"
@@ -71,11 +71,10 @@ class SideTest(PageTest):
         return p.relative_to(WS).as_posix()
 
     def open_agent(self, kind: str = "repo") -> str:
-        """Start an agent tab in the repo (or the workspace root) and show it; return its id."""
+        """Start an agent tab in the repo (or the project folder with "free") and show it; return its id."""
         before = set(self.page.evaluate("Object.keys(terms)"))
-        self.page.evaluate(
-            "b => post('/agent', b).then(handle)", {"kind": kind, "name": self.name}
-        )
+        body = {"kind": kind, "project": "ws"} if kind == "free" else {"kind": kind, "name": "ws/" + self.name}
+        self.page.evaluate("b => post('/agent', b).then(handle)", body)
         self.page.wait_for_function(
             "n => Object.keys(terms).some(i => !n.includes(i))", arg=list(before)
         )
@@ -88,18 +87,18 @@ class SideTest(PageTest):
 
     def saved(self) -> dict:
         """The side panels in state.json."""
-        return json.loads((WS / ".dashboard" / "state.json").read_text()).get(
+        return json.loads((HOME / ".local" / "state" / "dashboard" / "state.json").read_text()).get(
             "side", {}
         )
 
     def test_agent_tabs_only(self) -> None:
-        self.open_agent("free")  # the workspace root: the workspace's tasks
+        self.open_agent("free")  # the project folder: the project's tasks
         expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(2)
         self.page.locator(f"{SHOWN} [data-side=tasks]").click()
-        expect(self.page.locator(f"{SHOWN} .side h3")).to_have_text("workspace · tasks")
+        expect(self.page.locator(f"{SHOWN} .side h3")).to_have_text("ws · tasks")
         self.open_agent()
         expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(2)
-        tid = self.page.evaluate("post('/shell').then(r => (handle(r), r.term))")
+        tid = self.page.evaluate("post('/shell', {project: 'ws'}).then(r => (handle(r), r.term))")
         self.addCleanup(lambda: self.post("/term/close", {"id": tid}))
         self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
         expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(0)  # a shell: none
@@ -112,7 +111,7 @@ class SideTest(PageTest):
         btn.click()
         expect(btn).to_have_class(re.compile(r"\bon\b"))
         side = self.page.locator("#terms .term:not([hidden]) .side")
-        expect(side.locator("h3")).to_have_text(f"{self.name} · tasks")
+        expect(side.locator("h3")).to_have_text(f"ws/{self.name} · tasks")
         expect(side.locator("details.card .ct")).to_have_text(
             ["Side one"]
         )  # done ones are left out
@@ -137,7 +136,7 @@ class SideTest(PageTest):
         self.open_agent()
         self.page.locator(f"{SHOWN} [data-side=notes]").click()
         side = self.page.locator("#terms .term:not([hidden]) .side")
-        expect(side.locator("h3")).to_have_text(f"{self.name} · notes")
+        expect(side.locator("h3")).to_have_text(f"ws/{self.name} · notes")
         side.locator("a.sl", has_text="Side page").click()
         expect(side.locator(".doc")).to_contain_text("About it")
         side.locator("a[data-sdoc='']").click()  # back to the list

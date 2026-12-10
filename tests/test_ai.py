@@ -385,9 +385,21 @@ class StartServer(Base):
         self.assertEqual(r["toast"]["kind"], "info")
         self.assertEqual(r["toast"]["title"], "Starting sh")
         args, kw = sp.call_args
-        self.assertEqual(args[1], ai.ROOT)
+        self.assertEqual(args[1], Path.home())
         self.assertEqual(args[2], ["sh", "-c", "x y", str(Path.home() / "m.gguf")])
-        self.assertEqual(kw, {"name": "local model", "tag": ai.TAG})
+        self.assertEqual(kw, {"name": "local model", "tag": ai.TAG, "project": ""})
+
+    def test_no_project(self) -> None:
+        self.save("sh", "-c 1")
+        with (
+            mock.patch.object(ai, "stop"),
+            mock.patch.object(ai, "probe", return_value=("down", [])),
+            mock.patch.object(terminals, "spawn") as sp,
+            mock.patch.dict(ai.PROJECTS, clear=True),
+        ):
+            r = ai.start_server()
+        self.assertEqual(r["toast"]["title"], "Open a project first")
+        sp.assert_not_called()
 
 
 class Save(Base):

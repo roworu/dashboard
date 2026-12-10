@@ -4,6 +4,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from playwright.sync_api import TimeoutError as PwTimeout
+
 from e2e import HOME, WS, PageTest, expect
 from e2e.test_tasks import agent_screen, until
 
@@ -71,7 +73,7 @@ class PagesTest(KbTest):
         ).to_be_visible()
         expect(self.reader.locator("[data-edit]")).to_be_visible()
         self.reader.locator(".doc a[data-doc]", has_text=pb.stem).click()
-        expect(self.reader.locator(".path")).to_have_text(pb.relative_to(WS).as_posix())
+        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(WS).as_posix())
         expect(self.reader).to_contain_text(f"About {b}.")
 
     def test_secret_hidden(self) -> None:
@@ -101,7 +103,7 @@ class PagesTest(KbTest):
         card.locator("summary").click()
         card.locator("a[data-doc]").click()
         expect(self.page.locator("#bar a[data-v=pages]")).to_have_class("on")
-        expect(self.reader.locator(".path")).to_have_text(pb.relative_to(WS).as_posix())
+        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(WS).as_posix())
         self.assertTrue(t.exists())
 
 
@@ -192,7 +194,7 @@ class FilesTest(KbTest):
         )
         self.pick(f"blob-{tag}.bin")
         expect(self.reader.locator("a", has_text="open the file")).to_be_visible()
-        for path in (".dashboard/docs/no-such-file.md", "../etc/passwd"):
+        for path in ("ws/.dashboard/docs/no-such-file.md", "../etc/passwd", ".dashboard/docs/no-such-file.md"):
             self.assertEqual(
                 self.page.evaluate(
                     "p => fetch('/kb/file?path=' + p).then(r => r.text())", path
@@ -214,9 +216,13 @@ class FilesTest(KbTest):
             self.page.evaluate("say(null)")
         until(lambda: (DOCS / name.replace(".txt", "-2.txt")).exists())
         self.assertEqual((DOCS / name).read_bytes(), b"uploaded text")
-        upload.set_input_files(
-            {"name": ".env", "mimeType": "text/plain", "buffer": b"x"}
-        )
+        for _ in range(3):  # a redraw (file watcher) can replace the input while it is set: try again
+            try:
+                with self.page.expect_response("**/kb/upload", timeout=3000):
+                    upload.set_input_files({"name": ".env", "mimeType": "text/plain", "buffer": b"x"})
+                break
+            except PwTimeout:
+                continue
         self.err("Upload refused")
         self.assertFalse((DOCS / ".env").exists())
 
@@ -243,7 +249,7 @@ class SpacesTest(KbTest):
             self.page.locator("#view nav.toc h4", has_text=self.repo)
         ).to_be_visible()
         title = f"Spaced {uuid.uuid4().hex[:8]}"
-        self.page.select_option("#view [data-scope]", self.repo)
+        self.page.select_option("#view [data-scope]", "ws/" + self.repo)
         self.page.once("dialog", lambda d: d.accept(title))
         self.page.click("#view [data-new=page]")
         expect(self.page.locator("#view .editor textarea")).to_be_visible()

@@ -37,12 +37,10 @@ class WebTest(unittest.TestCase):
         (ui / "a.css").write_text("b{} {{head}}")
         (ui / "links.js").write_text("// own links")
         with mock.patch.object(core, "WEB_DIRS", [ui, core.TOOLS / "web"]):
-            html = page.shell_html("/ws-1")
-        self.assertIn("<script src=/ws-1/vendor/xterm.js></script>", html)
-        self.assertIn("<link rel=stylesheet href=/ws-1/vendor/xterm.css>", html)
+            html = page.shell_html()
+        self.assertIn("<script src=/vendor/xterm.js></script>", html)
+        self.assertIn("<link rel=stylesheet href=/vendor/xterm.css>", html)
         self.assertIn(f"let TOKEN = {json.dumps(core.TOKEN)};", html)
-        self.assertIn('const B = "/ws-1";', html)
-        self.assertIn('let BASE = "/ws-1";', html)
         self.assertIn(
             "</head><style>b{} {{head}}</style>", html
         )  # one pass: a file's {{...}} stays
@@ -67,9 +65,9 @@ class ShellTest(unittest.TestCase):
         )
         self.assertIn("<script src=/vendor/xterm.js></script>", html)
         self.assertIn('let VERSION = "abc 2026-12-08";', html)
-        self.assertIn(f"let ROOT = {json.dumps(str(WS))};", html)
-        self.assertIn('let BASE = "";', html)
-        self.assertIn('const B = ""; if (!B) return;', html)
+        for k in ("ROOT", "NAME", "BASE", "HUB"):  # one page for every project: no workspace or hub constants
+            self.assertNotIn(f"let {k} = ", html)
+        self.assertNotIn("const B = ", html)  # no prefix script
         self.assertNotIn(
             "{{", html.split("<script>", 3)[-1][:0] + html.split("</head>")[0]
         )
@@ -89,13 +87,15 @@ class ShellTest(unittest.TestCase):
         html = page.shell_html()
         exts = json.loads(re.search(r"let EXT = (\[.*?\]);", html)[1])
         self.assertEqual(exts, core.CFG["extensions"])
-        self.assertIn(f"let HUB = {core.hub.HUB_PORT};", html)
         help_rows = json.loads(re.search(r"let HELP = (\[.*?\]\]);", html)[1])
         self.assertIn(
             ["New line in an agent", "Shift + Enter", "Shift + Enter"], help_rows
         )
-        with mock.patch.object(core, "NAME", "a</script>"):
-            self.assertIn('let NAME = "a<\\/script>";', page.shell_html())
+        projects = [{"slug": "p", "name": "a</script>", "path": "/x", "open": True, "short": "/x", "exists": True}]
+        with mock.patch("dash.projects.listing", return_value=projects):
+            html = page.shell_html()
+        self.assertIn(f"let PROJECTS = {json.dumps(projects)};".replace("</", "<\\/"), html)
+        self.assertNotIn("a</script>", html)
 
 
 if __name__ == "__main__":

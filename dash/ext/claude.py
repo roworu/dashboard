@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from dash.core import AGENTS, ROOT, Agent, Target, ago, cached, conf, run, toast
+from dash.core import AGENTS, Agent, Target, ago, cached, conf, run, toast
 
 CONF = conf(__name__)
 # Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start; a numbered menu when it asks.
@@ -32,7 +32,7 @@ AGENT = Agent(
 
 def mcp_servers() -> list[dict] | str:
     """MCP servers from `claude mcp list` ("name: command args - ✓ Connected"), or its output if none parse."""
-    code, raw = run(["claude", "mcp", "list"], ROOT, timeout=90)
+    code, raw = run(["claude", "mcp", "list"], timeout=90)
     out = []
     for l in raw.splitlines():
         head, sep, state = l.rpartition(" - ")

@@ -195,7 +195,7 @@ def buttons() -> dict:
 
 
 def pr_target(name: str) -> Target:
-    """PR `[owner/]repo#n`: its repo folder if cloned; the agent reads the PR first."""
+    """PR `[owner/]repo#n`: its repo folder if cloned (in the first project that has it); the agent reads the PR first."""
     m = pr_parts(name)
     if not m:
         raise ValueError(f"bad PR: {name}")

@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-from dash.core import CHECK, ROOT, clean
+from dash.core import CHECK, clean, path, rel
 from dash.ext import work
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}_[a-z0-9-]+\.md")
@@ -18,18 +18,18 @@ class Fail(Exception):
     """An action that did not happen; the message says why."""
 
 
-def rel(path: str) -> str:
-    """A path from the agent (absolute, or relative to its folder or the workspace) -> relative to the workspace."""
-    p = Path(path).expanduser()
+def project_rel(given: str) -> str:
+    """A path from the agent (absolute, or relative to its folder or the project) -> relative to the project."""
+    p = Path(given).expanduser()
     p = p if p.is_absolute() else Path.cwd() / p
     try:
-        return p.resolve().relative_to(ROOT).as_posix() if p.exists() else path
+        return rel(p.resolve()) if p.exists() else given
     except ValueError:
-        return path
+        return given
 
 
 def scope_of(repo: str) -> str:
-    """Check a repo name ("" = the workspace)."""
+    """Check a repo name ("" = the project)."""
     if repo not in work.scopes():
         raise Fail(f"unknown repo: {repo} (known: {', '.join(s for s in work.scopes() if s) or 'none'})")
     return repo
@@ -54,7 +54,7 @@ def task_new(title: str, repo: str = "", status: str = "", tags: str = "", body:
     """Write a new task; return its number and path."""
     res = work.item_new(title, scope_of(repo), status)
     fail(res)
-    p = ROOT / res["open"]
+    p = path(res["open"])
     body = body.strip("\n")
     text = p.read_text().replace("tags: []", f"tags: [{clean_tags(tags)}]")
     p.write_text(text.removesuffix("- [ ] \n") + (body + "\n" if body else "- [ ] \n"))
@@ -69,13 +69,13 @@ def task_status(task: str, state: str) -> str:
 
 
 def task_path(task: str) -> str:
-    """A task given as a number (12 or #12) or a path -> its path relative to the workspace."""
+    """A task given as a number (12 or #12) or a path -> its path relative to the project."""
     if task.lstrip("#").isdigit():
         hit = [it["path"] for it in work.items_json() if it["id"] == int(task.lstrip("#"))]
         if len(hit) != 1:
             raise Fail(f"no task #{task.lstrip('#')}" if not hit else f"#{task.lstrip('#')} is on {len(hit)} tasks: run check")
         return hit[0]
-    return rel(task)
+    return project_rel(task)
 
 
 def note_list(repo: str | None = None) -> str:
@@ -99,7 +99,7 @@ def search(query: str, repo: str | None = None, kind: str = "", limit: int = 20)
             hits.append((-score, k, info, x))
     out = []
     for _, k, info, x in sorted(hits, key=lambda h: h[0])[:limit]:
-        lines = [l.strip()[:160] for l in clean((ROOT / x["path"]).read_text(errors="replace")).splitlines()
+        lines = [l.strip()[:160] for l in clean(path(x["path"]).read_text(errors="replace")).splitlines()
                  if any(w in l.lower() for w in words) and not l.startswith("# ")]
         out.append(" ".join(filter(None, (k, info, x["path"]))) + f"  {x['title']}" + "".join(f"\n    {l}" for l in lines[:3]))
     more = f"\n({len(hits) - limit} more)" if len(hits) > limit else ""
@@ -111,7 +111,7 @@ def note_new(title: str, repo: str = "", tags: str = "", body: str = "") -> str:
     scope = scope_of(repo)
     res = work.page_new(scope, title)
     fail(res)
-    p = ROOT / res["open"]
+    p = path(res["open"])
     body = body.strip("\n") or "One line: what this page is about."
     text = p.read_text().replace("tags: []", f"tags: [{clean_tags(tags)}]")
     p.write_text(text.replace("One line: what this page is about.\n", body + "\n"))
@@ -127,7 +127,7 @@ def clean_tags(text: str) -> str:
 
 def link_home(scope: str, name: str, summary: str) -> None:
     """Add `- [[name]]: summary` to the scope's home page; make home if there is none."""
-    home = ROOT / work.doc_dirs()[scope] / "home.md"
+    home = path(work.doc_dirs()[scope]) / "home.md"
     if not home.exists():
         now = time.strftime("%Y-%m-%d %H:%M")
         home.write_text(
@@ -190,7 +190,7 @@ def check_page(
     d: dict, names: set[str], homes: dict[str, set[str]], fix: bool
 ) -> list[tuple[str, bool]]:
     """Problems of one knowledge base page: (text, fixed). Pages without frontmatter are sources and stay as they are."""
-    p, out = ROOT / d["path"], []
+    p, out = path(d["path"]), []
     meta = work.front(p.read_text(errors="replace"))[0]
     if meta is None:
         return [
@@ -234,7 +234,7 @@ def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]
             missing.append((meta.get("created") or time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime)), p))
     for n, ps in seen.items():
         for p in ps[1:] if len(ps) > 1 else ():
-            out.setdefault(p, []).append((f"number #{n} is also on {ps[0].relative_to(ROOT)}", False))
+            out.setdefault(p, []).append((f"number #{n} is also on {rel(ps[0])}", False))
     n = max(seen, default=0)
     for _, p in sorted(missing):
         out.setdefault(p, []).append(("no id: (task number)", fix))
@@ -247,10 +247,10 @@ def check_ids(paths: list[Path], fix: bool) -> dict[Path, list[tuple[str, bool]]
 def check(fix: bool = False) -> str:
     """Format problems of every task and page, one `path: problem` line each; fix repairs the safe ones."""
     out = []
-    tasks = [p for d in work.scopes().values() for s in ("open", "done") for p in sorted((ROOT / d / s).glob("*.md"))]
+    tasks = [p for d in work.scopes().values() for s in ("open", "done") for p in sorted((path(d) / s).glob("*.md"))]
     ids = check_ids(tasks, fix)
     for p in tasks:
-        out += report(p.relative_to(ROOT).as_posix(), check_task(p, fix) + ids.get(p, []))
+        out += report(rel(p), check_task(p, fix) + ids.get(p, []))
     pages = [d for d in work.docs_json() if d["ext"] == ".md"]
     names = {norm(Path(d["name"]).name) for d in pages} | {norm(d["title"]) for d in pages if d["title"]}
     homes = {d["scope"]: set(d["links"]) for d in pages if d["name"] == "home.md"}

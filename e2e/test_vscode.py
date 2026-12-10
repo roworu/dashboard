@@ -98,6 +98,11 @@ class CodeTest(PageTest):
         for e in self.page.evaluate("Object.keys(eds)"):
             self.post("/code/stop", {"id": e})
 
+    def code(self) -> None:
+        """New VS Code from the project's menu."""
+        self.page.click("[data-proj=ws] [data-pmenu]")
+        self.page.locator("#menu button", has_text="New VS Code").click()
+
     def tab(self):
         return self.page.locator("#tabs a.tab[data-v^='code:']")
 
@@ -105,7 +110,7 @@ class CodeTest(PageTest):
         return self.page.frame_locator("#terms .term.code iframe").locator("h1")
 
     def test_start_and_stop(self) -> None:
-        self.page.click("[data-code]")
+        self.code()
         expect(self.tab()).to_contain_text("ws")
         expect(self.frame()).to_have_text("fake vscode")
         src = self.page.locator("#terms .term.code iframe").get_attribute("src")
@@ -117,7 +122,7 @@ class CodeTest(PageTest):
         self.assertIn("label=disable", run)
         self.assertIn("--init", run)
         self.assertNotIn("--userns=keep-id:uid=1000,gid=1000", run)
-        self.page.click("[data-code]")  # the same folder: the open editor, no second tab
+        self.code()  # the same folder: the open editor, no second tab
         expect(self.tab()).to_have_count(1)
         self.page.once("dialog", lambda d: d.accept())
         self.tab().locator(".tclose").click()
@@ -128,7 +133,7 @@ class CodeTest(PageTest):
         """No docker: podman runs the editor as the image user, with no SELinux label on the folder mount."""
         self.fake("docker", "#!/bin/sh\nexit 1\n")
         self.fake("podman", self.dk.script)
-        self.page.click("[data-code]")
+        self.code()
         expect(self.frame()).to_have_text("fake vscode")
         run = next(c for c in self.dk.calls() if c[0] == "run")
         self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
@@ -137,7 +142,7 @@ class CodeTest(PageTest):
 
     def test_build_steps(self) -> None:
         self.dk.set(build=True, slow={"build": 0.4})
-        self.page.click("[data-code]")
+        self.code()
         wait = self.page.locator("#terms .term.code .edwait")
         expect(wait.locator("h3")).to_have_text("Starting VS Code: ws")
         expect(wait.locator(".step")).to_contain_text("Building the editor image (first time only)")
@@ -152,14 +157,14 @@ class CodeTest(PageTest):
         for mode, text in (({"build": "fail"}, "Unable to locate package nope"),
                            ({"run": "fail"}, "port is already allocated"), ({"unshared": True}, "is not shared with the container engine")):
             self.dk.set(**mode)
-            self.page.click("[data-code]")
+            self.code()
             expect(self.page.locator("#msg.err")).to_contain_text(text)
             expect(self.tab()).to_have_count(0)
             self.page.evaluate("say(null)")
 
     def test_close_while_starting(self) -> None:
         self.dk.set(slow={"mount": 2})
-        self.page.click("[data-code]")
+        self.code()
         expect(self.page.locator("#terms .term.code .edwait .step")).to_contain_text("Checking the folder mount")
         self.page.once("dialog", lambda d: d.accept())
         self.tab().locator(".tclose").click()
@@ -207,7 +212,7 @@ class CodeTest(PageTest):
         expect(self.page.locator("#msg")).to_contain_text("VS Code setup saved")
         self.assertEqual(json.loads(saved.read_text())["packages"], ["ripgrep", "jq"])
         self.dk.set(build=True)
-        self.page.click("[data-code]")
+        self.code()
         expect(self.frame()).to_have_text("fake vscode")
         calls = self.dk.calls()
         build = next(c for c in calls if c[0] == "build")
@@ -230,7 +235,7 @@ class CodeTest(PageTest):
 
 
 class AdoptTest(OwnPageTest):
-    """A dashboard finds the editors it started before a restart, and removes them when it is stopped."""
+    """A dashboard finds a project's editors it started before a restart, and removes them when the project is closed."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -285,15 +290,15 @@ class AdoptTest(OwnPageTest):
         cls.www.terminate()
         cls.restore()
 
-    def test_adopt_then_shutdown(self) -> None:
+    def test_adopt_then_close(self) -> None:
         tab = self.page.locator("#tabs a.tab[data-v^='code:']")
         expect(tab).to_contain_text("old editor")
         tab.click()
         expect(self.page.frame_locator("#terms .term.code iframe").locator("h1")).to_have_text(
             "fake vscode"
         )
-        self.ctx.close()
-        self.dash.stop()  # SIGTERM: the editors go with it
+        self.post("/projects/close", {"slug": "ws"})  # the editors go with it
+        expect(tab).to_have_count(0)
         calls = self.dk.calls()
         self.assertIn(["ps", "-aq", "--filter", "label=dashboard-ws=1"], calls)
         self.assertEqual(calls[-1], ["rm", "-f", "abc123"])

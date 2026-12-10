@@ -1,5 +1,6 @@
-// Page core: a link bar, one view or tab at a time. It keeps to web/API.md. Extensions (web/<name>.js) add views
-// (VIEWS), tabs (TABS), bar parts (BAR) and settings (SETTINGS); data comes from /data and their routes, changes from /events.
+// Page core: a link bar, the projects with their tabs on the left, one view or tab at a time. It keeps to web/API.md.
+// Extensions (web/<name>.js) add views (VIEWS), tabs (TABS), project buttons and menu items (PROJ_BTNS, PROJ_MENU), bar
+// parts (BAR) and settings (SETTINGS); data comes from /data and their routes, changes from /events.
 const $ = s => document.querySelector(s);
 const IS_MAC = /Mac/.test(navigator.platform);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -21,7 +22,7 @@ function handle(r) {
   if (r.reload) draw();
   for (const f of HANDLERS) f(r);
 }
-document.title = NAME;
+document.title = 'dashboard';
 
 // Icons: 24px strokes in the text color (Lucide style).
 const PATHS = {
@@ -34,6 +35,9 @@ const PATHS = {
   code: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
   look: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',
   info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+  plus: 'M12 5v14M5 12h14',
+  chev: 'M6 9l6 6 6-6',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 const ic = (name, color = '') => `<svg class=ic viewBox="0 0 24 24"${color ? ` style="color:${esc(color)}"` : ''}><path d="${PATHS[name] || name}"/></svg>`;
 const badge = (lvl, text, title = '') => `<span class="badge ${lvl}"${title ? ` title="${esc(title)}"` : ''}>${text}</span>`;
@@ -46,8 +50,10 @@ const codeBtn = (d, kind, name) => d.code ? btn('/code', {kind, name}, ic('code'
 
 // ---- registries the extensions fill ----
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
-const TABS = {};      // key -> {el, name, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs after the views ('term:<id>')
-const BAR = [];       // fn() -> html: buttons under the tabs in the left column
+const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs under their project ('term:<id>')
+const BAR = [];       // fn() -> html: buttons under the projects in the left column
+const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
+const PROJ_MENU = []; // fn(slug) -> [label, fn()] or null: items of a project's menu, before Close and Remove
 const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}: sections of the Settings view, listed on its left; inputs carry data-set=<key>
 const SETTERS = {};   // key -> fn(input): a Settings input changed
 const TAB_SHOW = [];  // fn() after a view or tab was shown
@@ -82,59 +88,28 @@ $('#view').addEventListener('click', e => {
   const a = e.target.closest('[data-setpane]'); if (!a) return;
   e.preventDefault(); SET.setPane = a.dataset.setpane; saveSet(); draw(true);
 });
-// Dashboards (the hub's list: go, stop, forget, open a folder): in Settings and in the picker under the workspace name.
-const wsGo = w => location.href = w ? (BASE ? `/${w.slug}/` : `http://${location.hostname}:${w.port}/`) : (BASE ? '/' : `http://${location.hostname}:${HUB}/`);
-async function wsRows() {
-  const ws = await getJSON('/workspaces').catch(() => []);
-  return ws.map(w => `<div class=wsrow><span class="hdot${w.running ? '' : ' off'}"></span>`
-    + `<a href="#" data-ws=go data-path="${esc(w.path)}"${w.path === ROOT ? ' class=on' : ''} title="${esc(w.path)} · port ${w.port}"><b>${esc(w.name)}</b> <span class=dim>${esc(w.short)}</span></a>`
-    + (w.running ? `<button data-ws=stop data-path="${esc(w.path)}" title="stop its server, tabs and editors">stop</button>` : '')
-    + `<button data-ws=forget data-path="${esc(w.path)}" title="stop it and remove it from the list">${ic('x')}</button></div>`).join('')
-    + '<div class=wsrow><input data-wsopen placeholder="open a folder: ~/Git/project"><button data-ws=open>Open</button><a href="#" data-ws=hub>All dashboards</a></div>';
-}
-const wsPick = $('#wspick');
-async function wsPickOpen(a) {
-  const r = a.getBoundingClientRect();
-  wsPick.innerHTML = '<p class=dim>loading…</p>'; Object.assign(wsPick.style, {left: r.left + 'px', top: r.bottom + 4 + 'px'}); wsPick.hidden = false;
-  wsPick.innerHTML = await wsRows();
-}
-addEventListener('click', e => { if (!e.target.closest('#wspick, [data-wspick]')) wsPick.hidden = true; });
 // About: version, restart and the keys.
 SETTINGS.push({id: 'about', label: 'About', icon: 'info', order: 920, html: () => '<h3>About</h3>'
   + group(setRow('Version ' + esc(VERSION), 'pull the dashboard code (fast-forward only); it restarts by itself', btn('/update', {}, 'Update')),
     setRow('Server', 'restart on the current code; tabs keep running in tmux', btn('/reload', {}, 'Restart')))
   + '<h4>Keys</h4>' + group(...[['Go to tab 1…9', IS_MAC ? 'Option + 1…9' : 'Ctrl + Alt + 1…9'], ['Pin or rename a tab', 'right-click it'],
     ...HELP.map(([w, mac, lin]) => [w, IS_MAC ? mac : lin])].map(([w, k]) => infoRow(esc(w), '', `<kbd>${esc(k)}</kbd>`, 'key')))});
-addEventListener('click', async e => {
-  const a = e.target.closest('[data-ws]'); if (!a) return;
-  e.preventDefault();
-  const w = a.dataset.ws, path = w === 'open' ? a.parentElement.querySelector('[data-wsopen]').value.trim() : a.dataset.path;
-  if (w === 'hub') return wsGo(null);
-  if (!path || (w === 'go' && path === ROOT)) return;
-  if (w === 'go' || w === 'open') { say({kind: 'info', title: 'Opening ' + path + '…'}); const r = await post('/workspaces/open', {path}); return r.port ? wsGo(r) : handle(r); }
-  if (!confirm(`${w === 'stop' ? 'Stop' : 'Stop and forget'} ${path}?`)) return;
-  const r = await post('/workspaces/' + w, {path});
-  if (path === ROOT) return wsGo(null);  // this server stops
-  handle(r); draw(); if (!wsPick.hidden) wsPick.innerHTML = await wsRows();
-});
-
 // ---- link bar on top, tabs in the left column ----
 let view = sessionStorage.getItem('liteView') || '';
 const viewOf = id => VIEWS.find(v => v.id === id);
 function bar() {
   const link = (k, label, icon, title = '') => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}${title ? ` title="${esc(title)}"` : ''}>${icon}${esc(label)}</a>`;
   const vs = VIEWS.filter(v => v.id !== 'settings');
-  $('#bar').innerHTML = `<a href="#" data-wspick class=ws title="${esc(ROOT)}: switch, open or stop dashboards">${esc(NAME)} ▾</a>` + vs.map(v => link(v.id, v.label, ic(v.icon))).join('')
+  $('#bar').innerHTML = vs.map(v => link(v.id, v.label, ic(v.icon))).join('')
     + `<span class=right><button data-refresh title="reload this view, skipping caches">${ic('refresh')}</button>` + link('settings', '', ic('settings'), 'Settings') + '</span>';
   $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
   favicon();
 }
 for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
-  const a = e.target.closest('[data-v], [data-refresh], [data-wspick]'); if (!a) return;
+  const a = e.target.closest('[data-v], [data-refresh]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-x]')) return TABS[a.dataset.v]?.close();
   if (a.dataset.v) show(a.dataset.v);
-  else if (a.dataset.wspick !== undefined) wsPick.hidden ? wsPickOpen(a) : wsPick.hidden = true;
   else draw(true);
 });
 
@@ -146,11 +121,25 @@ HANDLERS.push(r => { const k = r.term != null ? 'term:' + r.term : r.editor != n
 function tabAdded(k) { bar(); if (want === k || view === k) { want = null; show(k); } }
 function tabGone(k) { delete TABS[k]; forgetTab(k); if (view === k) show(VIEWS[0].id); }
 function forgetTab(k) { TS.pin = TS.pin.filter(x => x !== k); saveTabs(); }
-const tabOrder = () => { const keys = Object.keys(TABS); return [...keys.filter(k => TS.pin.includes(k)), ...keys.filter(k => !TS.pin.includes(k))]; };
+// ---- projects: each with its tabs under it (pinned ones first); fold one, or use its menu ----
+const FOLD = new Set(JSON.parse(localStorage.getItem('liteFold') || '[]'));
+const saveFold = () => { localStorage.setItem('liteFold', JSON.stringify([...FOLD])); bar(); };
+const openProjects = () => PROJECTS.filter(p => p.open);
+const tabProject = k => openProjects().some(p => p.slug === TABS[k].project) ? TABS[k].project : openProjects()[0]?.slug;
+const tabOrder = () => { const keys = Object.keys(TABS);
+  return openProjects().flatMap(p => { const ks = keys.filter(k => tabProject(k) === p.slug);
+    return [...ks.filter(k => TS.pin.includes(k)), ...ks.filter(k => !TS.pin.includes(k))]; }); };
 const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
-const tabsHtml = () => tabOrder().map((k, i) => { const t = TABS[k];
+const tabHtml = (k, i) => { const t = TABS[k];
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() ? ' needs' : ''}"`
-    + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; }).join('');
+    + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+const tabsHtml = () => { const order = tabOrder();
+  return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
+    return `<div class="proj${fold ? ' fold' : ''}" data-proj="${esc(p.slug)}"><div class="ph${fold && ks.some(k => TABS[k].needs?.()) ? ' needs' : ''}" title="${esc(p.short)}">`
+      + `<span class=pf>${ic('chev')}</span><b class=pn>${esc(p.name)}</b>${fold && ks.length ? `<span class=count>${ks.length}</span>` : ''}`
+      + `<span class=pb>${PROJ_BTNS.map(f => f(p.slug)).join('')}<button data-pmenu title="new tabs, close or remove">${ic('dots')}</button></span></div>`
+      + (fold ? '' : ks.map(k => tabHtml(k, order.indexOf(k))).join('') || '<p class="dim pe">no tabs</p>') + '</div>';
+  }).join('') + `<button class=padd data-padd title="open a folder as a project, or reopen a closed one">${ic('plus')}Open project</button>`; };
 addEventListener('keydown', e => {  // Ctrl+Alt+1..9 (Option on a Mac): the tabs in bar order
   if (!/^Digit[1-9]$/.test(e.code) || !(IS_MAC ? e.altKey && !e.ctrlKey && !e.metaKey : e.ctrlKey && e.altKey)) return;
   const k = tabOrder()[+e.code.slice(5) - 1]; if (k) { e.preventDefault(); e.stopPropagation(); show(k); }
@@ -164,12 +153,45 @@ $('#tabs').addEventListener('contextmenu', e => {
   menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…']].filter(Boolean).map(([x, l]) => `<button data-a=${x}>${l}</button>`).join('');
   Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.k = k;
 });
+let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
+function menuAt(el, html, acts = []) {  // a menu under el
+  const r = el.getBoundingClientRect(); menuActs = acts;
+  menu.innerHTML = html; Object.assign(menu.style, {left: r.left + 'px', top: r.bottom + 4 + 'px'}); menu.hidden = false;
+}
+const projMenu = slug => { const p = PROJECTS.find(x => x.slug === slug);
+  return [...PROJ_MENU.map(f => f(slug)).filter(Boolean),
+    ['Close', () => confirm(`Close ${p.name}? Its tabs and editors stop.`) && post('/projects/close', {slug}).then(handle)],
+    ['Remove', () => confirm(`Remove ${p.name} from the list? Its tabs and editors stop; its files stay.`) && post('/projects/remove', {slug}).then(handle)]]; };
+async function openProject(body) {
+  say({kind: 'info', title: 'Opening ' + (body.path || body.slug) + '…'});
+  const r = await post('/projects/open', body); handle(r);
+  if (r.project) { FOLD.delete(r.project); saveFold(); say(null); }
+}
+$('#tabs').addEventListener('click', e => {
+  const m = e.target.closest('[data-pmenu]'), add = e.target.closest('[data-padd]'), ph = e.target.closest('.ph');
+  if (m) {
+    e.stopPropagation();  // the page click closes menus
+    const items = projMenu(m.closest('[data-proj]').dataset.proj);
+    menuAt(m, items.map(([l], i) => `<button data-pa=${i}>${esc(l)}</button>`).join(''), items.map(x => x[1]));
+  } else if (add) {
+    e.stopPropagation();
+    const closed = PROJECTS.filter(p => !p.open);
+    menuAt(add, closed.map((p, i) => `<button data-pa=${i} title="${esc(p.path)}">Reopen ${esc(p.name)} <span class=dim>${esc(p.short)}</span></button>`).join('')
+      + '<div class=porow><input data-popen placeholder="folder: ~/Git/project"><button data-pgo>Open</button></div>', closed.map(p => () => openProject({slug: p.slug})));
+    menu.querySelector('[data-popen]').focus();
+  } else if (ph && !e.target.closest('button')) { const s = ph.parentElement.dataset.proj; FOLD.has(s) ? FOLD.delete(s) : FOLD.add(s); saveFold(); }
+});
+menu.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-popen]')) menu.querySelector('[data-pgo]').click(); });
 menu.addEventListener('click', e => {
+  const pa = e.target.closest('[data-pa]'), go = e.target.closest('[data-pgo]');
+  if (pa) { menu.hidden = true; return menuActs[+pa.dataset.pa]?.(); }
+  if (go) { const v = menu.querySelector('[data-popen]').value.trim(); if (v) { menu.hidden = true; openProject({path: v}); } return; }
+  if (!e.target.dataset.a) return;
   const a = e.target.dataset.a, k = menu.dataset.k, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
-addEventListener('click', () => { menu.hidden = true; });
+addEventListener('click', e => { if (!e.target.closest('#menu input')) menu.hidden = true; });
 // ---- what needs you (tabs that ask or finished, and what extensions add): a dot on the favicon ----
 const HEALTH = [];  // fn() -> [{text, key}]
 const needs = () => [...tabOrder().filter(k => TABS[k].needs?.()).map(k => ({text: `${TABS[k].name}: ${TABS[k].needs()}`, key: k})), ...HEALTH.flatMap(f => f())];
@@ -188,6 +210,7 @@ function show(k) {  // a view id or a tab key
   const t = TABS[k], el = $('#view');
   if (viewOf(view)) shown[view] = el.innerHTML;
   if (!t && k !== view) el.innerHTML = shown[k] || '<p class=dim>loading…</p>';
+  if (t && k !== view && FOLD.delete(tabProject(k))) saveFold();  // going to a tab of a folded project: unfold it
   view = k; sessionStorage.setItem('liteView', k);
   el.hidden = !!t; el.dataset.v = k;
   for (const [key, x] of Object.entries(TABS)) x.el.hidden = key !== k;
@@ -227,3 +250,4 @@ const es = new EventSource('/events?token=' + TOKEN);
 const on = (ev, f) => es.addEventListener(ev, e => f(JSON.parse(e.data)));
 on('hello', d => { if (d.build !== BUILD || d.web !== WEB) location.reload(); });
 on('notice', say);
+on('projects', l => { PROJECTS = l; bar(); });

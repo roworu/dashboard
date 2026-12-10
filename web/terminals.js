@@ -49,12 +49,14 @@ if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({id: 'ai', 
   '<select data-set=agent>' + Object.entries(AGENTS).map(([k, a]) => opt(k, a.label, AGENT?.name)).join('') + '</select>'))});
 SETTERS.agent = el => post('/agent/use', {agent: el.value}).then(handle);
 
-BAR.push(() => (AGENT ? `<button data-new=agent title="new ${esc(AGENT.label)} tab in the workspace root">${agentIcon()}New ${esc(AGENT.label)}</button>` : '')
-  + `<button data-new=shell title="new shell tab in the workspace root">${ic('shell')}New shell</button>`);
+const newAgent = project => post('/agent', {kind: 'free', project}).then(handle), newShell = project => post('/shell', {project}).then(handle);
+PROJ_BTNS.push(slug => (AGENT ? `<button data-new=agent title="new ${esc(AGENT.label)} tab in this project">${agentIcon()}</button>` : '')
+  + `<button data-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
+PROJ_MENU.push(slug => AGENT && ['New ' + AGENT.label, () => newAgent(slug)], slug => ['New shell', () => newShell(slug)]);
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-new]'); if (!b) return;
-  if (b.dataset.new === 'agent') post('/agent', {kind: 'free'}).then(handle);
-  else post('/shell').then(handle);
+  const slug = b.closest('[data-proj]').dataset.proj;
+  if (b.dataset.new === 'agent') newAgent(slug); else newShell(slug);
 });
 
 function claim(t, id) { t.fit.fit(); post('/term/resize', {id: +id, cols: t.term.cols, rows: t.term.rows, cid: CID}); }
@@ -74,7 +76,7 @@ function addTerm(m) {
   try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch {}
   let selTimer;  // copy once the selection settles
   term.onSelectionChange(() => { clearTimeout(selTimer); selTimer = setTimeout(() => { if (term.hasSelection()) copy(term.getSelection()); }, 150); });
-  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, st: '', bell: false, title: m.title, name: m.title, agent: m.agent || '', cwd: m.cwd,
+  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, st: '', bell: false, title: m.title, name: m.title, agent: m.agent || '', cwd: m.cwd, project: m.project,
     state() {  // what the tab does now, in words
       return this.done ? 'exited' : this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : this.st === 'busy' ? 'working'
         : this.shells || this.subagents ? 'waiting on ' + [[this.subagents, 'agent'], [this.shells, 'shell']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? 's' : ''}`).join(', ') : 'idle';

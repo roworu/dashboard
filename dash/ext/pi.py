@@ -2,7 +2,7 @@
 
 import json
 
-from dash.core import ROOT, TOOLS, Agent, conf, run
+from dash.core import TOOLS, Agent, conf, run
 
 CONF = conf(__name__)
 # Busy: a braille spinner in the editor's top border, "── ⠋ Working ───", while it thinks, streams and runs tools.
@@ -24,7 +24,7 @@ AGENT = Agent(
 
 def mcp_servers() -> list[dict] | str:
     """MCP servers from `pi mcp list --json` (it exits 1 when one is down, so the code says nothing)."""
-    _, raw = run(["pi", "mcp", "list", "--json"], ROOT, timeout=90)
+    _, raw = run(["pi", "mcp", "list", "--json"], timeout=90)
     try:
         servers = json.loads(raw[raw.find("{"):])["servers"] if "{" in raw else None
     except (ValueError, KeyError, TypeError):

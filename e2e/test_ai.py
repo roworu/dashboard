@@ -116,9 +116,9 @@ linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep",
 
     def tab_cmd(self) -> str:
         """Start an agent tab; return the commands tmux runs."""
-        res = self.page.evaluate("post('/agent', {kind: 'free', name: ''}).then(r => (handle(r), r))")
+        res = self.page.evaluate("post('/agent', {kind: 'free', project: 'ws'}).then(r => (handle(r), r))")
         self.assertIn("Started pi", res["toast"]["title"])
-        return subprocess.run(["tmux", "-L", self.d.sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
+        return subprocess.run(["tmux", "-L", self.d.tmux_sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
                               capture_output=True, text=True, check=False).stdout
 
     def test_presets_fill_form(self) -> None:

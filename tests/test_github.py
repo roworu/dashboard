@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from dash import core
-from dash.ext import github, repos
+from dash.ext import github
 from tests import WS
 
 NOW = datetime.now(timezone.utc)
@@ -502,7 +502,7 @@ class TargetTest(unittest.TestCase):
         self.dir.mkdir()
         self.addCleanup(shutil.rmtree, self.dir)
         subprocess.run(["git", "init", "-q", str(self.dir / "app")], check=True)
-        p = mock.patch.object(repos, "REPOS", self.dir)
+        p = mock.patch.dict(core.PROJECTS, {"p": self.dir}, clear=True)  # a project of repos: the PR finds its clone by name
         p.start()
         self.addCleanup(p.stop)
 

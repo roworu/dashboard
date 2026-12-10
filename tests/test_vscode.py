@@ -7,7 +7,7 @@ from unittest import mock
 
 from dash import core
 from dash.ext import vscode
-from tests import TMP
+from tests import TMP, WS
 
 
 class Base(unittest.TestCase):
@@ -89,24 +89,31 @@ class StartCode(Base):
             mock.patch.object(
                 vscode, "target", return_value=core.Target(self.folder, "proj")
             ),
+            mock.patch.dict(core.PROJECTS, {"p": self.folder.parent}, clear=True),
             mock.patch("threading.Thread") as th,
         ):
             r1 = vscode.POST["/code"]({"kind": "repo", "name": "proj"})
             r2 = vscode.start_code("repo", "proj")
         self.assertEqual(r1, r2)
         name = r1["editor"]
-        self.assertTrue(name.startswith(f"{vscode.CODE_LABEL}-code-my-proj-"))
+        self.assertTrue(name.startswith("dashboard-p-code-my-proj-"))
         self.assertEqual(len(name.rsplit("-", 1)[1]), 6)
         th.assert_called_once()
         self.assertEqual(
-            th.call_args.kwargs["args"], (name, "proj", self.folder.resolve())
+            th.call_args.kwargs["args"], (name, "proj", self.folder.resolve(), "p")
         )
         e = vscode.EDITORS[name]
         self.assertEqual(
-            (e["title"], e["folder"], e["url"]),
-            ("proj", str(self.folder.resolve()), ""),
+            (e["title"], e["folder"], e["url"], e["project"]),
+            ("proj", str(self.folder.resolve()), "", "p"),
         )
         self.assertEqual(e["step"], "Checking the container engine")
+
+    def test_not_in_a_project(self) -> None:
+        with mock.patch.object(vscode, "target", return_value=core.Target(self.folder, "proj")):
+            r = vscode.start_code("repo", "proj")
+        self.assertIn("is not in an open project", r["toast"]["title"])
+        self.assertEqual(vscode.EDITORS, {})
 
     def test_root_target(self) -> None:
         with mock.patch("threading.Thread"):
@@ -168,7 +175,7 @@ class RunCode(Base):
 
     def test_no_engine(self) -> None:
         self.mocks[0].return_value = None
-        vscode.run_code("c", "t", self.folder)
+        vscode.run_code("c", "t", self.folder, "p")
         self.assertNotIn("c", vscode.EDITORS)
         self.assertEqual(self.notify.call_args[0][1], "VS Code: no container engine")
 
@@ -177,7 +184,7 @@ class RunCode(Base):
         self.results["git user.name"] = (0, "Ann\n")
         self.results["git user.email"] = (0, "bad\nvalue")
         with mock.patch("urllib.request.urlopen") as uo:
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         uo.assert_called_once()
         e = vscode.EDITORS["c"]
         self.assertEqual(e["step"], "")
@@ -188,7 +195,7 @@ class RunCode(Base):
         )
         run = self.ran("docker", "run")[0]
         self.assertIn("127.0.0.1:4321:3000", run)
-        self.assertIn(f"{vscode.CODE_LABEL}=1", run)
+        self.assertIn("dashboard-p=1", run)
         self.assertIn(f"{self.folder}:/home/workspace/My Proj", run)
         self.assertIn("GIT_AUTHOR_NAME=Ann", run)
         self.assertIn("GIT_COMMITTER_NAME=Ann", run)
@@ -206,7 +213,7 @@ class RunCode(Base):
     def test_podman_keeps_uid(self) -> None:
         self.mocks[0].return_value = "podman"
         with mock.patch("urllib.request.urlopen"):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         run = self.ran("podman", "run")[0]
         self.assertIn("--userns=keep-id:uid=1000,gid=1000", run)
         self.assertIn("label=disable", run)
@@ -220,7 +227,7 @@ class RunCode(Base):
 
     def test_settings_merged(self) -> None:
         with mock.patch("urllib.request.urlopen"):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         ex = next(c for c in self.ran("docker", "exec") if "-e" in c)
         self.assertEqual(ex[2:5], ["c", "/home/.openvscode-server/node", "-e"])
         self.assertEqual(ex[6:], [vscode.EDITOR_FILE, json.dumps(vscode.setup()["editor"])])
@@ -231,7 +238,7 @@ class RunCode(Base):
             "urllib.request.urlopen",
             side_effect=urllib.error.HTTPError("u", 403, "x", None, None),
         ) as uo:
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         uo.assert_called_once()
         self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
 
@@ -239,12 +246,12 @@ class RunCode(Base):
         with mock.patch(
             "urllib.request.urlopen", side_effect=[OSError(), OSError(), mock.Mock()]
         ) as uo:
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertEqual(uo.call_count, 3)
 
     def test_never_answers(self) -> None:
         with mock.patch("urllib.request.urlopen", side_effect=OSError()) as uo:
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertEqual(uo.call_count, 120)
         self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
 
@@ -268,7 +275,7 @@ class RunCode(Base):
                 side_effect=lambda c, s: steps.append(s) or real(c, s),
             ),
         ):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         cmd = po.call_args[0][0]
         self.assertEqual(cmd[:4], ["docker", "build", "-t", vscode.image([])])
         self.assertEqual(cmd[-3:], ["-f", str(vscode.CONTAINERFILE), str(vscode.CONTAINERFILE.parent)])
@@ -281,7 +288,7 @@ class RunCode(Base):
         p = mock.Mock(stdout=iter(["E: Unable to locate package nope\n"]))
         p.wait.return_value = 1
         with mock.patch("subprocess.Popen", return_value=p):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertNotIn("c", vscode.EDITORS)
         self.notify.assert_called_once_with(
             "err", "VS Code: building the editor image failed", "E: Unable to locate package nope\n"
@@ -292,17 +299,17 @@ class RunCode(Base):
         self.results["image inspect"] = (1, "")
         del vscode.EDITORS["c"]
         with mock.patch("subprocess.Popen") as po:
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         po.assert_not_called()
 
     def test_closed_before_start(self) -> None:
         del vscode.EDITORS["c"]
-        vscode.run_code("c", "t", self.folder)
+        vscode.run_code("c", "t", self.folder, "p")
         self.assertFalse(self.ran("docker", "run"))
 
     def test_run_fails(self) -> None:
         self.results["run -d"] = (125, "port taken")
-        vscode.run_code("c", "t", self.folder)
+        vscode.run_code("c", "t", self.folder, "p")
         self.assertNotIn("c", vscode.EDITORS)
         self.notify.assert_called_once_with("err", "VS Code failed: t", "port taken")
 
@@ -311,7 +318,7 @@ class RunCode(Base):
         with mock.patch.object(
             vscode, "code_step", side_effect=lambda c, s: next(steps)
         ):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertEqual(
             self.ran("docker", "rm", "-f", "c")[-1], ["docker", "rm", "-f", "c"]
         )
@@ -320,14 +327,14 @@ class RunCode(Base):
     def test_folder_not_shared(self) -> None:
         (self.folder / "f").write_text("x")
         self.results["exec c"] = (0, "  \n")
-        vscode.run_code("c", "t", self.folder)
+        vscode.run_code("c", "t", self.folder, "p")
         self.assertNotIn("c", vscode.EDITORS)
         self.assertIn("is not shared", self.notify.call_args[0][1])
 
     def test_empty_folder_skips_mount_check(self) -> None:
         self.results["exec c"] = (0, "")
         with mock.patch("urllib.request.urlopen"):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertNotEqual(vscode.EDITORS["c"]["url"], "")
 
     def test_closed_before_wait(self) -> None:
@@ -338,7 +345,7 @@ class RunCode(Base):
             ),
             mock.patch("urllib.request.urlopen") as uo,
         ):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         uo.assert_not_called()
         self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "c"])
 
@@ -348,7 +355,7 @@ class RunCode(Base):
             return mock.Mock()
 
         with mock.patch("urllib.request.urlopen", side_effect=gone):
-            vscode.run_code("c", "t", self.folder)
+            vscode.run_code("c", "t", self.folder, "p")
         self.assertNotIn("c", vscode.EDITORS)
         self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "c"])
 
@@ -487,7 +494,7 @@ class Adopt(Base):
             mock.patch.object(vscode, "runtime", return_value=None),
             mock.patch.object(vscode, "run") as r,
         ):
-            vscode.adopt_code()
+            vscode.adopt_code("p")
         r.assert_not_called()
 
     def test_none_running(self) -> None:
@@ -495,9 +502,9 @@ class Adopt(Base):
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", return_value=(0, "\n")) as r,
         ):
-            vscode.adopt_code()
+            vscode.adopt_code("p")
         r.assert_called_once_with(
-            ["docker", "ps", "-q", "--filter", f"label={vscode.CODE_LABEL}=1"],
+            ["docker", "ps", "-q", "--filter", "label=dashboard-p=1"],
             timeout=30,
         )
 
@@ -506,7 +513,7 @@ class Adopt(Base):
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", return_value=(1, "a")) as r,
         ):
-            vscode.adopt_code()
+            vscode.adopt_code("p")
         self.assertEqual(r.call_count, 1)
 
     def test_inspect_fails(self) -> None:
@@ -514,7 +521,7 @@ class Adopt(Base):
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", side_effect=[(0, "a"), (1, "")]),
         ):
-            vscode.adopt_code()
+            vscode.adopt_code("p")
         self.assertEqual(vscode.EDITORS, {})
 
     def test_adopts(self) -> None:
@@ -537,7 +544,7 @@ class Adopt(Base):
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", side_effect=[(0, "a\nb"), (0, raw)]) as r,
         ):
-            vscode.adopt_code()
+            vscode.adopt_code("p")
         self.assertEqual(r.call_args_list[1][0][0], ["docker", "inspect", "a", "b"])
         self.assertEqual(
             vscode.EDITORS["c1"],
@@ -548,24 +555,32 @@ class Adopt(Base):
                 "url": "http://u",
                 "step": "",
                 "since": 0,
+                "project": "p",
             },
         )
         self.assertEqual(vscode.EDITORS["c2"]["title"], "c2")
-        self.assertIn(vscode.adopt_code, vscode.THREADS)
+
+    def test_project_open(self) -> None:
+        with mock.patch("threading.Thread") as th:
+            vscode.project_open("p")
+        self.assertEqual(th.call_args.kwargs, {"target": vscode.adopt_code, "args": ("p",), "daemon": True})
+        th.return_value.start.assert_called_once()
 
 
-class Shutdown(unittest.TestCase):
-    """shutdown() removes this dashboard's containers."""
+class ProjectClose(Base):
+    """project_close() removes a project's containers and tabs."""
 
     def test_removes(self) -> None:
+        vscode.EDITORS.update(a={"project": "p"}, b={"project": "q"})
         with (
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", side_effect=[(0, "a\nb"), (0, "")]) as r,
         ):
-            vscode.shutdown()
+            vscode.project_close("p")
+        self.assertEqual(list(vscode.EDITORS), ["b"])
         self.assertEqual(
             r.call_args_list[0][0][0],
-            ["docker", "ps", "-aq", "--filter", f"label={vscode.CODE_LABEL}=1"],
+            ["docker", "ps", "-aq", "--filter", "label=dashboard-p=1"],
         )
         self.assertEqual(r.call_args_list[1][0][0], ["docker", "rm", "-f", "a", "b"])
 
@@ -574,7 +589,7 @@ class Shutdown(unittest.TestCase):
             mock.patch.object(vscode, "runtime", return_value="docker"),
             mock.patch.object(vscode, "run", return_value=(0, "")) as r,
         ):
-            vscode.shutdown()
+            vscode.project_close("p")
         self.assertEqual(r.call_count, 1)
 
     def test_no_engine(self) -> None:
@@ -582,7 +597,7 @@ class Shutdown(unittest.TestCase):
             mock.patch.object(vscode, "runtime", return_value=None),
             mock.patch.object(vscode, "run") as r,
         ):
-            vscode.shutdown()
+            vscode.project_close("p")
         r.assert_not_called()
 
 
@@ -602,10 +617,13 @@ class Sse(Base):
 
 
 class Names(unittest.TestCase):
-    """The label comes from the workspace slug."""
+    """The label comes from the project slug ([vscode] label sets its start)."""
 
     def test_label(self) -> None:
-        self.assertEqual(vscode.CODE_LABEL, f"dashboard-{core.SLUG}")
+        self.assertEqual(vscode.label("p"), "dashboard-p")
+        self.assertEqual(vscode.label(""), f"dashboard-{core.slug_of(WS)}")  # single mode: the folder name
+        with mock.patch.dict(vscode.CONF, {"label": "x"}):
+            self.assertEqual(vscode.label("p"), "x-p")
         self.assertEqual(vscode.VOLUME, "dashboard-vscode")
 
 

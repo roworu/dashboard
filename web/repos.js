@@ -1,4 +1,4 @@
-// Repos view: {repos: [row], agent, code, fetch} (repos.repos_data): state dot, remote link, branch, changes, last commit.
+// Repos view: {repos: [row], agent, code, fetch} (repos.repos_data), by project: state dot, remote link, branch, changes, last commit.
 PATHS.repos = 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9';
 PATHS.down = 'M12 4v15M18 13l-6 6-6-6';
 function repoRow(r, d) {
@@ -13,7 +13,7 @@ function repoRow(r, d) {
   if (!r.tracking) b.push(badge('dim', r.upstream ? 'upstream gone' : 'no upstream'));
   if (r.fetch && !r.fetch.ok) b.push(badge('bad', 'fetch failed', r.fetch.error));
   if (!b.length) b.push(badge('ok', '✓ clean, up to date'));
-  const c = r.commit, name = r.url ? `<a href="${esc(r.url)}" target=_blank title="${esc(r.url)}">${esc(r.name)}${GH}</a>` : esc(r.name);
+  const c = r.commit, name = r.url ? `<a href="${esc(r.url)}" target=_blank title="${esc(r.url)}">${esc(r.folder)}${GH}</a>` : esc(r.folder);
   return `<div class="row ${r.lvl}"><span class="dot ${r.lvl}"></span><div class=main>`
     + `<div class=top><b class=name>${name}</b><span class=chip title="${esc(r.head)}">${ic('repos')}${esc(r.branch || '(detached)')}</span>${b.join('')}</div>`
     + `<div class="sub dim" title="${esc(c.full)}">${c.when ? `<code>${esc(c.h)}</code> ${esc(c.subj)} · ${esc(c.who)} · ${esc(c.when)}` : 'no commits'}</div></div>`
@@ -21,4 +21,5 @@ function repoRow(r, d) {
 }
 VIEWS.push({id: 'repos', label: 'Repos', icon: 'repos', order: 10, src: 'repos.repos', draw: d =>
   head(ic('repos') + 'Repos', d.fetch.on ? 'checking remotes…' : d.fetch.ago ? `remotes checked ${esc(d.fetch.ago)}` : '')
-  + (d.repos.map(r => repoRow(r, d)).join('') || '<p class=dim>no repos</p>')});
+  + ([...new Set(d.repos.map(r => r.project))].map(p => (p ? `<h3>${esc(p)}</h3>` : '') + d.repos.filter(r => r.project === p).map(r => repoRow(r, d)).join('')).join('')
+    || '<p class=dim>no repos</p>')});

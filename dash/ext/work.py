@@ -2,7 +2,9 @@
 
 Tasks are markdown files in <task_dir>/open and /done. The knowledge base is the doc folder: markdown pages that link
 each other with [[page-name]], and any other files.
-The workspace has its own; each repo has its own under <repo_dir>/<repo>/ (same folder names)."""
+Each project has its own; each repo has its own under <repo_dir>/<repo>/ (same folder names). Paths are project
+paths (core.path): "<project>/.dashboard/tasks/open/x.md". A scope is a project ("<project>") or one of its repos
+("<project>/<repo>"); in single mode (an agent's MCP server) "" and "<repo>"."""
 
 import base64
 import csv
@@ -21,22 +23,25 @@ from string import Template
 from dash.core import (
     CHECK,
     COND,
-    NAME,
-    ROOT,
-    RULES,
-    SLUG,
+    PROJECTS,
     TOOLS,
     Target,
     bump,
     clean,
     conf,
     is_secret,
+    join,
+    path,
+    rel,
     render_md,
+    rules,
     set_setting,
     setting,
+    slug_of,
+    split,
     toast,
 )
-from dash.ext.repos import repo_dir, repos
+from dash.ext.repos import repo_dir, repos, repos_dir
 from dash.ext.terminals import TERMS
 
 CONF = conf(__name__)
@@ -92,12 +97,33 @@ _files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look;
 SIDE_VIEWS = ("tasks", "notes")  # what the side panel of a repo agent tab shows
 
 
-def scopes() -> dict[str, str]:
-    """Scope ("" = workspace, else repo name) -> task folder, relative to the root."""
-    names = {p.name for p in repos()} | {
-        p.name for p in (ROOT / REPO_DIR).glob("*") if p.is_dir()
-    }
-    return {"": TASKS} | {n: f"{REPO_DIR}/{n}/{Path(TASKS).name}" for n in sorted(names)}
+def spaces(project: str | None = None) -> dict[str, tuple[str, str]]:
+    """Scope (a project, or "<project>/<repo>") -> its task and doc folders as project paths; of one project, or all open ones."""
+    out = {}
+    for pr in [project] if project is not None else list(PROJECTS):
+        d = repos_dir(pr)
+        names = {p.name for p in d.iterdir() if (p / ".git").exists()} if d.is_dir() else set()
+        names |= {p.name for p in (PROJECTS[pr] / REPO_DIR).glob("*") if p.is_dir()}
+        out[pr] = (join(pr, TASKS), join(pr, DOCS))
+        out |= {join(pr, n): (join(pr, f"{REPO_DIR}/{n}/{Path(TASKS).name}"), join(pr, f"{REPO_DIR}/{n}/{Path(DOCS).name}"))
+                for n in sorted(names)}
+    return out
+
+
+def scopes(project: str | None = None) -> dict[str, str]:
+    """Scope -> task folder as a project path."""
+    return {sc: t for sc, (t, _) in spaces(project).items()}
+
+
+def scope_dir(scope: str) -> Path | None:
+    """The folder an agent for a scope runs in: the project's, or the repo's."""
+    return PROJECTS[scope] if scope in PROJECTS else repo_dir(scope)
+
+
+def project_path(rel_: str, cwd: Path) -> str:
+    """A project path as an agent in cwd should read it: relative to its project folder there, else the full path."""
+    slug, rest = split(rel_)
+    return rest if cwd == PROJECTS[slug] else str(path(rel_))
 
 
 def item_scope(rel: str) -> str | None:
@@ -108,21 +134,18 @@ def item_scope(rel: str) -> str | None:
 
 def item_path(rel: str) -> Path | None:
     """Path of a task or markdown page, or None if rel is not one."""
-    p = ROOT / rel
-    return (
-        p
-        if (item_scope(rel) is not None or (doc_scope(rel) is not None and rel.endswith(".md")))
-        and p.is_file()
-        else None
-    )
+    if item_scope(rel) is None and (doc_scope(rel) is None or not rel.endswith(".md")):
+        return None
+    p = path(rel)
+    return p if p.is_file() else None
 
 
 def doc_dirs() -> dict[str, str]:
-    """Scope ("" = workspace, else repo name) -> document folder, relative to the root."""
-    return {sc: f"{REPO_DIR}/{sc}/{Path(DOCS).name}" if sc else DOCS for sc in scopes()}
+    """Scope -> document folder as a project path."""
+    return {sc: d for sc, (_, d) in spaces().items()}
 
 
-def doc_scope(rel: str) -> str | None:
+def doc_scope(rel: str, dirs: dict[str, str] | None = None) -> str | None:
     """Scope of a document path inside a doc folder (no hidden parts, no ..), else None."""
     p = Path(rel)
     if (
@@ -132,7 +155,7 @@ def doc_scope(rel: str) -> str | None:
         or ".." in p.parts
     ):
         return None
-    return next((sc for sc, d in doc_dirs().items() if rel.startswith(d + "/")), None)
+    return next((sc for sc, d in (dirs or doc_dirs()).items() if rel.startswith(d + "/")), None)
 
 
 def front(text: str) -> tuple[dict | None, int]:
@@ -174,13 +197,14 @@ def page_meta(text: str) -> dict:
 
 
 def docs_json() -> list[dict]:
-    """Every page and file of the knowledge base, workspace and repos (hidden files and folders skipped)."""
+    """Every page and file of the knowledge base, projects and repos (hidden files and folders skipped)."""
     out = []
-    for sc, d in doc_dirs().items():
-        base = ROOT / d
+    dirs = doc_dirs()
+    for sc, d in dirs.items():
+        base = path(d)
         for f in sorted(base.rglob("*")) if base.is_dir() else ():
-            rel = f.relative_to(ROOT).as_posix()
-            if f.is_file() and doc_scope(rel) is not None:
+            rel = f"{d}/{f.relative_to(base).as_posix()}"
+            if f.is_file() and doc_scope(rel, dirs) is not None:
                 st = f.stat()
                 doc = {
                     "path": rel,
@@ -207,11 +231,11 @@ def page_new(scope: str, title: str) -> dict:
             "err", "Page not created", f"bad space or title: {scope!r} {title!r}"
         )
     rel = f"{d}/{slug}.md"
-    if (ROOT / rel).exists():
+    if path(rel).exists():
         return toast("err", f"{rel} already exists")
-    (ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
+    path(rel).parent.mkdir(parents=True, exist_ok=True)
     now = time.strftime("%Y-%m-%d %H:%M")
-    (ROOT / rel).write_text(
+    path(rel).write_text(
         f"---\ntags: []\ncreated: {now}\nedited: {now}\n---\n# {title}\n\nOne line: what this page is about.\n"
     )
     return {"docs": True, "open": rel, "edit": True}
@@ -219,7 +243,7 @@ def page_new(scope: str, title: str) -> dict:
 
 def doc_view(rel: str) -> dict:
     """What the reader shows for a document: rendered markdown, text, or how to embed the raw file."""
-    if doc_scope(rel) is None or not (p := ROOT / rel).is_file():
+    if doc_scope(rel) is None or not (p := path(rel)).is_file():
         return {"error": f"unknown document: {rel}"}
     ext = p.suffix.lower()
     if ext in TEXT and p.stat().st_size < 2 * 2**20:
@@ -254,7 +278,7 @@ def doc_view(rel: str) -> dict:
 
 def doc_file(rel: str) -> tuple[bytes, str]:
     """Raw bytes of a document, for the browser (PDF, images, downloads)."""
-    if doc_scope(rel) is None or not (p := ROOT / rel).is_file():
+    if doc_scope(rel) is None or not (p := path(rel)).is_file():
         return b"not found", "text/plain"
     ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     # A page that runs here shares the dashboard's origin and could read its token: show it as text.
@@ -272,20 +296,20 @@ def doc_upload(scope: str, name: str, b64: str) -> dict:
     data = base64.b64decode(b64)
     if len(data) > MAX_UPLOAD:
         return toast("err", "Upload refused", f"{name} is over {MAX_UPLOAD >> 20} MB")
-    (ROOT / d).mkdir(parents=True, exist_ok=True)
-    p, n = ROOT / d / name, 1
+    path(d).mkdir(parents=True, exist_ok=True)
+    p, n = path(d) / name, 1
     while p.exists():
         n += 1
         p = p.with_name(f"{Path(name).stem}-{n}{Path(name).suffix}")
     p.write_bytes(data)
     return toast(
-        "ok", f"Uploaded {p.name}", d, docs=True, open=p.relative_to(ROOT).as_posix()
+        "ok", f"Uploaded {p.name}", d, docs=True, open=f"{d}/{p.name}"
     )
 
 
 def doc_remove(rel: str) -> dict:
     """Move a document to the Trash (~/.Trash), or delete it where there is none."""
-    if doc_scope(rel) is None or not (p := ROOT / rel).is_file():
+    if doc_scope(rel) is None or not (p := path(rel)).is_file():
         return toast("err", f"unknown document: {rel}")
     trash = Path.home() / ".Trash"
     if trash.is_dir():
@@ -304,27 +328,23 @@ def doc_remove(rel: str) -> dict:
 
 
 def doc_target(name: str) -> Target:
-    """A document (name = its path): the agent in the root or its repo, told to read it."""
+    """A document (name = its path): the agent in its project or repo, told to read it."""
     sc = doc_scope(name)
-    cwd = (repo_dir(sc) if sc else ROOT) if sc is not None else None
-    if not cwd or not (ROOT / name).is_file():
+    cwd = scope_dir(sc) if sc is not None else None
+    if not cwd or not path(name).is_file():
         raise ValueError(f"unknown document: {name}")
-    return Target(
-        cwd,
-        Path(name).stem,
-        PROMPTS["doc"].format(path=name if cwd == ROOT else ROOT / name),
-    )
+    return Target(cwd, Path(name).stem, PROMPTS["doc"].format(path=project_path(name, cwd)))
 
 
-def parse_item(p: Path, scope: str | None = None) -> dict:
-    """Everything the Tasks board needs about one task file; scope is looked up when not given."""
+def parse_item(p: Path, scope: str | None = None, rel_: str = "") -> dict:
+    """Everything the Tasks board needs about one task file (rel_: its project path); scope is looked up when not given."""
     raw = p.read_text(errors="replace")
     lines = raw.splitlines()
     meta, start = front(raw)
     meta = meta or {}
     rows = list(enumerate(lines))[start:]
-    rel = p.relative_to(ROOT).as_posix()
-    scope = item_scope(rel) if scope is None else scope
+    rel_ = rel_ or rel(p)
+    scope = item_scope(rel_) if scope is None else scope
     status = p.parent.name
     title = next((l[2:].strip() for _, l in rows if l.startswith("# ")), "")
     title = title or re.sub(r"^\d{4}-\d{2}-\d{2}_", "", p.stem).replace("-", " ")
@@ -338,7 +358,7 @@ def parse_item(p: Path, scope: str | None = None) -> dict:
         else "todo"
     )
     return {
-        "path": rel,
+        "path": rel_,
         "name": p.name,
         "scope": scope,
         "status": status,
@@ -362,12 +382,12 @@ def parse_item(p: Path, scope: str | None = None) -> dict:
 
 
 def items_json() -> list[dict]:
-    """All tasks, open and done, of the workspace and its repos."""
+    """All tasks, open and done, of the open projects and their repos."""
     return [
-        parse_item(p, sc)
+        parse_item(p, sc, f"{d}/{s}/{p.name}")
         for sc, d in scopes().items()
         for s in ("open", "done")
-        for p in sorted((ROOT / d / s).glob("*.md"))
+        for p in sorted((path(d) / s).glob("*.md"))
     ]
 
 
@@ -439,22 +459,24 @@ def item_move(rel: str) -> dict:
         return toast("err", f"unknown file: {rel}")
     m = ITEM.fullmatch(rel)
     new = f"{m[1]}/{'done' if m[2] == 'open' else 'open'}/{p.name}"  # only that folder: a repo may be named open or done
-    if (ROOT / new).exists():
+    if path(new).exists():
         return toast("err", f"{new} already exists")
-    (ROOT / new).parent.mkdir(parents=True, exist_ok=True)
-    p.rename(ROOT / new)
+    path(new).parent.mkdir(parents=True, exist_ok=True)
+    p.rename(path(new))
     fixed = 0
+    slug, old_in, new_in = split(rel)[0], split(rel)[1], split(new)[1]  # links in files are paths in the project
+    root = PROJECTS[slug]
     for f in [
-        *ROOT.glob("*.md"),
+        *root.glob("*.md"),
         *[
             g
             for d in (*LINK_DIRS, TASKS, DOCS, REPO_DIR)
-            for g in (ROOT / d).rglob("*.md")
+            for g in (root / d).rglob("*.md")
         ],
     ]:
         text = f.read_text(errors="replace")
-        if rel in text:
-            f.write_text(text.replace(rel, new))
+        if old_in in text:
+            f.write_text(text.replace(old_in, new_in))
             fixed += 1
     where = "done" if "/done/" in new else "open"
     return toast(
@@ -488,7 +510,7 @@ def item_status(rel: str, state: str) -> dict:
         if res["toast"]["kind"] == "err":
             return res
         rel = res["path"]
-        p = ROOT / rel
+        p = path(rel)
     with _write_lock:
         p.write_text(
             touch_edited(
@@ -498,89 +520,92 @@ def item_status(rel: str, state: str) -> dict:
     return {"items": True, "moved": {"path": rel, "from": old, "to": state}}
 
 
-def task_ids() -> list[int]:
-    """The `id:` numbers of every task, open and done, in the workspace and its repos."""
+def task_ids(project: str) -> list[int]:
+    """The `id:` numbers of every task, open and done, in a project and its repos."""
     out = []
-    for d in scopes().values():
+    for d in scopes(project).values():
         for s in ("open", "done"):
-            for p in (ROOT / d / s).glob("*.md"):
+            for p in (path(d) / s).glob("*.md"):
                 n = (front(p.read_text(errors="replace"))[0] or {}).get("id", "")
                 if n.isdigit():
                     out.append(int(n))
     return out
 
 
-def next_id() -> int:
-    """The number for a new task: one more than the highest, so a number (#12) names one task in the workspace."""
-    return max(task_ids(), default=0) + 1
+def next_id(project: str) -> int:
+    """The number for a new task: one more than the highest, so a number (#12) names one task in the project."""
+    return max(task_ids(project), default=0) + 1
 
 
 def item_new(title: str, scope: str = "", state: str = "") -> dict:
-    """Create a new task in the open/ folder of the workspace or a repo and open it in the editor."""
+    """Create a new task in the open/ folder of a project or a repo and open it in the editor."""
     title = title.strip()
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "untitled"
     d = scopes().get(scope)
     if not d:
         return toast("err", f"unknown repo: {scope}")
     rel = f"{d}/open/{time.strftime('%Y-%m-%d')}_{slug}.md"
-    if (ROOT / rel).exists():
+    if path(rel).exists():
         return toast("err", f"{rel} already exists")
-    (ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
+    path(rel).parent.mkdir(parents=True, exist_ok=True)
     now = time.strftime("%Y-%m-%d %H:%M")
     body = "- [ ] \n"
     status = f"status: {state}\n" if state in STATES[:3] else ""
-    (ROOT / TASKS).mkdir(parents=True, exist_ok=True)
+    project = split(rel)[0]
+    (PROJECTS[project] / TASKS).mkdir(parents=True, exist_ok=True)
     # Two new tasks at once must not get the same number: the page and each agent's MCP server are separate processes.
-    with open(ROOT / TASKS / ".ids.lock", "w") as lock:
+    with open(PROJECTS[project] / TASKS / ".ids.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        (ROOT / rel).write_text(
-            f"---\nid: {next_id()}\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
+        path(rel).write_text(
+            f"---\nid: {next_id(project)}\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
         )
     return {"items": True, "open": rel, "edit": True}
 
 
 def task_target(name: str) -> Target:
-    """A task (name = [repo/]file): the agent in the root or the repo, told to continue it."""
+    """A task (name = <scope>/<file>, or <file> in single mode's ""): the agent in its project or repo, told to continue it."""
     scope, _, file = name.rpartition("/")
-    d, cwd = scopes().get(scope), repo_dir(scope) if scope else ROOT
-    path = next((f"{d}/{s}/{file}" for s in ("open", "done") if (ROOT / f"{d}/{s}/{file}").is_file()), "") if d else ""
-    if not cwd or "/" in scope or not file or not path:
+    d = scopes().get(scope)
+    cwd = scope_dir(scope) if d else None
+    found = next((f"{d}/{s}/{file}" for s in ("open", "done") if path(f"{d}/{s}/{file}").is_file()), "") if d else ""
+    if not cwd or not file or not found:
         raise ValueError(f"unknown task: {name}")
     title = re.sub(r"^\d{4}-\d{2}-\d{2}_", "", Path(file).stem)
-    return Target(cwd, title, PROMPTS["task"].format(path=path if cwd == ROOT else ROOT / path))
+    return Target(cwd, title, PROMPTS["task"].format(path=project_path(found, cwd)))
 
 
 TARGETS = {"task": task_target, "doc": doc_target}
 
 
-def init_rules() -> None:
-    """Write .dashboard/AGENTS.md (rules for agent tabs) if missing; a repo, or a workspace with its own AGENTS.md or CLAUDE.md, gets none."""
+def init_rules(project: str) -> None:
+    """Write .dashboard/AGENTS.md (rules for agent tabs) if missing; a repo, or a project with its own AGENTS.md or CLAUDE.md, gets none."""
+    root, rules_file = PROJECTS[project], rules(project)
     if (
-        RULES.exists()
-        or (ROOT / ".git").exists()
-        or (ROOT / "AGENTS.md").exists()
-        or (ROOT / "CLAUDE.md").exists()
+        rules_file.exists()
+        or (root / ".git").exists()
+        or (root / "AGENTS.md").exists()
+        or (root / "CLAUDE.md").exists()
     ):
         return
     repos = conf("repos").get("dir", "repos")
     line = (
         f"Repos in `{repos}/` are read-only in a root session: read them, but never edit, commit, push or open PRs from here."
-        if (ROOT / repos).is_dir()
+        if (root / repos).is_dir()
         else "The git repos in this folder are read-only in a root session: read them, but never edit, commit, push or open PRs from here."
     )
     text = Template((TOOLS / "templates" / "AGENTS.md").read_text()).safe_substitute(
-        name=NAME,
+        name=root.name,
         tasks=TASKS,
         repo_tasks=f"{REPO_DIR}/<repo>/{Path(TASKS).name}",
         docs=DOCS,
         repo_docs=f"{REPO_DIR}/<repo>/{Path(DOCS).name}",
-        repos=f"`{repos}/`" if (ROOT / repos).is_dir() else "a git repo in this folder",
+        repos=f"`{repos}/`" if (root / repos).is_dir() else "a git repo in this folder",
         repos_line=line,
         defaults=str(TOOLS / "defaults.toml"),
         code=str(TOOLS),
     )
-    RULES.parent.mkdir(exist_ok=True)
-    RULES.write_text(text)
+    rules_file.parent.mkdir(exist_ok=True)
+    rules_file.write_text(text)
 
 
 def saved_store() -> str:
@@ -596,16 +621,17 @@ def store() -> str:
     return saved_store() or STORE
 
 
-def store_home() -> Path:
-    """This workspace's folder in the store: <store>/<folder name>, -2, -3... if another workspace on this machine has it.
+def store_home(root: Path) -> Path:
+    """A project's folder in the store: <store>/<folder name>, -2, -3... if another project on this machine has it.
 
-    The .workspace mark lists "<host> <path>" per machine, so the same workspace on another machine (the store synced
+    The .workspace mark lists "<host> <path>" per machine, so the same project on another machine (the store synced
     between them) shares the folder."""
     base = Path(store()).expanduser()
-    me = f"{HOST} {ROOT}"
+    me = f"{HOST} {root}"
+    slug = slug_of(root)
     n = 1
     while True:
-        home = base / (SLUG if n == 1 else f"{SLUG}-{n}")
+        home = base / (slug if n == 1 else f"{slug}-{n}")
         mark = home / ".workspace"
         old = mark.read_text() if mark.exists() else ""
         lines = [l for l in old.splitlines() if l.strip()]
@@ -618,22 +644,22 @@ def store_home() -> Path:
         n += 1
 
 
-def link_store() -> None:
-    """Link task, doc and repo folders to the store, so every path still works.
+def link_store(project: str) -> None:
+    """Link a project's task, doc and repo folders to the store, so every path still works.
 
     Missing folders are linked. A link into another store home (the store changed) is moved over with its folder,
     unless the new store has that folder already (the other machine's copy wins; the old one stays). Real folders and
     links made by hand are left alone."""
     if not store():
         return
-    home = None
+    home, root = None, PROJECTS[project]
     for d in (TASKS, DOCS, REPO_DIR):
-        p = ROOT / d
+        p = root / d
         if p.is_symlink():
             old = Path(os.readlink(p))
             if not (old.parent / ".workspace").is_file():
                 continue
-            home = home or store_home()
+            home = home or store_home(root)
             if old.parent.resolve() == home.resolve():
                 continue
             shared = home / Path(d).name
@@ -644,7 +670,7 @@ def link_store() -> None:
             p.unlink()
         elif p.exists():
             continue
-        home = home or store_home()
+        home = home or store_home(root)
         shared = home / Path(d).name
         shared.mkdir(exist_ok=True)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -652,13 +678,16 @@ def link_store() -> None:
 
 
 def store_info() -> dict:
-    """The store saved in Settings ("" = none), the one in the config, and the folder this workspace's tasks are in."""
-    tasks = ROOT / TASKS
-    return {"store": saved_store(), "conf": STORE, "home": str(tasks.resolve().parent) if tasks.is_symlink() else ""}
+    """The store saved in Settings ("" = none), the one in the config, and the folder each open project's tasks are in."""
+    homes = {}
+    for project, root in list(PROJECTS.items()):
+        tasks = root / TASKS
+        homes[project] = str(tasks.resolve().parent) if tasks.is_symlink() else ""
+    return {"store": saved_store(), "conf": STORE, "homes": homes}
 
 
 def save_store(q: dict) -> dict:
-    """Save the store folder from Settings ("" = back to [work] store) and move this workspace's folders there."""
+    """Save the store folder from Settings ("" = back to [work] store) and move the open projects' folders there."""
     path = str(q.get("store", "")).strip()
     if path and not Path(path).expanduser().is_absolute():
         return toast("err", "Storage not saved", "a full path, like ~/Sync/dashboard")
@@ -668,16 +697,21 @@ def save_store(q: dict) -> dict:
     else:
         SAVED.unlink(missing_ok=True)
     try:
-        link_store()
+        for project in list(PROJECTS):
+            link_store(project)
     except OSError as e:
         return toast("err", "Storage saved, folders not moved", str(e))
-    return toast("ok", "Storage saved", "This workspace uses it now; other workspaces when they start next.")
+    return toast("ok", "Storage saved", "The open projects use it now; closed ones when they open next.")
+
+
+def project_open(project: str) -> None:
+    """Link the project's folders to the shared store, then write its rules."""
+    link_store(project)
+    init_rules(project)
 
 
 def start() -> None:
-    """Link the shared store, then write the workspace rules."""
-    link_store()
-    init_rules()
+    """The files as they are now: changes from here on wake the pages."""
     _files["sig"] = files_sig()
 
 
@@ -686,7 +720,7 @@ def files_sig() -> frozenset:
     dirs = [f"{d}/{s}" for d in scopes().values() for s in ("open", "done")]
     out = set()
     for d in [*dirs, *doc_dirs().values()]:
-        for f in (ROOT / d).rglob("*"):
+        for f in path(d).rglob("*"):
             try:
                 st = f.stat()
             except OSError:  # removed while we looked
@@ -721,8 +755,9 @@ def sse(client: dict) -> list[tuple[str, dict]]:
 
 
 def side_info() -> dict:
-    """Repo folders (agent tabs inside one get a side panel) and the panel each tab shows (state.json)."""
-    return {"repos": {p.name: str(p) for p in repos()}, "open": setting("side", {})}
+    """Project and repo folders (agent tabs inside one get a side panel) and the panel each tab shows (state.json)."""
+    return {"projects": {k: str(p) for k, p in PROJECTS.items()}, "repos": {k: str(p) for k, p in repos().items()},
+            "open": setting("side", {})}
 
 
 def side_set(tid: int, view: str) -> dict:

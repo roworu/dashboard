@@ -1,18 +1,11 @@
 import time
-from unittest import mock
 
 from dash import notes
 from tests.test_work import D, T, Base
 
 
 class Notes(Base):
-    """The task and page actions, on a fresh workspace (test_work.Base)."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        p = mock.patch.object(notes, "ROOT", self.root)
-        p.start()
-        self.addCleanup(p.stop)
+    """The task and page actions, on a fresh project (test_work.Base)."""
 
     def test_task_new_list_status(self) -> None:
         self.assertEqual(notes.task_list(), "no tasks")
@@ -93,8 +86,8 @@ class Notes(Base):
         notes.note_new("P", body="About.")
         self.assertEqual(notes.check(), "ok")
 
-    def test_rel(self) -> None:
+    def test_project_rel(self) -> None:
         p = self.write(f"{T}/open/a.md", "x")
-        self.assertEqual(notes.rel(str(p)), f"{T}/open/a.md")
-        self.assertEqual(notes.rel("no/such.md"), "no/such.md")
-        self.assertEqual(notes.rel("/etc/hostname"), "/etc/hostname")
+        self.assertEqual(notes.project_rel(str(p)), f"{T}/open/a.md")
+        self.assertEqual(notes.project_rel("no/such.md"), "no/such.md")
+        self.assertEqual(notes.project_rel("/etc/hostname"), "/etc/hostname")

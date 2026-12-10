@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 import unittest
@@ -430,7 +429,7 @@ class UpdatedTest(TermTest):
         self.assertGreater(server_starts(), starts)
         self.assertIsNone(self.page.evaluate("window.__mark"))
         self.assertNotEqual(self.page.evaluate("BUILD"), build)
-        expect(self.page.locator("#bar a[data-wspick]")).to_be_visible()
+        expect(self.page.locator("#tabs .proj[data-proj=ws]")).to_be_visible()
 
 
 def plain_dashboard(name: str) -> tuple[subprocess.Popen, str, Path]:
@@ -470,7 +469,6 @@ def plain_dashboard(name: str) -> tuple[subprocess.Popen, str, Path]:
         "XDG_STATE_HOME": str(home / ".local" / "state"),
         "PATH": str(pbin),
         "SHELL": shutil.which("bash"),
-        "DASHBOARD_HUB_PORT": str(e2e.free_port()),
     }
     env.pop("DASHBOARD_STATE", None)
     env.pop("TMUX", None)
@@ -598,24 +596,18 @@ class PlainTest(TermTest):
 
 
 class PlainStopTest(unittest.TestCase):
-    """Stopping a dashboard (SIGTERM, as Stop in the hub does) ends its plain-PTY tabs."""
+    """Closing a project (its menu in the page) ends its plain-PTY tabs; the server keeps running."""
 
-    def test_stop_ends_tabs(self) -> None:
+    def test_close_ends_tabs(self) -> None:
         proc, url, _ = plain_dashboard("plainstop")
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         req = urllib.request.Request(url + "/", headers={"Host": "127.0.0.1"})
         token = re.search(
             r'let TOKEN = "([^"]+)"', urllib.request.urlopen(req).read().decode()
         )[1]
-        res = json.load(
-            urllib.request.urlopen(
-                urllib.request.Request(
-                    url + "/shell",
-                    data=b"{}",
-                    headers={"X-Token": token, "Content-Type": "application/json"},
-                )
-            )
-        )
+        post = lambda path, body: json.load(urllib.request.urlopen(urllib.request.Request(
+            url + path, data=json.dumps(body).encode(), headers={"X-Token": token, "Content-Type": "application/json"})))
+        res = post("/shell", {"project": "ws"})
         self.assertIn("term", res)
         shells = [
             int(l.split()[0])
@@ -627,9 +619,9 @@ class PlainStopTest(unittest.TestCase):
             ).stdout.splitlines()
         ]
         self.assertTrue(shells)
-        proc.send_signal(signal.SIGTERM)
-        self.assertEqual(proc.wait(15), 0)
+        self.assertEqual(post("/projects/close", {"slug": "ws"})["toast"]["title"], "Closed ws")
         end = time.time() + 5
         while any(alive(p) for p in shells) and time.time() < end:
             time.sleep(0.1)
         self.assertFalse([p for p in shells if alive(p)])
+        self.assertIsNone(proc.poll())

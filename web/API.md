@@ -8,8 +8,9 @@ without touching Python. Field lists marked "see" are long: the named function i
 - Every request needs a local `Host` (`localhost`, `127.0.0.1`), else 403.
 - POST bodies are JSON. POST needs the header `X-Token: <TOKEN>`; a wrong token answers 403 "stale page, reload it".
 - `GET /events` needs `?token=<TOKEN>`.
-- Behind the hub the page lives at `/<slug>/`. `PREFIX_JS` (dash/page.py) adds the prefix to `fetch`, `EventSource` and
-  `src`/`href`/`action`, so the page always uses absolute paths (`/data`, `/vendor/...`).
+- One page at `/` shows every open project. Paths of tasks and pages start with the project's slug
+  (`<slug>/.dashboard/tasks/open/x.md`); a scope is a project (`<slug>`) or one of its repos (`<slug>/<repo>`), and so
+  is a repo name.
 
 ## Page constants
 
@@ -17,8 +18,8 @@ without touching Python. Field lists marked "see" are long: the named function i
 
 | name | value |
 |---|---|
-| `ROOT`, `NAME`, `VERSION` | workspace folder, its name, the dashboard version |
-| `HUB`, `BASE` | hub port; the `/<slug>` prefix, or `""` |
+| `PROJECTS` | the known projects (projects.listing; the `projects` event replaces it) |
+| `VERSION` | the dashboard version |
 | `TOKEN` | for POST and `/events` |
 | `BUILD`, `WEB` | code and `web/` versions; `hello` compares them |
 | `EXT` | enabled extension names, in load order |
@@ -30,14 +31,15 @@ without touching Python. Field lists marked "see" are long: the named function i
 | route | answer |
 |---|---|
 | `GET /` | the page |
-| `GET /whoami` | `{root, pid}` |
+| `GET /whoami` | `{dashboard: true, pid}` |
 | `GET /events?token=` | the event stream (see Events) |
 | `GET /vendor/<path>` | static files listed in an extension's `STATIC` |
 | `GET /data?src=<id>[&fresh=1]` | data of one view (see View data) |
 | `POST /reload` | restart the server on the current code |
 | `POST /update` | `git pull --ff-only` of the dashboard code |
-| `GET /workspaces` | `[{path, short, name, slug, port, running, exists, ...}]` (hub.listing) |
-| `POST /workspaces/open`, `/stop`, `/forget` | hub actions |
+| `GET /projects` | `[{slug, name, path, short, open, exists}]` (projects.listing) |
+| `POST /projects/open` `{path}` or `{slug}` | add a folder or reopen a project: `{project}` |
+| `POST /projects/close`, `/projects/remove` `{slug}` | end its tabs and editors; hide it, or also drop it from the list |
 
 ## POST results
 
@@ -57,7 +59,7 @@ answer may be `{error}`.
 |---|---|
 | `links.links` | `{items: [{icon, name, url, note}]}` |
 | `ai.mcp` | `{agents: [{label, dashboard?, servers: [{name, ok, detail}]} or {label, dashboard?, error}]}`; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
-| `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row |
+| `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row (`name` = `<slug>/<folder>`, `project`, `folder`) |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 
 `agent` and `code` say whether to show the agent and VS Code buttons.
@@ -75,10 +77,10 @@ answer may be `{error}`.
 | `GET /prsearch?q=` | `{prs: [PR], agent, code}` or `{error}` |
 | `POST /prhide` `{pr, hide}` | hide or show a PR in "Involving me" |
 | `POST /pull` `{repo}` | `git pull --ff-only` |
-| `POST /agent` `{kind, name, extra, agent}`, `/shell` | new agent or shell tab: `{term}` |
+| `POST /agent` `{kind, name, extra, agent, project}`, `/shell` `{project}` | new agent or shell tab: `{term}`; `kind: free` = in the project's folder |
 | `POST /agent/use` `{agent}` | the active agent |
 | `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/redraw` `{id}` | terminal tabs |
-| `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}` |
+| `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}`; `kind: root`, `name: <slug>` = the project's folder |
 | `GET /vscode/setup` | VS Code container setup: `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor, image}` (vscode.setup) |
 | `POST /vscode/setup` `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor}`, `/vscode/reset` | save it (machine-wide) or go back to `[vscode]` |
 | `GET /api/items` | every task (work.items_json) |
@@ -86,11 +88,11 @@ answer may be `{error}`.
 | `GET /api/scopes` | `{"" or repo: {task: dir}}` |
 | `GET /kb/doc?path=` | `{html, ...}`, `{text, editable}`, `{embed}` or `{error}` (work.doc_view) |
 | `GET /kb/file?path=` | the raw file |
-| `GET /api/store` | `{store, conf, home}`: the store saved in Settings, the config's, this workspace's folder in it |
-| `GET /api/side` | `{repos: {name: path}, open: {tab: view}}` |
+| `GET /api/store` | `{store, conf, homes: {slug: folder}}`: the store saved in Settings, the config's, each open project's folder in it |
+| `GET /api/side` | `{projects: {slug: path}, repos: {name: path}, open: {tab: view}}` |
 | `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |
 | `POST /kb/new`, `/kb/upload`, `/kb/remove` | pages and files |
-| `POST /store` `{store}` | save the store ("" = the config's) and move this workspace's linked folders there |
+| `POST /store` `{store}` | save the store ("" = the config's) and move the open projects' linked folders there |
 | `POST /side` `{id, view}` | the side panel view of a tab |
 
 ## Events
@@ -101,12 +103,13 @@ answer may be `{error}`.
 |---|---|---|
 | `hello` | `{build, web}` | on connect, and when `web/` changes; the page reloads if either differs from `BUILD`/`WEB` |
 | `notice` | `{kind, title, body}` | a toast for every page |
-| `term` | `{id, title, cwd, tmux, agent, tag}` | a terminal tab appeared |
+| `projects` | `[project]` (as `GET /projects`) | on connect, and when a project is opened, closed or removed |
+| `term` | `{id, title, cwd, tmux, agent, tag, project}` | a terminal tab appeared |
 | `status` | `{id, st, cmd, path, shells, subagents, name}` | a terminal's state changed |
 | `size` | `{id, cols, rows}` | another page resized a terminal |
 | `out` | `{id, b64}` | terminal output (base64) |
 | `exit` | `{id, code}` | a terminal's process ended |
 | `closed` | `{id}` | a terminal tab is gone |
 | `agent` | `{name}` | the active agent changed |
-| `editors` | `[editor]` | the VS Code tab list changed |
+| `editors` | `[editor]` (each with its `project`) | the VS Code tab list changed |
 | `work` | `{}` | task or page files changed on disk |

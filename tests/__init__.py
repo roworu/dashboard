@@ -1,6 +1,7 @@
-"""Test harness: a throwaway workspace and home, set up before any dash module is imported.
+"""Test harness: a throwaway project and home, set up before any dash module is imported.
 
-dash.core reads sys.argv (workspace, port), the config files and HOME when it is imported, so this runs first.
+dash.core reads sys.argv (folder, port), the config files and HOME when it is imported, so this runs first. The
+project is served in single mode (core.single): paths are plain paths in it, as an agent's MCP server sees them.
 Run all tests: python3 -m unittest discover -s tests -t ."""
 
 import atexit
@@ -14,7 +15,7 @@ CODE = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp(prefix="dashboard-tests-"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 HOME = TMP / "home"
-WS = TMP / "ws"  # the workspace the dashboard serves in tests
+WS = TMP / "ws"  # the project the dashboard serves in tests
 for d in (HOME, WS / ".dashboard"):
     d.mkdir(parents=True)
 os.environ.update(
@@ -29,4 +30,5 @@ sys.path.insert(0, str(CODE))
 
 from dash import core  # noqa: E402
 
+core.single(WS)
 core.load()  # every extension in defaults.toml, like a real start (without start() side effects)
