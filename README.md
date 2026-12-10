@@ -110,7 +110,7 @@ gets the host's ssh agent (`ssh_agent`; on macOS Docker Desktop, or `colima star
 do not match inside, and host-only helpers or signing programs fail there) and, off by default, a `GH_TOKEN` from
 `gh auth token` (`gh_token`; gh and git over https to github.com). Each start adds missing keys to the editor's
 settings: follow the system light/dark mode, AI features off, no command center or layout buttons; keys already there
-stay.
+stay. Each folder gets the same port on each start when it is free, so the browser keeps the editor's layout.
 Settings → VS Code changes the switches, the packages and the editor settings (`[vscode.editor]`) in the page; it
 saves them in `~/.local/state/dashboard/vscode.json` (for every workspace on this machine, like the image and the volume),
 over the config. Reset goes back to the config. New VS Code tabs use them.

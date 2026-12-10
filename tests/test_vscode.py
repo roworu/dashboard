@@ -1,5 +1,6 @@
 import json
 import shutil
+import socket
 import unittest
 import urllib.error
 from unittest import mock
@@ -61,6 +62,14 @@ class FreePort(unittest.TestCase):
 
     def test_port(self) -> None:
         self.assertTrue(0 < vscode.free_port() < 65536)
+
+    def test_folder_port(self) -> None:
+        p = vscode.free_port(TMP)
+        self.assertEqual(vscode.free_port(TMP), p)
+        self.assertTrue(20000 <= p < 32010)
+        with socket.socket() as s:  # taken: the next one
+            s.bind(("127.0.0.1", p))
+            self.assertNotEqual(vscode.free_port(TMP), p)
 
 
 class StartCode(Base):

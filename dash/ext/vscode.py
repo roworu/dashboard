@@ -76,11 +76,18 @@ def runtime() -> str | None:
     return None
 
 
-def free_port() -> int:
-    """A free localhost TCP port."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def free_port(folder: Path | None = None) -> int:
+    """A free localhost TCP port; for a folder the same one each start when free, so the browser keeps the editor's layout."""
+    # The browser keeps VS Code's UI state per origin. 20000-31999 stays below the OS's ephemeral ports.
+    base = 20000 + int(hashlib.sha1(str(folder).encode()).hexdigest(), 16) % 12000 if folder else 0
+    for port in ([base + i for i in range(10)] if folder else []) + [0]:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    raise OSError("no free port")
 
 
 def agent_sock(rt: str) -> str:
@@ -167,7 +174,7 @@ def run_code(cname: str, title: str, folder: Path) -> None:
             return code_fail(cname, "VS Code: building the editor image failed", "".join(tail)[-600:])
     if not code_step(cname, "Starting the container"):
         return
-    port, tkn = free_port(), secrets.token_urlsafe(16)
+    port, tkn = free_port(folder), secrets.token_urlsafe(16)
     ws = f"/home/workspace/{folder.name}"
     url = f"http://127.0.0.1:{port}/?folder={urllib.parse.quote(ws)}&tkn={tkn}"
     # Commit identity as the host sees it in this folder: path-based includes in the host's git config do not match inside.
