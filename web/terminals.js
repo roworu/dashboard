@@ -112,6 +112,9 @@ function addTerm(m) {
   for (const f of TERM_ADD) f(t, m);
   if (!t.hide) tabAdded(key); else delete TABS[key];  // a hidden tab (the AI server's output) is not in the bar
 }
+// Search: tabs whose text (an agent's chat, a shell's output) has the words; the newest matching line under the name.
+SEARCH.push(async w => ((await getJSON('/term/search?q=' + encodeURIComponent(w.join(' ')))).hits || []).filter(h => TABS['term:' + h.id])
+  .map(h => ({icon: 'msg', label: TABS['term:' + h.id].name, sub: (h.line || 'in its text') + (h.n > 1 ? ` (+${h.n - 1})` : ''), go: () => show('term:' + h.id)})));
 on('agent', d => { if (d.name && AGENTS[d.name]) { AGENT = {name: d.name, label: AGENTS[d.name].label}; bar(); if (view === 'settings') draw(); } });
 on('term', addTerm);
 on('out', m => terms[m.id]?.term.write(Uint8Array.from(atob(m.b64), c => c.charCodeAt(0))));
@@ -131,7 +134,13 @@ on('closed', m => {
   t.term.dispose(); t.el.remove(); delete terms[m.id]; tabGone('term:' + m.id);
 });
 addEventListener('resize', () => activeTerm()?.fit.fit());
-addEventListener('focus', () => { const t = activeTerm(); if (t) claim(t, view.slice(5)); });
+// Back in the window (or the browser tab): the shown terminal takes the keys again, unless a field outside it has them.
+// A click in it focuses it too, so the first click after coming back types, not only selects.
+const refocus = () => { const t = activeTerm(), a = document.activeElement;
+  if (t && !(a?.matches('input, textarea, select') && !a.classList.contains('xterm-helper-textarea'))) t.term.focus(); };
+addEventListener('focus', () => { const t = activeTerm(); if (t) { claim(t, view.slice(5)); refocus(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refocus(); });
+$('#terms').addEventListener('mousedown', e => { const t = activeTerm(); if (t && e.target.closest('.tx')) setTimeout(() => t.term.focus()); }, true);
 document.fonts.addEventListener('loadingdone', () => {  // xterm measures cells once: measure again when the web font arrives
   for (const t of Object.values(terms)) { t.term.options.fontFamily = 'monospace'; t.term.options.fontFamily = termOpts().fontFamily; }
   activeTerm()?.fit.fit();

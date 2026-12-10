@@ -95,7 +95,6 @@ def reply(m: dict) -> dict | None:
 
 def serve() -> None:
     """Answer JSON-RPC messages, one per line, until stdin closes."""
-    work.link_store("")  # as the server does when the project opens: new task and doc folders go to the shared store
     out = sys.stdout
     for line in sys.stdin:
         try:

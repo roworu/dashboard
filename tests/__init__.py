@@ -16,7 +16,7 @@ TMP = Path(tempfile.mkdtemp(prefix="dashboard-tests-"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 HOME = TMP / "home"
 WS = TMP / "ws"  # the project the dashboard serves in tests
-for d in (HOME, WS / ".dashboard"):
+for d in (HOME, WS):
     d.mkdir(parents=True)
 os.environ.update(
     HOME=str(HOME),

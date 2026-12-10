@@ -8,10 +8,10 @@ from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PwTimeout
 
-from e2e import WS, PageTest, expect, tmux, write
+from e2e import DATA, WS, PageTest, expect, tmux, write
 
-OPEN = WS / ".dashboard" / "tasks" / "open"
-DONE = WS / ".dashboard" / "tasks" / "done"
+OPEN = DATA / "tasks" / "open"
+DONE = DATA / "tasks" / "done"
 
 
 def until(cond, timeout: float = 5.0):
@@ -134,7 +134,7 @@ class BoardTest(TaskTest):
     def test_status_moves_file(self) -> None:
         """Done moves the file to done/ and fixes links to it; back to backlog moves it back."""
         p, title = self.task("- [ ] a\n")
-        rel = p.relative_to(WS).as_posix()
+        rel = p.relative_to(DATA).as_posix()
         q, _ = self.task(f"see [it]({rel})\n")
         self.load()
         self.status(title, "doing")
@@ -160,7 +160,7 @@ class BoardTest(TaskTest):
         self.status(title, "done")
         self.err("already exists")
         self.assertTrue(p.exists())
-        rel = "ws/" + q.relative_to(WS).as_posix()
+        rel = "ws/" + q.relative_to(DATA).as_posix()
         q.unlink()
         self.assertEqual(self.post("/item/status", {"path": rel, "state": "doing"})["toast"]["title"], f"cannot move {rel} to doing")
 
@@ -208,9 +208,9 @@ class EditTest(TaskTest):
         self.assertFalse(q.read_text().startswith("---"))  # no frontmatter added
         line = int(self.open_card(plain).locator("input[type=checkbox]").first.get_attribute("data-line"))
         q.write_text(q.read_text().replace("- [x] a", "a is no checkbox now"))  # the page may redraw first: post as it had it
-        self.page.evaluate("b => post('/item/check', b).then(handle)", {"path": "ws/" + q.relative_to(WS).as_posix(), "line": line, "checked": False})
+        self.page.evaluate("b => post('/item/check', b).then(handle)", {"path": "ws/" + q.relative_to(DATA).as_posix(), "line": line, "checked": False})
         self.err("File changed on disk")
-        rel = "ws/" + p.relative_to(WS).as_posix()
+        rel = "ws/" + p.relative_to(DATA).as_posix()
         p.unlink()
         self.assertEqual(self.post("/item/check", {"path": rel, "line": 6, "checked": True})["toast"]["title"], f"unknown file: {rel}")
 
@@ -241,7 +241,7 @@ class EditTest(TaskTest):
         expect(ta).to_be_visible()  # the text is not lost
         self.page.once("dialog", lambda d: d.accept())
         self.page.click("#view [data-ed=cancel]")
-        rel = "ws/" + p.relative_to(WS).as_posix()
+        rel = "ws/" + p.relative_to(DATA).as_posix()
         p.unlink()  # a file gone meanwhile (the board drops its card on the next look at the folders)
         self.assertEqual(self.post("/item/raw", {"path": rel})["toast"]["title"], f"unknown file: {rel}")
 
@@ -253,7 +253,7 @@ class EditTest(TaskTest):
         expect(c).not_to_contain_text("hunter2")
         expect(c.locator("[data-edit]")).to_have_count(0)
         self.assertEqual(
-            self.post("/item/raw", {"path": "ws/" + p.relative_to(WS).as_posix()})["toast"][
+            self.post("/item/raw", {"path": "ws/" + p.relative_to(DATA).as_posix()})["toast"][
                 "title"
             ],
             "Not editable here",
@@ -268,7 +268,7 @@ class ScopeTest(TaskTest):
         subprocess.run(["git", "init", "-q", str(WS / self.repo)], check=True)
         self.addCleanup(shutil.rmtree, WS / self.repo, ignore_errors=True)
         self.addCleanup(
-            shutil.rmtree, WS / ".dashboard" / "repos" / self.repo, ignore_errors=True
+            shutil.rmtree, DATA / "repos" / self.repo, ignore_errors=True
         )
         super().setUp()
         self.addCleanup(
@@ -282,7 +282,7 @@ class ScopeTest(TaskTest):
         self.new("task", title)
         expect(self.page.locator("#view .editor textarea")).to_be_visible()
         self.page.click("#view [data-ed=cancel]")
-        folder = WS / ".dashboard" / "repos" / self.repo / "tasks" / "open"
+        folder = DATA / "repos" / self.repo / "tasks" / "open"
         self.assertTrue(
             any(title.lower().replace(" ", "-") in f.name for f in folder.glob("*.md"))
         )
@@ -307,15 +307,11 @@ class ScopeTest(TaskTest):
 
 
 class StoreTest(unittest.TestCase):
-    """The workspace's task and doc folders link into the shared store under HOME."""
+    """The project's tasks and pages live in its store folder under HOME, not in the project."""
 
-    def test_links(self) -> None:
-        from e2e import HOME, server
+    def test_store(self) -> None:
+        from e2e import server
 
         server()
-        for d in ("tasks", "docs", "repos"):
-            link = WS / ".dashboard" / d
-            self.assertTrue(link.is_symlink(), d)
-            self.assertEqual(
-                link.resolve(), (HOME / "Notes" / "dashboard" / "ws" / d).resolve()
-            )
+        self.assertTrue((DATA / "AGENTS.md").is_file())
+        self.assertFalse((WS / ".dashboard").exists())

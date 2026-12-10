@@ -3,7 +3,7 @@ import re
 import shutil
 import uuid
 
-from e2e import HOME, TMP, WS, PageTest, expect, write
+from e2e import DATA, HOME, TMP, WS, PageTest, expect, write
 from e2e.test_kb import DOCS
 from e2e.test_repos import git
 from e2e.test_tasks import TaskTest
@@ -50,7 +50,7 @@ class SideTest(PageTest):
             "e2e-side-" + uuid.uuid4().hex[:6]
         )  # before the page loads: it asks for the repo folders once
         self.repo = WS / self.name
-        self.meta = WS / ".dashboard" / "repos" / self.name
+        self.meta = DATA / "repos" / self.name
         self.addCleanup(
             lambda: [
                 shutil.rmtree(p, ignore_errors=True) for p in (self.repo, self.meta)
@@ -68,7 +68,7 @@ class SideTest(PageTest):
             / f"2026-12-01_{title.lower().replace(' ', '-')}.md",
             f"# {title}\n\n- [ ] a\n",
         )
-        return p.relative_to(WS).as_posix()
+        return p.relative_to(DATA).as_posix()
 
     def open_agent(self, kind: str = "repo") -> str:
         """Start an agent tab in the repo (or the project folder with "free") and show it; return its id."""

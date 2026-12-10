@@ -103,15 +103,15 @@ let view = sessionStorage.getItem('liteView') || '';
 const viewOf = id => VIEWS.find(v => v.id === id);
 function bar() {
   const link = (k, label, icon) => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}>${icon}${esc(label)}</a>`;
-  if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="hide or show the tabs column">${ic('sidebar')}</button>`  // built once: the search keeps its text and focus
-    + `<span class=mid><span class=views></span><label class=search>${ic('search')}<input type=search data-search placeholder="Search" title="search tabs, repos, PRs, tasks and pages"></label></span>`
+  if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="fold the tabs column to icons, or unfold it">${ic('sidebar')}</button>`  // built once: the search keeps its text and focus
+    + `<span class=mid><span class=views></span><label class=search>${ic('search')}<input type=search data-search placeholder="Search" title="search views, tabs and their chats, repos, PRs, tasks and pages"></label></span>`
     + '<span class="right upd"></span>';
   $('#bar .views').innerHTML = VIEWS.map(v => link(v.id, v.label, ic(v.icon))).join('');
   $('#bar .upd').innerHTML = updHtml();
   $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
   favicon();
 }
-// ---- the tabs column can hide (localStorage 'liteSidebar') ----
+// ---- the tabs column can fold to a rail of icons (localStorage 'liteSidebar') ----
 const sidebar = hide => { document.body.classList.toggle('notabs', hide); localStorage.setItem('liteSidebar', hide ? 'hide' : ''); dispatchEvent(new Event('resize')); };
 sidebar(localStorage.getItem('liteSidebar') === 'hide');
 // ---- the update button: a click pulls the code, then restarts; hover shows the version and whether the code's remote has newer commits ----
@@ -180,13 +180,14 @@ const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
 const tabHtml = (k, i) => { const t = TABS[k];
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() ? ' needs' : ''}"`
     + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
-    return `<div class="proj${fold ? ' fold' : ''}" data-proj="${esc(p.slug)}"><div class="ph${fold && ks.some(k => TABS[k].needs?.()) ? ' needs' : ''}" title="${esc(p.short)}">`
-      + `<span class=pf>${ic('chev')}</span><b class=pn>${esc(p.name)}</b>${fold && ks.length ? `<span class=count>${ks.length}</span>` : ''}`
+    return `<div class="proj${fold ? ' fold' : ''}" data-proj="${esc(p.slug)}"><div class="ph${fold && ks.some(k => TABS[k].needs?.()) ? ' needs' : ''}" title="${esc(p.name + '\n' + p.short)}">`
+      + `<span class=pf>${ic('chev')}</span><span class=pi>${esc(initials(p.name))}</span><b class=pn>${esc(p.name)}</b>${fold && ks.length ? `<span class=count>${ks.length}</span>` : ''}`
       + `<span class=pb>${PROJ_BTNS.map(f => f(p.slug)).join('')}<button data-pmenu title="new tabs, close or remove">${ic('dots')}</button></span></div>`
       + (fold ? '' : ks.map(k => tabHtml(k, order.indexOf(k))).join('') || '<p class="dim pe">no tabs</p>') + '</div>';
-  }).join('') + `<button class=padd data-padd title="open a folder as a project, or reopen a closed one">${ic('plus')}Open project</button>`; };
+  }).join('') + `<button class=padd data-padd title="choose a folder to open as a project (or reopen a closed one)">${ic('plus')}Open project</button>`; };
 addEventListener('keydown', e => {  // Ctrl+Alt+1..9 (Option on a Mac): the tabs in bar order
   if (!/^Digit[1-9]$/.test(e.code) || !(IS_MAC ? e.altKey && !e.ctrlKey && !e.metaKey : e.ctrlKey && e.altKey)) return;
   const k = tabOrder()[+e.code.slice(5) - 1]; if (k) { e.preventDefault(); e.stopPropagation(); show(k); }
@@ -209,6 +210,12 @@ const projMenu = slug => { const p = PROJECTS.find(x => x.slug === slug);
   return [...PROJ_MENU.map(f => f(slug)).filter(Boolean),
     ['Close', () => confirm(`Close ${p.name}? Its tabs and editors stop.`) && post('/projects/close', {slug}).then(handle)],
     ['Remove', () => confirm(`Remove ${p.name} from the list? Its tabs and editors stop; its files stay.`) && post('/projects/remove', {slug}).then(handle)]]; };
+async function pickProject() {  // the system's folder picker (it reopens a closed project too); without one, a typed path
+  say({kind: 'info', title: 'Choose a folder in the window that opened…'});
+  const r = await post('/projects/pick'); say(null);
+  if (r.nopicker) { const v = prompt('No folder picker on this system. Folder to open as a project:', '~/'); if (v?.trim()) openProject({path: v.trim()}); return; }
+  handle(r); if (r.project) { FOLD.delete(r.project); saveFold(); }
+}
 async function openProject(body) {
   say({kind: 'info', title: 'Opening ' + (body.path || body.slug) + '…'});
   const r = await post('/projects/open', body); handle(r);
@@ -220,19 +227,11 @@ $('#tabs').addEventListener('click', e => {
     e.stopPropagation();  // the page click closes menus
     const items = projMenu(m.closest('[data-proj]').dataset.proj);
     menuAt(m, items.map(([l], i) => `<button data-pa=${i}>${esc(l)}</button>`).join(''), items.map(x => x[1]));
-  } else if (add) {
-    e.stopPropagation();
-    const closed = PROJECTS.filter(p => !p.open);
-    menuAt(add, closed.map((p, i) => `<button data-pa=${i} title="${esc(p.path)}">Reopen ${esc(p.name)} <span class=dim>${esc(p.short)}</span></button>`).join('')
-      + '<div class=porow><input data-popen placeholder="folder: ~/Git/project"><button data-pgo>Open</button></div>', closed.map(p => () => openProject({slug: p.slug})));
-    menu.querySelector('[data-popen]').focus();
-  } else if (ph && !e.target.closest('button')) { const s = ph.parentElement.dataset.proj; FOLD.has(s) ? FOLD.delete(s) : FOLD.add(s); saveFold(); }
+  } else if (add) pickProject(); else if (ph && !e.target.closest('button')) { const s = ph.parentElement.dataset.proj; FOLD.has(s) ? FOLD.delete(s) : FOLD.add(s); saveFold(); }
 });
-menu.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-popen]')) menu.querySelector('[data-pgo]').click(); });
 menu.addEventListener('click', e => {
-  const pa = e.target.closest('[data-pa]'), go = e.target.closest('[data-pgo]');
+  const pa = e.target.closest('[data-pa]');
   if (pa) { menu.hidden = true; return menuActs[+pa.dataset.pa]?.(); }
-  if (go) { const v = menu.querySelector('[data-popen]').value.trim(); if (v) { menu.hidden = true; openProject({path: v}); } return; }
   if (!e.target.dataset.a) return;
   const a = e.target.dataset.a, k = menu.dataset.k, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }

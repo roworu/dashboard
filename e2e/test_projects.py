@@ -3,7 +3,7 @@
 import json
 import subprocess
 
-from e2e import expect, write
+from e2e import PICK, expect, write
 from e2e.own import Dash, OwnPageTest
 
 
@@ -17,17 +17,20 @@ class ProjectsTest(OwnPageTest):
     def setUpClass(cls) -> None:
         cls.dash = Dash("projects", setup=old_list)
         cls.other = cls.dash.root / "other"
-        (cls.other / ".dashboard").mkdir(parents=True, exist_ok=True)
+        cls.other.mkdir(parents=True, exist_ok=True)
 
     def proj(self, slug: str):
         return self.page.locator(f"#tabs .proj[data-proj='{slug}']")
 
+    def pick(self, folder: str) -> None:
+        """Click "Open project"; the folder picker answers folder ("" = cancelled)."""
+        PICK.write_text(folder)
+        self.addCleanup(PICK.unlink, missing_ok=True)
+        self.page.click("#tabs [data-padd]")
+
     def open_other(self) -> None:
         """Open the second folder from "Open project"."""
-        p = self.page
-        p.click("#tabs [data-padd]")
-        p.fill("#menu [data-popen]", str(self.other))
-        p.keyboard.press("Enter")
+        self.pick(str(self.other))
         expect(self.proj("other")).to_be_visible()
         self.addCleanup(lambda: self.post("/projects/remove", {"slug": "other"}))
 
@@ -97,22 +100,24 @@ class ProjectsTest(OwnPageTest):
         out = subprocess.run(["tmux", "-L", f"{self.dash.sock}-other", "ls"], capture_output=True, text=True)
         self.assertNotEqual(out.returncode, 0)  # its tmux server is gone
         self.assertEqual(p.evaluate("Object.keys(TABS).length"), 0)
-        p.click("#tabs [data-padd]")
-        p.locator("#menu button", has_text="Reopen other").click()
+        self.pick(str(self.other))  # the same folder: reopened
         expect(self.proj("other")).to_be_visible()
         expect(self.proj("other").locator("a.tab")).to_have_count(0)
         self.proj("other").locator(".ph").hover()
         self.proj("other").locator("[data-pmenu]").click()
         p.locator("#menu button", has_text="Remove").click()
         expect(self.proj("other")).to_have_count(0)
-        p.click("#tabs [data-padd]")
-        expect(p.locator("#menu button", has_text="Reopen other")).to_have_count(0)
+        self.assertNotIn("other", [x["slug"] for x in json.loads((self.dash.home / ".config" / "dashboard" / "projects.json").read_text())["projects"]])
 
     def test_open_missing_folder(self) -> None:
         """A folder that does not exist: an error, no project."""
         p = self.page
-        p.click("#tabs [data-padd]")
-        p.fill("#menu [data-popen]", "/no/such/folder-e2e")
-        p.click("#menu [data-pgo]")
+        self.pick("/no/such/folder-e2e")
         expect(p.locator("#msg")).to_contain_text("No such folder")
         expect(p.locator("#tabs .proj")).to_have_count(1)
+
+    def test_pick_cancelled(self) -> None:
+        """The picker closed without a folder: nothing opens."""
+        self.pick("")
+        expect(self.page.locator("#msg")).to_be_hidden()
+        expect(self.page.locator("#tabs .proj")).to_have_count(1)

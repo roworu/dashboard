@@ -11,7 +11,9 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -67,6 +69,7 @@ def slug_of(folder: Path) -> str:
 def single(folder: str | Path) -> None:
     """Serve one project with plain paths (the MCP server, tests)."""
     PROJECTS.clear()
+    HOMES.clear()
     PROJECTS[""] = Path(folder).expanduser().resolve()
 
 
@@ -90,19 +93,92 @@ def split(rel: str) -> tuple[str, str]:
     return slug, rest
 
 
+# ---- each project's data (tasks, pages, agent rules) lives in its folder in the store, never in the project ----
+STORE = CFG.get("work", {}).get("store", "")  # [work] store; "" = CONFIG_DIR/store
+SAVED = STATE_DIR / "store.json"  # the store folder saved in Settings, machine-wide; over [work] store
+HOST = socket.gethostname()
+HOMES: dict[str, Path] = {}  # slug -> its folder in the store (home())
+
+
+def saved_store() -> str:
+    """The store folder saved in Settings, "" if none."""
+    try:
+        return str(json.loads(SAVED.read_text())["store"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def store() -> str:
+    """The store folder: the one saved in Settings, else [work] store, else ~/.config/dashboard/store."""
+    return saved_store() or STORE or str(CONFIG_DIR / "store")
+
+
+def store_home(root: Path) -> Path:
+    """A project's folder in the store: <store>/<folder name>, -2, -3... if another project on this machine has it.
+
+    The .workspace mark lists "<host> <path>" per machine, so the same project on another machine (the store synced
+    between them) shares the folder."""
+    base = Path(store()).expanduser()
+    me = f"{HOST} {root}"
+    slug = slug_of(root)
+    n = 1
+    while True:
+        home = base / (slug if n == 1 else f"{slug}-{n}")
+        mark = home / ".workspace"
+        old = mark.read_text() if mark.exists() else ""
+        lines = [l for l in old.splitlines() if l.strip()]
+        if me in lines or all(l.split(" ", 1)[0] != HOST for l in lines):
+            text = "\n".join(lines if me in lines else [*lines, me]) + "\n"
+            if text != old:  # the store may be synced: write only on a change
+                home.mkdir(parents=True, exist_ok=True)
+                mark.write_text(text)
+            return home
+        n += 1
+
+
+def home(slug: str) -> Path:
+    """A project's data folder: its tasks, pages and agent rules (found once, then kept)."""
+    if slug not in HOMES:
+        HOMES[slug] = store_home(PROJECTS[slug])
+    return HOMES[slug]
+
+
+PROMPTS_DIR = TOOLS / "prompts"  # defaults: agent rules (AGENTS.md) and the first messages of agent tabs (<kind>.md)
+
+
+def prompt_file(name: str) -> Path:
+    """A prompt's file in the store, <store>/prompts/<name>: the default from prompts/ is copied there when missing."""
+    own = Path(store()).expanduser() / "prompts" / name
+    if not own.is_file():
+        try:
+            own.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(PROMPTS_DIR / name, own)
+        except OSError:
+            return PROMPTS_DIR / name
+    return own
+
+
+def prompt(name: str, /, **values: str) -> str:
+    """A prompt's text with its $values filled in (unknown ones stay as they are)."""
+    from string import Template
+
+    return Template(prompt_file(name).read_text()).safe_substitute(values).strip()
+
+
 def path(rel: str) -> Path:
-    """The file of a project path."""
+    """The file of a project path: "<slug>/<path in its store folder>"."""
     slug, rest = split(rel)
-    return PROJECTS[slug] / rest if rest else PROJECTS[slug]
+    return home(slug) / rest if rest else home(slug)
 
 
 def rel(p: Path) -> str:
-    """The project path of a file under a project folder (not resolved: links into the store keep their path)."""
-    for slug, root in sorted(PROJECTS.items(), key=lambda x: -len(str(x[1]))):
-        try:
-            return join(slug, p.relative_to(root).as_posix()) if p != root else slug
-        except ValueError:
-            continue
+    """The project path of a file in a project's store folder (as given, or resolved)."""
+    for slug in sorted(PROJECTS, key=lambda s: -len(str(home(s)))):
+        for root in dict.fromkeys((home(slug), home(slug).resolve())):
+            try:
+                return join(slug, p.relative_to(root).as_posix()) if p != root else slug
+            except ValueError:
+                continue
     raise ValueError(f"not in a project: {p}")
 
 
@@ -116,8 +192,8 @@ def project_of(p: Path | str | None) -> str | None:
 
 
 def rules(slug: str) -> Path:
-    """A project's rules for its agent tabs, kept out of its folder: <project>/.dashboard/AGENTS.md."""
-    return PROJECTS[slug] / ".dashboard" / "AGENTS.md"
+    """A project's rules for its agent tabs, kept out of its folder: AGENTS.md in its store folder."""
+    return home(slug) / "AGENTS.md"
 
 
 def mcp_server(slug: str) -> dict:

@@ -1,12 +1,18 @@
 """Projects: the folders the dashboard shows, each with its tabs, tasks, pages, repos and editors.
 
 The list is ~/.config/dashboard/projects.json: {"projects": [{"path", "slug", "open"}]}. The open ones are
-core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (link the store, attach its tabs,
+core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (move old data to the store, attach its tabs,
 find its editors); closing one runs project_close(slug), which ends its tabs and editors; removing one also drops it
 from the list. The slug is fixed when a folder is added, so its tmux socket and store folder stay the same."""
 
 import json
 import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import urllib.parse
 from pathlib import Path
 
 from dash import core
@@ -122,6 +128,7 @@ def close_project(q: dict, keep: bool = True) -> dict:
     if slug in core.PROJECTS:
         run_hooks("project_close", slug)
         core.PROJECTS.pop(slug, None)
+        core.HOMES.pop(slug, None)
     save([p | {"open": False} if p["slug"] == slug else p for p in ps if keep or p["slug"] != slug])
     changed()
     return core.toast("ok", f"{'Closed' if keep else 'Removed'} {slug}", "Its tabs and editors are stopped.")
@@ -149,7 +156,58 @@ def sse(client: dict) -> list[tuple[str, list]]:
 
 
 core.GET["/projects"] = listing
+def portal_pick() -> str | None:
+    """A folder from the desktop's file chooser portal (xdg-desktop-portal, over gdbus); "" if cancelled, None if none answers."""
+    token = "dash" + secrets.token_hex(4)
+    mon = subprocess.Popen(["gdbus", "monitor", "--session", "--dest", "org.freedesktop.portal.Desktop"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
+    try:
+        mon.stdout.readline()  # "Monitoring signals ...": it listens, so the answer cannot be missed
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                            "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.FileChooser.OpenFile",
+                            "", "Open project", f"{{'directory': <true>, 'handle_token': <'{token}'>}}"],
+                           capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        handle = re.search(r"'(/[^']+)'", r.stdout)
+        if r.returncode or not handle:
+            return None
+        for line in mon.stdout:  # "<handle>: org.freedesktop.portal.Request.Response (uint32 0, {'uris': <['file:///x']>, ...})"
+            if line.startswith(handle[1] + ":") and ".Response" in line:
+                m = re.search(r"'uris': <\['file://([^']+)'", line)
+                return urllib.parse.unquote(m[1]) if m else ""
+        return None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        mon.kill()
+
+
+def pick_folder() -> str | None:
+    """A folder chosen in the system's folder picker; "" if cancelled, None if there is no picker."""
+    if sys.platform == "darwin":
+        cmd = ["osascript", "-e", 'POSIX path of (choose folder with prompt "Open project")']
+    elif shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--directory", "--title=Open project"]
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--title", "Open project", "--getexistingdirectory", str(Path.home())]
+    else:
+        return portal_pick() if shutil.which("gdbus") else None
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def pick_project(_q: dict) -> dict:
+    """Open the folder chosen in the system's folder picker as a project (or reopen it); nopicker: the page asks for a path."""
+    path = pick_folder()
+    if path is None:
+        return {"nopicker": True}
+    return open_project({"path": path}) if path else {}
+
+
 core.POST.update({
+    "/projects/pick": pick_project,
     "/projects/open": open_project,
     "/projects/close": close_project,
     "/projects/remove": lambda q: close_project(q, keep=False),

@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -19,6 +20,7 @@ from pathlib import Path
 from dash.core import (
     AGENTS,
     PROJECTS,
+    STATE_DIR,
     TOOLS,
     Source,
     agent,
@@ -43,6 +45,10 @@ TAG = "ai:server"
 ACCOUNT_AGENTS = ("claude",)  # agents with their own cloud account; the rest use the local server
 PI_EXT = TOOLS / "templates" / "pi-dashboard.ts"
 PI_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
+MCP_FILE = STATE_DIR / "mcp.json"  # the agents' last MCP lists (mcp_last)
+MCP_TTL = 300  # seconds before the MCP view checks the lists again
+_mcp = {"busy": False}  # a check runs
+_mcp_lock = threading.Lock()
 
 
 def installed(cmd: str) -> bool:
@@ -268,21 +274,46 @@ def agent_cmd(name: str, cmd: list[str]) -> list[str]:
     return ["/usr/bin/env", f"DASHBOARD_AI={json.dumps(m)}", cmd[0], "-e", str(PI_EXT), "--model", f"dashboard/{MODEL_ID}", *extra, *cmd[1:]]
 
 
+def mcp_last() -> dict:
+    """The last answer of the agents' MCP lists: {at, agents: {name: servers or error text}}, kept over restarts."""
+    try:
+        return json.loads(MCP_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def mcp_check(ags: list) -> None:
+    """Ask the agents for their MCP servers, all at once (each CLI connects to every server: slow), and keep the answer."""
+    try:
+        with ThreadPoolExecutor(len(ags)) as ex:
+            res = list(ex.map(lambda a: a.mcp(), ags))
+        MCP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        MCP_FILE.write_text(json.dumps({"at": time.time(), "agents": {a.name: r for a, r in zip(ags, res)}}))
+    finally:
+        _mcp["busy"] = False
+
+
 def mcp_servers(fresh: bool = False) -> dict:
     """MCP servers of each installed agent that lists them (web/ai.js draws them), and whether its tabs get the dashboard's own one.
-    The agents are asked at once (each CLI is slow). The dashboard server is passed per tab, so the CLIs do not list it."""
+    Answers at once with the last list; a fresh one, or one older than MCP_TTL, starts a new check in the background
+    (checking: the page asks again). The dashboard server is passed per tab, so the CLIs do not list it."""
     ags = [a for a in AGENTS.values() if a.mcp and installed(a.name)]
     if not ags:
         return {"empty": "No installed agent lists MCP servers."}
-    with ThreadPoolExecutor(len(ags)) as ex:
-        res = list(ex.map(lambda a: cached(f"mcp:{a.name}", a.mcp, fresh), ags))
-    off = setting("mcp_off", [])
-    return {"agents": [{"label": a.label} | ({"dashboard": a.name not in off} if a.tools else {})
-                       | ({"error": r} if isinstance(r, str) else {"servers": r}) for a, r in zip(ags, res)]}
+    last = mcp_last()
+    with _mcp_lock:
+        if not _mcp["busy"] and (fresh or time.time() - last.get("at", 0) > MCP_TTL):
+            _mcp["busy"] = True
+            threading.Thread(target=mcp_check, args=(ags,), daemon=True).start()
+    off, res = setting("mcp_off", []), last.get("agents", {})
+    return {"at": last.get("at", 0), "checking": _mcp["busy"],
+            "agents": [{"name": a.name, "label": a.label} | ({"dashboard": a.name not in off} if a.tools else {})
+                       | ({"error": r} if isinstance(r, str) else {"servers": r} if a.name in res else {})
+                       for a in ags for r in [res.get(a.name)]]}
 
 
 SOURCES = {
-    "mcp": Source(lambda o: mcp_servers(o["fresh"]), every=300),  # MCP servers of each agent
+    "mcp": Source(lambda o: mcp_servers(o["fresh"]), every=1),  # MCP servers of each agent: the last list, checked in the background
 }
 GET = {"/ai/status": status}
 POST = {"/ai/start": lambda q: start_server(), "/ai/stop": lambda q: stop(), "/ai/settings": save, "/ai/reset": lambda q: reset(), "/ai/agent": lambda q: use(str(q.get("agent", ""))),

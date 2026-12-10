@@ -17,8 +17,8 @@ class Mcp(unittest.TestCase):
             out = pi.mcp_servers()
         self.assertEqual(run.call_args[0][0], ["pi", "mcp", "list", "--json"])
         self.assertEqual(out, [
-            {"name": "good", "ok": True, "detail": "connected, 2 tools (global)"},
-            {"name": "bad", "ok": False, "detail": "ENOENT"},
+            {"name": "good", "st": "ok", "detail": "connected", "where": "2 tools · global"},
+            {"name": "bad", "st": "bad", "detail": "ENOENT", "where": "0 tools · project"},
         ])
         self.assertIs(pi.AGENT.mcp, pi.mcp_servers)
 

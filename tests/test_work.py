@@ -13,9 +13,9 @@ from dash.ext import repos as repos_mod
 from dash.ext import work
 from tests import HOME, WS
 
-T = ".dashboard/tasks"
-D = ".dashboard/docs"
-R = ".dashboard/repos"
+T = "data/tasks"  # under the store folder; the tests make the project its own store folder
+D = "data/docs"
+R = "data/repos"
 
 
 class Base(unittest.TestCase):
@@ -28,15 +28,14 @@ class Base(unittest.TestCase):
             "TASKS": T,
             "DOCS": D,
             "REPO_DIR": R,
-            "STORE": "",
-            "LINK_DIRS": ["docs"],
         }.items():
             p = mock.patch.object(work, name, val)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.dict(core.PROJECTS, {"": self.root}, clear=True)
-        p.start()
-        self.addCleanup(p.stop)
+        for d in (core.PROJECTS, core.HOMES):  # the project is its own store folder here: data paths stay in it
+            p = mock.patch.dict(d, {"": self.root}, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
 
     def write(self, rel: str, text: str = "") -> Path:
         p = self.root / rel
@@ -288,7 +287,7 @@ class Docs(Base):
         self.write(f"{D}/page.md", "x")
         t = work.doc_target(f"{D}/page.md")
         self.assertEqual((t.cwd, t.title), (self.root, "page"))
-        self.assertIn(f"`{D}/page.md`", t.prompt)
+        self.assertIn(f"`{self.root / D}/page.md`", t.prompt)
 
     def test_target_repo(self) -> None:
         r = self.repo("r")
@@ -451,7 +450,9 @@ class Items(Base):
         top = self.write("NOTES.md", f"see {old}")
         doc = self.write(f"{D}/p.md", f"[[x]] {old}")
         other = self.write("docs/q.md", f"{old}")
-        skip = self.write("src/r.md", f"{old}")
+        skip = Path(tempfile.mkdtemp(dir=WS)) / "r.md"  # outside the store folder
+        self.addCleanup(shutil.rmtree, skip.parent)
+        skip.write_text(old)
         r = work.item_move(old)
         self.assertEqual(
             (r["toast"]["title"], r["toast"]["body"]),
@@ -571,7 +572,7 @@ class Targets(Base):
         self.write(f"{T}/done/2026-01-02_fix-it.md", "x")
         t = work.TARGETS["task"]("2026-01-02_fix-it.md")
         self.assertEqual((t.cwd, t.title), (self.root, "fix-it"))
-        self.assertIn(f"`{T}/done/2026-01-02_fix-it.md`", t.prompt)
+        self.assertIn(f"`{self.root / T}/done/2026-01-02_fix-it.md`", t.prompt)
 
     def test_repo(self) -> None:
         r = self.repo("r")
@@ -598,13 +599,15 @@ class MultiProject(unittest.TestCase):
         self.a, self.b = base / "a", base / "b"
         (self.a / "repos" / "r" / ".git").mkdir(parents=True)
         self.b.mkdir()
-        for name, val in {"TASKS": T, "DOCS": D, "REPO_DIR": R, "STORE": "", "LINK_DIRS": ["docs"]}.items():
+        for name, val in {"TASKS": T, "DOCS": D, "REPO_DIR": R}.items():
             p = mock.patch.object(work, name, val)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.dict(core.PROJECTS, {"a": self.a, "b": self.b}, clear=True)
-        p.start()
-        self.addCleanup(p.stop)
+        self.ha, self.hb = base / "store" / "a", base / "store" / "b"  # their store folders
+        for d, v in ((core.PROJECTS, {"a": self.a, "b": self.b}), (core.HOMES, {"a": self.ha, "b": self.hb})):
+            p = mock.patch.dict(d, v, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_scopes_items_ids(self) -> None:
         self.assertEqual(work.scopes(), {"a": f"a/{T}", "a/r": f"a/{R}/r/tasks", "b": f"b/{T}"})
@@ -613,7 +616,7 @@ class MultiProject(unittest.TestCase):
         day = time.strftime("%Y-%m-%d")
         self.assertEqual(ra["open"], f"a/{T}/open/{day}_one.md")
         self.assertEqual(rr["open"], f"a/{R}/r/tasks/open/{day}_two.md")
-        self.assertTrue((self.b / T / "open" / f"{day}_three.md").is_file())
+        self.assertTrue((self.hb / T / "open" / f"{day}_three.md").is_file())
         items = {i["path"]: i for i in work.items_json()}
         self.assertEqual(set(items), {ra["open"], rr["open"], rb["open"]})
         self.assertEqual([items[x["open"]]["scope"] for x in (ra, rr, rb)], ["a", "a/r", "b"])
@@ -626,59 +629,99 @@ class MultiProject(unittest.TestCase):
         work.item_new("two", "a/r")
         t = work.TARGETS["task"](f"a/{day}_one.md")
         self.assertEqual(t.cwd, self.a)
-        self.assertIn(f"`{T}/open/{day}_one.md`", t.prompt)  # relative to the project it runs in
+        self.assertIn(f"`{self.ha / T}/open/{day}_one.md`", t.prompt)  # the full path: it is not in the project
         t = work.TARGETS["task"](f"a/r/{day}_two.md")
         self.assertEqual(t.cwd, self.a / "repos" / "r")
-        self.assertIn(str(self.a / R / "r/tasks/open" / f"{day}_two.md"), t.prompt)
+        self.assertIn(str(self.ha / R / "r/tasks/open" / f"{day}_two.md"), t.prompt)
         work.page_new("b", "Note")
         d = work.TARGETS["doc"](f"b/{D}/note.md")
         self.assertEqual(d.cwd, self.b)
-        self.assertIn(f"`{D}/note.md`", d.prompt)
+        self.assertIn(f"`{self.hb / D}/note.md`", d.prompt)
         with self.assertRaises(ValueError):
             work.TARGETS["task"](f"c/{day}_one.md")
 
 
 class Rules(Base):
-    """init_rules writes .dashboard/AGENTS.md once."""
+    """init_rules writes AGENTS.md into the store folder once; prompts and rules are edited in Settings."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.home = Path(tempfile.mkdtemp(dir=WS))
+        self.addCleanup(shutil.rmtree, self.home)
+        p = mock.patch.dict(core.HOMES, {"": self.home})
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(core, "SAVED", self.home / "store.json")
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(core, "STORE", str(self.home / "store"))
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_writes(self) -> None:
         work.init_rules("")
-        text = (self.root / ".dashboard/AGENTS.md").read_text()
+        text = (self.home / "AGENTS.md").read_text()
         self.assertIn(f"# {self.root.name} project", text)
         self.assertIn("a git repo in this folder", text)
+        self.assertIn(str(self.home), text)
         self.assertNotIn("$repos", text)
         self.assertFalse((self.root / "CLAUDE.md").exists())
+        self.assertFalse((self.root / ".dashboard").exists())
 
     def test_repos_dir(self) -> None:
         (self.root / "repos").mkdir()
         with mock.patch.dict(core.CFG, {"repos": {}}):
             work.init_rules("")
-        self.assertIn("`repos/`", (self.root / ".dashboard/AGENTS.md").read_text())
+        self.assertIn("`repos/`", (self.home / "AGENTS.md").read_text())
 
     def test_skips(self) -> None:
         for name in (".git", "AGENTS.md", "CLAUDE.md"):
             p = self.root / name
             p.mkdir() if name == ".git" else p.write_text("x")
             work.init_rules("")
-            self.assertFalse((self.root / ".dashboard/AGENTS.md").exists(), name)
+            self.assertFalse((self.home / "AGENTS.md").exists(), name)
             shutil.rmtree(p) if name == ".git" else p.unlink()
 
     def test_keeps_existing(self) -> None:
-        self.write(".dashboard/AGENTS.md", "mine")
+        (self.home / "AGENTS.md").write_text("mine")
         work.init_rules("")
-        self.assertEqual((self.root / ".dashboard/AGENTS.md").read_text(), "mine")
+        self.assertEqual((self.home / "AGENTS.md").read_text(), "mine")
+
+    def test_prompt_edit(self) -> None:
+        default = core.prompt("task.md", path="x.md")
+        own = self.home / "store" / "prompts" / "task.md"
+        self.assertTrue(own.is_file())  # the default, copied into the store
+        info = next(x for x in work.prompts_info()["prompts"] if x["name"] == "task.md")
+        self.assertEqual((info["file"], info["custom"]), (str(own), False))
+        r = work.prompt_save({"name": "task.md", "text": "Go on with $path."})
+        self.assertEqual(r["toast"]["kind"], "ok")
+        self.assertEqual(core.prompt("task.md", path="x.md"), "Go on with x.md.")
+        self.assertTrue(next(x for x in work.prompts_info()["prompts"] if x["name"] == "task.md")["custom"])
+        work.prompt_save({"name": "task.md", "text": ""})
+        self.assertEqual(core.prompt("task.md", path="x.md"), default)
+        self.assertEqual(own.read_text(), (core.PROMPTS_DIR / "task.md").read_text())
+        self.assertEqual(work.prompt_save({"name": "nope.md", "text": "x"})["toast"]["kind"], "err")
+
+    def test_rules_edit(self) -> None:
+        work.rules_save({"slug": "", "text": "mine"})
+        self.assertEqual((self.home / "AGENTS.md").read_text(), "mine\n")
+        self.assertEqual(work.prompts_info()["rules"][0]["text"], "mine\n")
+        work.rules_save({"slug": "", "text": " "})
+        self.assertIn(f"# {self.root.name} project", (self.home / "AGENTS.md").read_text())
 
 
 class Store(Base):
-    """store_home and link_store link task, doc and repo folders into the shared store."""
+    """store_home finds a project's store folder; take_old moves an old .dashboard folder there; save_store moves it."""
 
     def setUp(self) -> None:
         super().setUp()
         self.store = self.root / "store"
         for name, val in {"STORE": str(self.store), "SAVED": self.root / "state" / "store.json", "HOST": "me"}.items():
-            p = mock.patch.object(work, name, val)
+            p = mock.patch.object(core, name, val)
             p.start()
             self.addCleanup(p.stop)
+        core.HOMES.clear()
+        self.home = self.store / core.slug_of(self.root)
 
     def mark(self, text: str, name: str = "") -> None:
         name = name or core.slug_of(self.root)
@@ -686,101 +729,106 @@ class Store(Base):
         (self.store / name / ".workspace").write_text(text)
 
     def test_home(self) -> None:
-        h = work.store_home(self.root)
-        self.assertEqual(h, self.store / core.slug_of(self.root))
+        h = core.store_home(self.root)
+        self.assertEqual(h, self.home)
         self.assertEqual((h / ".workspace").read_text(), f"me {self.root}\n")
-        self.assertEqual(work.store_home(self.root), h)
+        self.assertEqual(core.store_home(self.root), h)
+        self.assertEqual(core.path(f"{T}/open/a.md"), h / T / "open/a.md")
+        self.assertEqual(core.rel(h / T / "open/a.md"), f"{T}/open/a.md")
 
     def test_home_other_machine(self) -> None:
         self.mark("work /home/x/github\n")
-        self.assertEqual(work.store_home(self.root), self.store / core.slug_of(self.root))
-        self.assertEqual((self.store / core.slug_of(self.root) / ".workspace").read_text(), f"work /home/x/github\nme {self.root}\n")
+        self.assertEqual(core.store_home(self.root), self.home)
+        self.assertEqual((self.home / ".workspace").read_text(), f"work /home/x/github\nme {self.root}\n")
 
     def test_home_taken_here(self) -> None:
         self.mark("work /a\nme /other\n")
-        self.assertEqual(work.store_home(self.root), self.store / f"{core.slug_of(self.root)}-2")
+        self.assertEqual(core.store_home(self.root), self.store / f"{core.slug_of(self.root)}-2")
+
+    def test_no_store(self) -> None:
+        with mock.patch.object(core, "STORE", ""):
+            self.assertEqual(core.store(), str(core.CONFIG_DIR / "store"))
 
     def test_saved_over_config(self) -> None:
-        self.assertEqual(work.store(), str(self.store))
+        self.assertEqual(core.store(), str(self.store))
         self.assertEqual(work.save_store({"store": str(self.root / "s2")})["toast"]["kind"], "ok")
-        self.assertEqual(work.store(), str(self.root / "s2"))
+        self.assertEqual(core.store(), str(self.root / "s2"))
         self.assertEqual(work.store_info()["store"], str(self.root / "s2"))
         work.save_store({"store": " "})
-        self.assertEqual(work.store(), str(self.store))
-        self.assertFalse(work.SAVED.exists())
+        self.assertEqual(core.store(), str(self.store))
+        self.assertFalse(core.SAVED.exists())
 
     def test_save_relative(self) -> None:
         self.assertEqual(work.save_store({"store": "notes"})["toast"]["kind"], "err")
-        self.assertFalse(work.SAVED.exists())
+        self.assertFalse(core.SAVED.exists())
 
     def test_move(self) -> None:
-        work.link_store("")
-        self.write(f"{T}/open/a.md", "a")
+        core.path(f"{T}/open").mkdir(parents=True)
+        core.path(f"{T}/open/a.md").write_text("a")
         work.save_store({"store": str(self.root / "s2")})
         new = self.root / "s2" / core.slug_of(self.root)
-        self.assertEqual((self.root / T).resolve(), new / "tasks")
-        self.assertEqual((new / "tasks/open/a.md").read_text(), "a")
-        self.assertFalse((self.store / core.slug_of(self.root) / "tasks").exists())
+        self.assertEqual(core.path(f"{T}/open/a.md"), new / T / "open/a.md")
+        self.assertEqual((new / T / "open/a.md").read_text(), "a")
+        self.assertFalse((self.home / T).exists())
         self.assertEqual(work.store_info()["homes"][""], str(new))
 
     def test_move_target_exists(self) -> None:
-        work.link_store("")
-        self.write(f"{T}/open/a.md", "here")
-        (self.root / "s2" / core.slug_of(self.root) / "tasks/open").mkdir(parents=True)
-        (self.root / "s2" / core.slug_of(self.root) / "tasks/open/b.md").write_text("synced")
+        core.path(f"{T}/open").mkdir(parents=True)
+        core.path(f"{T}/open/a.md").write_text("here")
+        new = self.root / "s2" / core.slug_of(self.root)
+        (new / T / "open").mkdir(parents=True)
+        (new / T / "open/b.md").write_text("synced")
         with mock.patch("builtins.print"):
             work.save_store({"store": str(self.root / "s2")})
-        self.assertTrue((self.root / T / "open/b.md").is_file())
-        self.assertEqual((self.store / core.slug_of(self.root) / "tasks/open/a.md").read_text(), "here")
+        self.assertTrue(core.path(f"{T}/open/b.md").is_file())
+        self.assertEqual((self.home / T / "open/a.md").read_text(), "here")
 
-    def test_hand_link_kept(self) -> None:
-        (self.root / "mine").mkdir()
+    def test_take_old_links(self) -> None:
+        (self.home / T / "open").mkdir(parents=True)
         (self.root / ".dashboard").mkdir()
-        os.symlink(self.root / "mine", self.root / T)
-        work.link_store("")
-        self.assertEqual((self.root / T).resolve(), self.root / "mine")
+        os.symlink(self.home / T, self.root / ".dashboard/tasks")
+        os.symlink(self.root / "gone", self.root / ".dashboard/docs")
+        work.take_old("")
+        self.assertFalse((self.root / ".dashboard").exists())
+        self.assertTrue((self.home / T / "open").is_dir())
 
-    def test_home_taken(self) -> None:
-        (self.store / core.slug_of(self.root)).mkdir(parents=True)
-        (self.store / core.slug_of(self.root) / ".workspace").write_text("me /other\n")
-        self.assertEqual(work.store_home(self.root), self.store / f"{core.slug_of(self.root)}-2")
-
-    def test_link(self) -> None:
-        self.write(f"{D}/keep.md", "x")
-        work.link_store("")
-        home = self.store / core.slug_of(self.root)
-        self.assertTrue((self.root / T).is_symlink())
-        self.assertEqual((self.root / T).resolve(), home / "tasks")
-        self.assertTrue((self.root / R).is_symlink())
-        self.assertFalse((self.root / D).is_symlink())
-        self.assertFalse((home / "docs").exists())
-
-    def test_link_nothing(self) -> None:
-        for d in (T, D, R):
-            (self.root / d).mkdir(parents=True)
-        work.link_store("")
-        self.assertFalse(self.store.exists())
-
-    def test_link_no_store(self) -> None:
-        with mock.patch.object(work, "STORE", ""):
-            work.link_store("")
-        self.assertFalse((self.root / T).exists())
-
-    def test_dangling_link_kept(self) -> None:
+    def test_take_old_link_other_store(self) -> None:
+        other = self.root / "old" / "x" / "docs"
+        other.mkdir(parents=True)
+        (other / "p.md").write_text("p")
         (self.root / ".dashboard").mkdir()
-        os.symlink(self.root / "gone", self.root / T)
-        os.symlink(self.root / "gone", self.root / D)
-        os.symlink(self.root / "gone", self.root / R)
-        work.link_store("")
-        self.assertFalse(self.store.exists())
+        os.symlink(other, self.root / ".dashboard/docs")
+        work.take_old("")
+        self.assertEqual((self.home / D / "p.md").read_text(), "p")
+        self.assertFalse(other.exists())
+
+    def test_take_old_folders(self) -> None:
+        self.write(".dashboard/tasks/open/a.md", "a")
+        self.write(".dashboard/AGENTS.md", "rules")
+        self.write(".dashboard/boards.json", "{}")
+        work.take_old("")
+        self.assertEqual((self.home / T / "open/a.md").read_text(), "a")
+        self.assertEqual((self.home / "AGENTS.md").read_text(), "rules")
+        self.assertEqual((self.home / "boards.json").read_text(), "{}")  # the rest goes too
+        self.assertFalse((self.root / ".dashboard").exists())
+
+    def test_take_old_target_exists(self) -> None:
+        self.write(".dashboard/AGENTS.md", "old")
+        self.home.mkdir(parents=True)
+        (self.home / "AGENTS.md").write_text("new")
+        with mock.patch("builtins.print"):
+            work.take_old("")
+        self.assertEqual((self.home / "AGENTS.md").read_text(), "new")
+        self.assertTrue((self.root / ".dashboard/AGENTS.md").exists())
 
     def test_start(self) -> None:
         self.addCleanup(work._files.update, dict(work._files))
-        self.write(f"{D}/p.md", "x")
+        self.write(".dashboard/docs/p.md", "x")
         work.project_open("")
         work.start()
-        self.assertTrue((self.root / T).is_symlink())
-        self.assertTrue((self.root / ".dashboard/AGENTS.md").is_file())
+        self.assertFalse((self.root / ".dashboard").exists())
+        self.assertTrue((self.home / D / "p.md").is_file())
+        self.assertTrue((self.home / "AGENTS.md").is_file())
         self.assertEqual(work._files["sig"], work.files_sig())  # the first look: no change event at start
         self.assertTrue(work._files["sig"])
 

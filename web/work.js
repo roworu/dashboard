@@ -187,3 +187,20 @@ $('#view').addEventListener('click', e => {
   const f = e.target.closest('[data-storeact]')?.closest('form'); if (!f) return;
   post('/store', {store: f.querySelector('[data-store]').value}).then(r => { handle(r); if (r.toast?.kind !== 'err') { delete f.dataset.dirty; draw(true); } });
 });
+// Settings → Prompts: the first messages of agent tabs and the rules they get (/prompts), edited into the store; defaults in prompts/.
+SETTINGS.push({id: 'prompts', label: 'Prompts', icon: 'edit', order: 36, html: async () => {
+  const d = await getJSON('/prompts'), area = (attrs, text) => `<textarea class=ptext ${attrs} spellcheck=false>${esc(text)}</textarea>`;
+  return '<h3>Prompts</h3><p class=dim>What agent tabs are told. Each is a file in the store; Default puts back the text from the dashboard\'s <code>prompts/</code> folder. $words are filled in.</p>'
+    + d.prompts.map(x => `<h4>${esc(x.name)}${x.custom ? ' ' + badge('', 'edited', 'differs from ' + x.default) : ''}</h4><p class="dim note">${esc(x.about)}</p>`
+      + `<form data-pform=prompt data-k="${esc(x.name)}">${area('', x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
+      + `<button type=button data-pdefault${x.custom ? '' : ' disabled'}>Default</button><span class=dim>${esc(x.file)}</span></div></form>`).join('')
+    + '<h4>Rules of each project</h4><p class="dim note">AGENTS.md in the project\'s store folder: new agent tabs get it in their system prompt. Empty: written again from AGENTS.md above.</p>'
+    + d.rules.map(x => `<h4>${esc(x.name)}</h4><form data-pform=rules data-k="${esc(x.slug)}">${area('', x.text)}<div class=cact>`
+      + `<button type=button class=primary data-psave>Save</button><span class=dim>${esc(x.file)}</span></div></form>`).join('');
+}});
+$('#view').addEventListener('click', e => {
+  const b = e.target.closest('[data-psave], [data-pdefault]'), f = b?.closest('[data-pform]'); if (!f) return;
+  const text = b.matches('[data-pdefault]') ? '' : f.querySelector('textarea').value;
+  post(f.dataset.pform === 'rules' ? '/rules' : '/prompts', f.dataset.pform === 'rules' ? {slug: f.dataset.k, text} : {name: f.dataset.k, text})
+    .then(r => { if (r.toast?.kind !== 'err') delete f.dataset.dirty; handle(r); });
+});

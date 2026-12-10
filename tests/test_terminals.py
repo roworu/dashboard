@@ -111,6 +111,23 @@ class Helpers(Base):
         self.assertTrue(tm.attach_line(t).endswith("# mine"))
 
 
+class Search(Base):
+    """term_search finds the tabs whose text has every word: tmux history, or a plain tab's output without escapes."""
+
+    def test_search(self) -> None:
+        a = self.add(session="tab-1", project="")
+        b = self.add()
+        b.buf = bytearray(b"\x1b[31mred Fox\x1b[0m here\r\nother\r\n")
+        gone = self.add(session="tab-3", project="")
+        hist = {"tab-1": (0, "the quick fox\nlazy dog\nfox jumps"), "tab-3": (1, "can't find session: fox")}
+        with mock.patch.object(tm, "tmux", side_effect=lambda pr, *a: hist[a[-1]]) as run:
+            self.assertEqual(tm.term_search("FOX"), {"hits": [{"id": a.id, "line": "fox jumps", "n": 2}, {"id": b.id, "line": "red Fox here", "n": 1}]})
+            self.assertIn("-S", run.call_args[0])
+            self.assertEqual(tm.term_search("quick dog"), {"hits": [{"id": a.id, "line": "", "n": 0}]})  # words on different lines
+            self.assertEqual(tm.term_search(" "), {"hits": []})
+            self.assertNotIn(gone.id, [h["id"] for h in tm.term_search("find")["hits"]])  # a failed capture is not its text
+
+
 class Pump(Base):
     """pump copies output, trims the buffer and records the exit code."""
 

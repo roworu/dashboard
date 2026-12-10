@@ -64,9 +64,9 @@ class Mcp(unittest.TestCase):
         self.assertEqual(
             out,
             [
-                {"name": "Slack", "ok": True, "detail": "✓ Connected"},
-                {"name": "local", "ok": False, "detail": "✗ Failed to connect"},
-                {"name": "pw", "ok": False, "detail": "! Needs authentication"},
+                {"name": "Slack", "st": "ok", "detail": "Connected", "where": "claude.ai"},
+                {"name": "local", "st": "bad", "detail": "Failed to connect", "where": "srv"},
+                {"name": "pw", "st": "auth", "detail": "Needs authentication", "where": "npx -y @playwright/mcp"},
             ],
         )
         self.assertIs(claude.AGENT.mcp, claude.mcp_servers)

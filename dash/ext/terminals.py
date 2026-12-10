@@ -13,6 +13,7 @@ import subprocess
 import termios
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -490,7 +491,36 @@ def project_open(project: str) -> None:
     if tabs:
         print(f"{project} tabs, if the page fails (detach: Ctrl+b d):\n" + "\n".join(map(attach_line, tabs)), flush=True)
 
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+
+
+def term_text(t: Term) -> str:
+    """What a tab shows and has scrolled past: the tmux history, or a plain tab's kept output."""
+    if t.session:
+        code, text = tmux(t.project, "capture-pane", "-p", "-J", "-S", "-", "-t", t.session)
+        return text if code == 0 else ""
+    return ANSI.sub("", bytes(t.buf).decode(errors="replace")).replace("\r", "")
+
+
+def term_search(q: str) -> dict:
+    """Tabs whose text (the chat of an agent, a shell's output) has every word of q: {hits: [{id, line, n}]}, the
+    newest matching line and how many lines match."""
+    words = q.lower().split()
+    if not words:
+        return {"hits": []}
+    ts = list(TERMS.values())
+    with ThreadPoolExecutor(8) as ex:
+        texts = list(ex.map(term_text, ts))
+    hits = []
+    for t, text in zip(ts, texts):
+        lines = [l.strip() for l in text.splitlines() if all(w in l.lower() for w in words)]
+        if lines or all(w in text.lower() for w in words):
+            hits.append({"id": t.id, "line": (lines[-1] if lines else "")[:200], "n": len(lines)})
+    return {"hits": hits}
+
+
 THREADS = [status_loop]
+GET = {"/term/search": lambda q: term_search(q.get("q", [""])[0])}
 POST = {
     "/agent": lambda q: start_agent(q.get("kind", ""), q.get("name", ""), q.get("extra", ""), q.get("agent", ""), str(q.get("project", ""))),
     "/shell": lambda q: start_shell(str(q.get("project", ""))),

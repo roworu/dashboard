@@ -53,7 +53,8 @@ class Dash:
             self.home / ".config" / "dashboard" / "config.toml",
             f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n[ai]\nport = {free_port()}\n' + TIMING,  # top-level keys first
         )
-        (self.ws / ".dashboard").mkdir(parents=True, exist_ok=True)
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.data = self.home / "Notes" / "dashboard" / "ws"  # its store folder
         if setup:
             setup(self)
         self.port = free_port()

@@ -147,19 +147,23 @@ class Helpers(Base):
         super().setUp()
         (self.dir / "a" / "inner").mkdir()
         core.PROJECTS.update(a=self.dir / "a", inner=self.dir / "a" / "inner")
+        self.h = self.dir / "store"
+        p = mock.patch.dict(core.HOMES, {"a": self.h / "a", "inner": self.h / "a" / "inner"}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_paths(self) -> None:
         self.assertEqual(core.join("a", "x/y.md"), "a/x/y.md")
         self.assertEqual(core.split("a/x/y.md"), ("a", "x/y.md"))
-        self.assertEqual(core.path("a/x/y.md"), self.dir / "a" / "x" / "y.md")
-        self.assertEqual(core.path("a"), self.dir / "a")
+        self.assertEqual(core.path("a/x/y.md"), self.h / "a" / "x" / "y.md")  # in the project's store folder
+        self.assertEqual(core.path("a"), self.h / "a")
         with self.assertRaisesRegex(ValueError, "unknown project: zz"):
             core.path("zz/x")
-        self.assertEqual(core.rel(self.dir / "a" / "x.md"), "a/x.md")
-        self.assertEqual(core.rel(self.dir / "a" / "inner" / "x.md"), "inner/x.md")  # the deepest project
-        self.assertEqual(core.rel(self.dir / "a"), "a")
+        self.assertEqual(core.rel(self.h / "a" / "x.md"), "a/x.md")
+        self.assertEqual(core.rel(self.h / "a" / "inner" / "x.md"), "inner/x.md")  # the deepest one
+        self.assertEqual(core.rel(self.h / "a"), "a")
         with self.assertRaises(ValueError):
-            core.rel(self.dir / "b")
+            core.rel(self.dir / "a" / "x.md")  # the project folder holds no data
 
     def test_project_of(self) -> None:
         self.assertEqual(core.project_of(self.dir / "a" / "inner" / "x"), "inner")
@@ -169,7 +173,7 @@ class Helpers(Base):
 
     def test_names(self) -> None:
         self.assertEqual(core.ident("a"), "a")
-        self.assertEqual(core.rules("a"), self.dir / "a" / ".dashboard" / "AGENTS.md")
+        self.assertEqual(core.rules("a"), self.h / "a" / "AGENTS.md")
         self.assertEqual(core.mcp_server("a")["args"][-2:], ["--mcp", str(self.dir / "a")])
         t = core.target("root", "inner")
         self.assertEqual((t.cwd, t.title), (self.dir / "a" / "inner", "inner"))
@@ -181,10 +185,40 @@ class Helpers(Base):
         self.assertEqual(core.PROJECTS, {"": self.dir / "a"})
         self.assertEqual(core.join("", "x.md"), "x.md")
         self.assertEqual(core.split("a/x.md"), ("", "a/x.md"))  # plain paths in the one project
-        self.assertEqual(core.rel(self.dir / "a" / "x.md"), "x.md")
+        self.assertEqual(core.HOMES, {})
+        core.HOMES[""] = self.h / "a"
+        self.assertEqual(core.rel(self.h / "a" / "x.md"), "x.md")
         self.assertEqual(core.ident(""), "a")
         self.assertEqual(core.slug_of(Path("/x/My Proj!")), "my-proj")
         self.assertEqual(core.slug_of(Path("/")), "root")
+
+
+
+class Pick(unittest.TestCase):
+    """pick_folder asks the system's folder picker; pick_project opens what it answers."""
+
+    def test_pickers(self) -> None:
+        done = mock.Mock(returncode=0, stdout="/x/y\n")
+        with mock.patch.object(projects.sys, "platform", "linux"), mock.patch.object(projects.shutil, "which", side_effect=lambda c: c == "zenity"), \
+                mock.patch.object(projects.subprocess, "run", return_value=done) as run:
+            self.assertEqual(projects.pick_folder(), "/x/y")
+            self.assertEqual(run.call_args[0][0][0], "zenity")
+            run.return_value = mock.Mock(returncode=1, stdout="")
+            self.assertEqual(projects.pick_folder(), "")  # cancelled
+        with mock.patch.object(projects.sys, "platform", "linux"), mock.patch.object(projects.shutil, "which", return_value=None):
+            self.assertIsNone(projects.pick_folder())
+        with mock.patch.object(projects.sys, "platform", "darwin"), mock.patch.object(projects.subprocess, "run", return_value=done) as run:
+            self.assertEqual(projects.pick_folder(), "/x/y")
+            self.assertEqual(run.call_args[0][0][0], "osascript")
+
+    def test_pick_project(self) -> None:
+        with mock.patch.object(projects, "pick_folder", return_value=None):
+            self.assertEqual(projects.pick_project({}), {"nopicker": True})
+        with mock.patch.object(projects, "pick_folder", return_value=""):
+            self.assertEqual(projects.pick_project({}), {})
+        with mock.patch.object(projects, "pick_folder", return_value="/x"), mock.patch.object(projects, "open_project", return_value={"project": "x"}) as o:
+            self.assertEqual(projects.pick_project({}), {"project": "x"})
+        o.assert_called_once_with({"path": "/x"})
 
 
 if __name__ == "__main__":

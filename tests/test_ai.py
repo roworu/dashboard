@@ -1,4 +1,8 @@
 import json
+import shutil
+import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -643,16 +647,47 @@ class Mcp(unittest.TestCase):
     def agents(self, **res) -> dict:
         return {n: core.Agent(n, n.title(), lambda t, p: [], (n,), mcp=(lambda r=r: r)) for n, r in res.items()}
 
-    def data(self, ags: dict, have=("a", "b")) -> dict:
-        core._cache.clear()
-        self.addCleanup(core._cache.clear)
+    def setUp(self) -> None:
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        p = mock.patch.object(ai, "MCP_FILE", d / "mcp.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def data(self, ags: dict, have=("a", "b"), fresh: bool = True) -> dict:
+        """The view's data once the background check is done."""
         with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", side_effect=lambda c: c in have):
-            return ai.mcp_servers(True)
+            ai.mcp_servers(fresh)
+            for _ in range(200):
+                if not ai._mcp["busy"]:
+                    break
+                time.sleep(0.01)
+            return ai.mcp_servers()
 
     def test_rows(self) -> None:
-        fs = [{"name": "fs", "ok": True, "detail": "up"}]
-        d = self.data(self.agents(a=fs, b=[], c=[{"name": "hidden", "ok": True, "detail": ""}]))
-        self.assertEqual(d, {"agents": [{"label": "A", "servers": fs}, {"label": "B", "servers": []}]})  # c is not installed
+        fs = [{"name": "fs", "st": "ok", "detail": "up", "where": "x"}]
+        d = self.data(self.agents(a=fs, b=[], c=[{"name": "hidden", "st": "ok", "detail": "", "where": ""}]))
+        self.assertFalse(d["checking"])
+        self.assertGreater(d["at"], 0)
+        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "servers": fs}, {"name": "b", "label": "B", "servers": []}])  # c is not installed
+
+    def test_kept_and_background(self) -> None:
+        ags = self.agents(a=[])
+        self.data(ags)
+        calls = []
+        ags["a"].mcp = lambda: calls.append(1) or []
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", return_value=True):
+            self.assertFalse(ai.mcp_servers()["checking"])  # fresh enough: the kept list, no new check
+            self.assertEqual(calls, [])
+        ai.MCP_FILE.unlink()
+        gate = threading.Event()
+        ags["a"].mcp = lambda: gate.wait(5) and []
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", return_value=True):
+            d = ai.mcp_servers()  # nothing kept: a check starts, the answer comes at once
+            self.assertTrue(d["checking"])
+            self.assertEqual(d["agents"], [{"name": "a", "label": "A"}])
+            gate.set()
+        self.data(ags)  # wait for it
 
     def test_dashboard(self) -> None:
         ags = self.agents(a=[], b="boom")
@@ -660,10 +695,11 @@ class Mcp(unittest.TestCase):
             ag.tools = lambda s: []
         with mock.patch.object(ai, "setting", return_value=["b"]):
             d = self.data(ags)
-        self.assertEqual(d["agents"], [{"label": "A", "dashboard": True, "servers": []}, {"label": "B", "dashboard": False, "error": "boom"}])
+        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "dashboard": True, "servers": []},
+                                       {"name": "b", "label": "B", "dashboard": False, "error": "boom"}])
 
     def test_error_and_none(self) -> None:
-        self.assertEqual(self.data(self.agents(a="boom")), {"agents": [{"label": "A", "error": "boom"}]})
+        self.assertEqual(self.data(self.agents(a="boom"))["agents"], [{"name": "a", "label": "A", "error": "boom"}])
         self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
 
     def test_source(self) -> None:

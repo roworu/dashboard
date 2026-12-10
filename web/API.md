@@ -9,7 +9,7 @@ without touching Python. Field lists marked "see" are long: the named function i
 - POST bodies are JSON. POST needs the header `X-Token: <TOKEN>`; a wrong token answers 403 "stale page, reload it".
 - `GET /events` needs `?token=<TOKEN>`.
 - One page at `/` shows every open project. Paths of tasks and pages start with the project's slug
-  (`<slug>/.dashboard/tasks/open/x.md`); a scope is a project (`<slug>`) or one of its repos (`<slug>/<repo>`), and so
+  (`<slug>/tasks/open/x.md`, a path in the project's store folder); a scope is a project (`<slug>`) or one of its repos (`<slug>/<repo>`), and so
   is a repo name.
 
 ## Page constants
@@ -40,6 +40,7 @@ without touching Python. Field lists marked "see" are long: the named function i
 | `POST /update` | `git pull --ff-only` of the dashboard code |
 | `GET /projects` | `[{slug, name, path, short, open, exists}]` (projects.listing) |
 | `POST /projects/open` `{path}` or `{slug}` | add a folder or reopen a project: `{project}` |
+| `POST /projects/pick` | open the folder chosen in the system's folder picker: as `/projects/open`, `{}` if cancelled, `{nopicker: true}` if there is none |
 | `POST /projects/close`, `/projects/remove` `{slug}` | end its tabs and editors; hide it, or also drop it from the list |
 
 ## POST results
@@ -58,8 +59,8 @@ answer may be `{error}`.
 
 | source | shape |
 |---|---|
-| `links.links` | `{items: [{icon, name, url, note}]}` |
-| `ai.mcp` | `{agents: [{label, dashboard?, servers: [{name, ok, detail}]} or {label, dashboard?, error}]}`; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
+| `links.links` | `{items: [{icon, name, url, note, own?}], file}`; `own`: the index of a link added in the page, in `file` |
+| `ai.mcp` | `{at, checking, agents: [{name, label, dashboard?, servers?: [{name, st: ok/auth/bad, detail, where}]} or {name, label, dashboard?, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
 | `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row (`name` = `<slug>/<folder>`, `project`, `folder`) |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 
@@ -80,6 +81,7 @@ answer may be `{error}`.
 | `POST /pull` `{repo}` | `git pull --ff-only` |
 | `POST /agent` `{kind, name, extra, agent, project}`, `/shell` `{project}` | new agent or shell tab: `{term}`; `kind: free` = in the project's folder |
 | `POST /agent/use` `{agent}` | the active agent |
+| `GET /term/search?q=` | `{hits: [{id, line, n}]}`: tabs whose text has every word, the newest matching line, how many match |
 | `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/redraw` `{id}` | terminal tabs |
 | `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}`; `kind: root`, `name: <slug>` = the project's folder |
 | `GET /vscode/setup` | VS Code container setup: `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor, image}` (vscode.setup) |
@@ -90,10 +92,13 @@ answer may be `{error}`.
 | `GET /kb/doc?path=` | `{html, ...}`, `{text, editable}`, `{embed}` or `{error}` (work.doc_view) |
 | `GET /kb/file?path=` | the raw file |
 | `GET /api/store` | `{store, conf, homes: {slug: folder}}`: the store saved in Settings, the config's, each open project's folder in it |
+| `GET /prompts` | `{prompts: [{name, about, text, custom, file, default}], rules: [{slug, name, file, text}]}` (work.prompts_info) |
+| `POST /prompts` `{name, text}`, `/rules` `{slug, text}` | save an edited prompt ("" = the default), a project's rules ("" = written again) |
+| `POST /links/add` `{name, url, note}`, `/links/remove` `{own}` | links added in the page |
 | `GET /api/side` | `{projects: {slug: path}, repos: {name: path}, open: {tab: view}}` |
 | `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |
 | `POST /kb/new`, `/kb/upload`, `/kb/remove` | pages and files |
-| `POST /store` `{store}` | save the store ("" = the config's) and move the open projects' linked folders there |
+| `POST /store` `{store}` | save the store ("" = the config's) and move the open projects' store folders there |
 | `POST /side` `{id, view}` | the side panel view of a tab |
 
 ## Events

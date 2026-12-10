@@ -2,8 +2,9 @@
 
 Tasks are markdown files in <task_dir>/open and /done. The knowledge base is the doc folder: markdown pages that link
 each other with [[page-name]], and any other files.
-Each project has its own; each repo has its own under <repo_dir>/<repo>/ (same folder names). Paths are project
-paths (core.path): "<project>/.dashboard/tasks/open/x.md". A scope is a project ("<project>") or one of its repos
+Each project has its own; each repo has its own under <repo_dir>/<repo>/ (same folder names). All of it lives in the
+project's folder in the store (core.home), never in the project. Paths are project paths (core.path):
+"<project>/tasks/open/x.md". A scope is a project ("<project>") or one of its repos
 ("<project>/<repo>"); in single mode (an agent's MCP server) "" and "<repo>"."""
 
 import base64
@@ -14,30 +15,34 @@ import mimetypes
 import os
 import re
 import shutil
-import socket
 import threading
 import time
 from pathlib import Path
-from string import Template
 
+from dash import core
 from dash.core import (
     CHECK,
     COND,
     PROJECTS,
+    PROMPTS_DIR,
     TOOLS,
     Target,
     bump,
     clean,
     conf,
+    home,
     is_secret,
     join,
     path,
+    prompt,
+    prompt_file,
     rel,
     render_md,
+    HOMES,
     rules,
+    saved_store,
     set_setting,
     setting,
-    slug_of,
     split,
     toast,
 )
@@ -45,18 +50,10 @@ from dash.ext.repos import repo_dir, repos, repos_dir
 from dash.ext.terminals import TERMS
 
 CONF = conf(__name__)
-TASKS = CONF.get("task_dir", ".dashboard/tasks")
-DOCS = CONF.get("doc_dir", ".dashboard/docs")
-REPO_DIR = CONF.get("repo_dir", ".dashboard/repos")
-STORE = CONF.get(
-    "store", ""
-)  # shared folder for every workspace's tasks and docs; "" = keep them in the workspace
-# the store folder saved in Settings, machine-wide; over [work] store
-SAVED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "store.json"
-HOST = socket.gethostname()
-LINK_DIRS = CONF.get(
-    "link_dirs", ["docs"]
-)  # besides the root and the item folders: where links follow a moved file
+TASKS = CONF.get("task_dir", "tasks")  # folders in the project's store folder
+DOCS = CONF.get("doc_dir", "docs")
+REPO_DIR = CONF.get("repo_dir", "repos")
+OLD_DIR = ".dashboard"  # where projects kept tasks, docs, repos and AGENTS.md (or links to the store) before
 ITEM = re.compile(r"(.+)/(open|done)/[\w.-]+\.md")
 WIKI = re.compile(
     r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]"
@@ -85,11 +82,11 @@ STATES = (
     "doing",
     "done",
 )  # task board columns; done = the done/ folder, the others a `status:` line in open/
-PROMPTS = {
-    "task": "Continue the task in `{path}`. Read it and the knowledge base pages it links, "
-    "check the live status of its tickets and PRs, then work on the next unchecked item.",
-    "doc": "Read the knowledge base page or file `{path}` and the pages it links to. Summarize it in a few lines, "
-    "then wait for my questions.",
+PROMPTS = {  # prompts/<name> files Settings → Prompts edits: what each is for
+    "AGENTS.md": "Rules for agent tabs, written into a new project's store folder: $name, $repos, $repos_line, $docs, $repo_docs, $home, $rules, $defaults, $code",
+    "task.md": "First message of a task's agent tab: $path",
+    "doc.md": "First message of a page's agent tab: $path",
+    "pr.md": "First message of a PR's agent tab: $owner, $repo, $n",
 }
 _write_lock = threading.Lock()
 WATCH_EVERY = conf("timing").get("watch_every", 2)  # seconds between looks at the task and doc folders
@@ -103,7 +100,7 @@ def spaces(project: str | None = None) -> dict[str, tuple[str, str]]:
     for pr in [project] if project is not None else list(PROJECTS):
         d = repos_dir(pr)
         names = {p.name for p in d.iterdir() if (p / ".git").exists()} if d.is_dir() else set()
-        names |= {p.name for p in (PROJECTS[pr] / REPO_DIR).glob("*") if p.is_dir()}
+        names |= {p.name for p in (home(pr) / REPO_DIR).glob("*") if p.is_dir()}
         out[pr] = (join(pr, TASKS), join(pr, DOCS))
         out |= {join(pr, n): (join(pr, f"{REPO_DIR}/{n}/{Path(TASKS).name}"), join(pr, f"{REPO_DIR}/{n}/{Path(DOCS).name}"))
                 for n in sorted(names)}
@@ -120,10 +117,9 @@ def scope_dir(scope: str) -> Path | None:
     return PROJECTS[scope] if scope in PROJECTS else repo_dir(scope)
 
 
-def project_path(rel_: str, cwd: Path) -> str:
-    """A project path as an agent in cwd should read it: relative to its project folder there, else the full path."""
-    slug, rest = split(rel_)
-    return rest if cwd == PROJECTS[slug] else str(path(rel_))
+def project_path(rel_: str) -> str:
+    """A project path as an agent should read it: the full path in the store."""
+    return str(path(rel_))
 
 
 def item_scope(rel: str) -> str | None:
@@ -151,7 +147,7 @@ def doc_scope(rel: str, dirs: dict[str, str] | None = None) -> str | None:
     if (
         not rel
         or p.is_absolute()
-        or any(x.startswith(".") and x not in (".dashboard",) for x in p.parts)
+        or any(x.startswith(".") for x in p.parts)
         or ".." in p.parts
     ):
         return None
@@ -333,7 +329,7 @@ def doc_target(name: str) -> Target:
     cwd = scope_dir(sc) if sc is not None else None
     if not cwd or not path(name).is_file():
         raise ValueError(f"unknown document: {name}")
-    return Target(cwd, Path(name).stem, PROMPTS["doc"].format(path=project_path(name, cwd)))
+    return Target(cwd, Path(name).stem, prompt("doc.md", path=project_path(name)))
 
 
 def parse_item(p: Path, scope: str | None = None, rel_: str = "") -> dict:
@@ -464,16 +460,8 @@ def item_move(rel: str) -> dict:
     path(new).parent.mkdir(parents=True, exist_ok=True)
     p.rename(path(new))
     fixed = 0
-    slug, old_in, new_in = split(rel)[0], split(rel)[1], split(new)[1]  # links in files are paths in the project
-    root = PROJECTS[slug]
-    for f in [
-        *root.glob("*.md"),
-        *[
-            g
-            for d in (*LINK_DIRS, TASKS, DOCS, REPO_DIR)
-            for g in (root / d).rglob("*.md")
-        ],
-    ]:
+    slug, old_in, new_in = split(rel)[0], split(rel)[1], split(new)[1]  # links in files are paths in the store folder
+    for f in home(slug).rglob("*.md"):
         text = f.read_text(errors="replace")
         if old_in in text:
             f.write_text(text.replace(old_in, new_in))
@@ -552,9 +540,9 @@ def item_new(title: str, scope: str = "", state: str = "") -> dict:
     body = "- [ ] \n"
     status = f"status: {state}\n" if state in STATES[:3] else ""
     project = split(rel)[0]
-    (PROJECTS[project] / TASKS).mkdir(parents=True, exist_ok=True)
     # Two new tasks at once must not get the same number: the page and each agent's MCP server are separate processes.
-    with open(PROJECTS[project] / TASKS / ".ids.lock", "w") as lock:
+    path(join(project, TASKS)).mkdir(parents=True, exist_ok=True)
+    with open(path(join(project, TASKS)) / ".ids.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path(rel).write_text(
             f"---\nid: {next_id(project)}\ntags: []\n{status}created: {now}\nedited: {now}\n---\n# {title}\n\n{body}"
@@ -571,14 +559,15 @@ def task_target(name: str) -> Target:
     if not cwd or not file or not found:
         raise ValueError(f"unknown task: {name}")
     title = re.sub(r"^\d{4}-\d{2}-\d{2}_", "", Path(file).stem)
-    return Target(cwd, title, PROMPTS["task"].format(path=project_path(found, cwd)))
+    return Target(cwd, title, prompt("task.md", path=project_path(found)))
 
 
 TARGETS = {"task": task_target, "doc": doc_target}
 
 
 def init_rules(project: str) -> None:
-    """Write .dashboard/AGENTS.md (rules for agent tabs) if missing; a repo, or a project with its own AGENTS.md or CLAUDE.md, gets none."""
+    """Write AGENTS.md (rules for agent tabs) into the project's store folder if missing; a repo, or a project with its own
+    AGENTS.md or CLAUDE.md, gets none."""
     root, rules_file = PROJECTS[project], rules(project)
     if (
         rules_file.exists()
@@ -593,120 +582,122 @@ def init_rules(project: str) -> None:
         if (root / repos).is_dir()
         else "The git repos in this folder are read-only in a root session: read them, but never edit, commit, push or open PRs from here."
     )
-    text = Template((TOOLS / "templates" / "AGENTS.md").read_text()).safe_substitute(
+    text = prompt(
+        "AGENTS.md",
         name=root.name,
-        tasks=TASKS,
-        repo_tasks=f"{REPO_DIR}/<repo>/{Path(TASKS).name}",
-        docs=DOCS,
-        repo_docs=f"{REPO_DIR}/<repo>/{Path(DOCS).name}",
+        docs=str(path(join(project, DOCS))),
+        repo_docs=str(path(join(project, REPO_DIR))) + f"/<repo>/{Path(DOCS).name}",
         repos=f"`{repos}/`" if (root / repos).is_dir() else "a git repo in this folder",
         repos_line=line,
+        home=str(home(project)),
+        rules=str(rules_file),
         defaults=str(TOOLS / "defaults.toml"),
         code=str(TOOLS),
     )
-    rules_file.parent.mkdir(exist_ok=True)
-    rules_file.write_text(text)
+    rules_file.write_text(text + "\n")
 
 
-def saved_store() -> str:
-    """The store folder saved in Settings, "" if none."""
-    try:
-        return str(json.loads(SAVED.read_text())["store"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return ""
+def prompts_info() -> dict:
+    """The prompts Settings → Prompts edits (the text in use, the edited file, the default) and each open project's rules."""
+    ps = [{"name": n, "about": about, "text": (text := prompt_file(n).read_text()), "file": str(prompt_file(n)), "default": str(PROMPTS_DIR / n),
+           "custom": text.strip() != (PROMPTS_DIR / n).read_text().strip()} for n, about in PROMPTS.items()]
+    rs = [{"slug": s, "name": PROJECTS[s].name, "file": str(rules(s)), "text": rules(s).read_text() if rules(s).is_file() else ""}
+          for s in list(PROJECTS)]
+    return {"prompts": ps, "rules": rs}
 
 
-def store() -> str:
-    """The store folder: the one saved in Settings, else [work] store."""
-    return saved_store() or STORE
+def prompt_save(q: dict) -> dict:
+    """Save a prompt in the store; empty text puts back the default from prompts/."""
+    name, text = str(q.get("name", "")), str(q.get("text", ""))
+    if name not in PROMPTS:
+        return toast("err", f"unknown prompt: {name}")
+    own = prompt_file(name)
+    own.write_text(text.rstrip() + "\n" if text.strip() else (PROMPTS_DIR / name).read_text())
+    return toast("ok", f"Saved {name}" if text.strip() else f"{name}: back to the default", str(own), reload=True)
 
 
-def store_home(root: Path) -> Path:
-    """A project's folder in the store: <store>/<folder name>, -2, -3... if another project on this machine has it.
-
-    The .workspace mark lists "<host> <path>" per machine, so the same project on another machine (the store synced
-    between them) shares the folder."""
-    base = Path(store()).expanduser()
-    me = f"{HOST} {root}"
-    slug = slug_of(root)
-    n = 1
-    while True:
-        home = base / (slug if n == 1 else f"{slug}-{n}")
-        mark = home / ".workspace"
-        old = mark.read_text() if mark.exists() else ""
-        lines = [l for l in old.splitlines() if l.strip()]
-        if me in lines or all(l.split(" ", 1)[0] != HOST for l in lines):
-            text = "\n".join(lines if me in lines else [*lines, me]) + "\n"
-            if text != old:  # the store may be synced: write only on a change
-                home.mkdir(parents=True, exist_ok=True)
-                mark.write_text(text)
-            return home
-        n += 1
+def rules_save(q: dict) -> dict:
+    """Save a project's rules for its agent tabs; empty text writes them again from the AGENTS.md prompt."""
+    slug, text = str(q.get("slug", "")), str(q.get("text", ""))
+    if slug not in PROJECTS:
+        return toast("err", f"unknown project: {slug}")
+    if text.strip():
+        rules(slug).write_text(text.rstrip() + "\n")
+        return toast("ok", f"Saved the rules of {PROJECTS[slug].name}", str(rules(slug)), reload=True)
+    rules(slug).unlink(missing_ok=True)
+    init_rules(slug)
+    return toast("ok", f"Rules of {PROJECTS[slug].name} written again" if rules(slug).exists() else f"Rules of {PROJECTS[slug].name} removed",
+                 "New agent tabs get them.", reload=True)
 
 
-def link_store(project: str) -> None:
-    """Link a project's task, doc and repo folders to the store, so every path still works.
-
-    Missing folders are linked. A link into another store home (the store changed) is moved over with its folder,
-    unless the new store has that folder already (the other machine's copy wins; the old one stays). Real folders and
-    links made by hand are left alone."""
-    if not store():
-        return
-    home, root = None, PROJECTS[project]
-    for d in (TASKS, DOCS, REPO_DIR):
-        p = root / d
-        if p.is_symlink():
-            old = Path(os.readlink(p))
-            if not (old.parent / ".workspace").is_file():
-                continue
-            home = home or store_home(root)
-            if old.parent.resolve() == home.resolve():
-                continue
-            shared = home / Path(d).name
-            if old.exists() and not shared.exists():
-                shutil.move(old, shared)
-            elif old.exists():
-                print(f"store: {shared} exists, {old} left as it is")
-            p.unlink()
-        elif p.exists():
+def move_home(old: Path, new: Path) -> None:
+    """Move what a store folder holds into another; what the new one has already wins (the old copy stays)."""
+    for f in list(old.iterdir()) if old.is_dir() and old != new else ():
+        if f.name == ".workspace":
             continue
-        home = home or store_home(root)
-        shared = home / Path(d).name
-        shared.mkdir(exist_ok=True)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.symlink_to(shared, target_is_directory=True)
+        if (new / f.name).exists() or (new / f.name).is_symlink():
+            print(f"store: {new / f.name} exists, {f} left as it is")
+            continue
+        new.mkdir(parents=True, exist_ok=True)
+        shutil.move(f, new / f.name)
+
+
+def take_old(project: str) -> None:
+    """Move what an older dashboard kept in <project>/.dashboard (tasks, docs, repos, AGENTS.md, links to the store,
+    and any other file) into the project's store folder, then drop the folder."""
+    old, to = PROJECTS[project] / OLD_DIR, home(project)
+    for name, new in (("tasks", TASKS), ("docs", DOCS), ("repos", REPO_DIR), ("AGENTS.md", "AGENTS.md")):
+        p, new = old / name, to / new
+        new.parent.mkdir(parents=True, exist_ok=True)
+        if p.is_symlink():
+            target = Path(os.readlink(p))
+            target = target if target.is_absolute() else p.parent / target
+            p.unlink()
+            if target.exists() and not new.exists() and target.resolve() != new.resolve():
+                shutil.move(target, new)
+        elif p.exists() and not new.exists():
+            shutil.move(p, new)
+        elif p.exists():
+            print(f"store: {new} exists, {p} left as it is")
+    for p in list(old.iterdir()) if old.is_dir() else ():  # the rest (boards.json, state.json, ...) as it is
+        if (to / p.name).exists() or (to / p.name).is_symlink():
+            print(f"store: {to / p.name} exists, {p} left as it is")
+        else:
+            shutil.move(p, to / p.name)
+    try:
+        old.rmdir()
+    except OSError:
+        pass
 
 
 def store_info() -> dict:
-    """The store saved in Settings ("" = none), the one in the config, and the folder each open project's tasks are in."""
-    homes = {}
-    for project, root in list(PROJECTS.items()):
-        tasks = root / TASKS
-        homes[project] = str(tasks.resolve().parent) if tasks.is_symlink() else ""
-    return {"store": saved_store(), "conf": STORE, "homes": homes}
+    """The store saved in Settings ("" = none), the one in the config, and each open project's folder in the store."""
+    return {"store": saved_store(), "conf": core.STORE, "homes": {project: str(home(project)) for project in list(PROJECTS)}}
 
 
 def save_store(q: dict) -> dict:
     """Save the store folder from Settings ("" = back to [work] store) and move the open projects' folders there."""
-    path = str(q.get("store", "")).strip()
-    if path and not Path(path).expanduser().is_absolute():
+    path_ = str(q.get("store", "")).strip()
+    if path_ and not Path(path_).expanduser().is_absolute():
         return toast("err", "Storage not saved", "a full path, like ~/Sync/dashboard")
-    if path:
-        SAVED.parent.mkdir(parents=True, exist_ok=True)
-        SAVED.write_text(json.dumps({"store": path}, indent=2) + "\n")
+    olds = {project: home(project) for project in list(PROJECTS)}
+    if path_:
+        core.SAVED.parent.mkdir(parents=True, exist_ok=True)
+        core.SAVED.write_text(json.dumps({"store": path_}, indent=2) + "\n")
     else:
-        SAVED.unlink(missing_ok=True)
+        core.SAVED.unlink(missing_ok=True)
+    HOMES.clear()
     try:
-        for project in list(PROJECTS):
-            link_store(project)
+        for project, old in olds.items():
+            move_home(old, home(project))
     except OSError as e:
         return toast("err", "Storage saved, folders not moved", str(e))
     return toast("ok", "Storage saved", "The open projects use it now; closed ones when they open next.")
 
 
 def project_open(project: str) -> None:
-    """Link the project's folders to the shared store, then write its rules."""
-    link_store(project)
+    """Take over the project's old .dashboard folder, then write its rules."""
+    take_old(project)
     init_rules(project)
 
 
@@ -780,6 +771,7 @@ GET = {
     "/kb/file": lambda q: doc_file(q.get("path", [""])[0]),
     "/api/side": lambda q: side_info(),
     "/api/store": lambda q: store_info(),
+    "/prompts": lambda q: prompts_info(),
 }
 POST = {
     "/item/check": lambda q: item_check(
@@ -802,5 +794,7 @@ POST = {
     "/kb/remove": lambda q: doc_remove(q.get("path", "")),
     "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
     "/store": save_store,
+    "/prompts": prompt_save,
+    "/rules": rules_save,
 }
 check = items_json

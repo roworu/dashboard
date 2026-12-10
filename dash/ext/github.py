@@ -8,6 +8,7 @@ from dash.core import (
     Source,
     Target,
     agent,
+    prompt,
     ago,
     cached,
     conf,
@@ -26,11 +27,6 @@ ORG = CONF.get("org", "")  # limits the PR block to one org, and is the owner of
 PR_RE = re.compile(r"(?:([\w.-]+)/)?([\w.-]+)#(\d+)")  # [owner/]repo#n
 USER = CONF.get("user", "")  # expected gh login; warn when gh uses another account
 HIDDEN = "pr_hidden"  # state.json key: PRs hidden from "Involving me" (an old approval keeps a PR there for good)
-PROMPT = (
-    "PR {owner}/{repo}#{n}: read it with `gh pr view {n} --repo {owner}/{repo} --comments` and "
-    "`gh pr diff {n} --repo {owner}/{repo}`. Summarize what it changes, its review and CI status and the open "
-    "comments, then wait: I want to review or discuss it. Do not post anything to GitHub without asking."
-)
 
 
 def pr_info(name: str) -> dict:
@@ -205,7 +201,7 @@ def pr_target(name: str) -> Target:
     except ValueError:
         cwd = None
     full = repo if owner == ORG else f"{owner}/{repo}"  # tab title; the PR bar reads it back (pr-<full>-<n>)
-    return Target(cwd, f"{full}#{n}", PROMPT.format(owner=owner, repo=repo, n=n), name=f"pr-{full}-{n}")
+    return Target(cwd, f"{full}#{n}", prompt("pr.md", owner=owner, repo=repo, n=n), name=f"pr-{full}-{n}")
 
 
 def pr_parts(name: str) -> tuple[str, str, str] | None:

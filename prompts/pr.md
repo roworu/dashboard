@@ -1,0 +1,1 @@
+PR $owner/$repo#$n: read it with `gh pr view $n --repo $owner/$repo --comments` and `gh pr diff $n --repo $owner/$repo`. Summarize what it changes, its review and CI status and the open comments, then wait: I want to review or discuss it. Do not post anything to GitHub without asking.

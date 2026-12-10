@@ -23,22 +23,24 @@ reachable from any terminal when the page fails (detach with Ctrl+b d). Ctrl+C s
 in tmux and come back on the next start.
 
 The page has a bar on top and a column on the left, and shows one view or tab at a time. The bar holds the views (Repos,
-PRs, Tasks, Pages, Links, MCP; extensions add more), Refresh and Settings; the views show every open project. The left
-column lists the open projects, each with its tabs under it; it scrolls with the mouse wheel. Click a project's name to
+PRs, Tasks, Pages, Links, MCP; extensions add more), a search box (views, tabs and the text of their chats, repos, PRs,
+tasks and pages) and Settings; the views show every open project. The button on the left folds the left column to a
+rail of tab icons with their status dots. The left column lists the open projects, each with its tabs under it; it scrolls with the mouse wheel. Click a project's name to
 fold or unfold it (kept in the browser); its header has buttons for a new agent and shell tab, and its ⋯ menu adds VS
 Code, Close (ends its tabs, editors and hides it) and Remove (also takes it off the list; its files stay). "Open project"
-at the bottom opens a folder as a project, or reopens a closed one. A tab shows its state (working, needs you), and the
+at the bottom opens the system's folder picker (macOS, zenity, kdialog, or the desktop portal over gdbus; without one it
+asks for a path) and opens the folder as a project, or reopens a closed one. A tab shows its state (working, needs you), and the
 favicon gets a dot when a tab needs you. The × on a tab closes it; right-click a tab to pin or rename it. Ctrl+Alt+1..9
 (Option+1..9 on a Mac) opens the Nth tab. An agent tab has Tasks and Notes switches at its right edge: they open a side
 panel with the tasks or knowledge base pages of its repo or project. Settings has two panes, like macOS and KDE Plasma
 settings: the sections on the left (AI agent, Appearance with the theme: System, Light or Dark, Terminal, VS Code,
-Storage, About with the dashboard version, Update, Restart and the keys), the picked one on the right, its rows in
+Storage, Prompts, About with the dashboard version, Update, Restart and the keys), the picked one on the right, its rows in
 rounded groups. Page settings, and the picked section, are kept in the browser.
 
 One server on port 8765 (`DASHBOARD_PORT` moves it) serves every project. The list of projects is
 `~/.config/dashboard/projects.json` (path, slug, open); the first start takes over the old `workspaces.json` list. A
 project's slug is its folder name (`-2`, `-3` when taken); paths of its tasks and pages in the page and the API start
-with it (`myproject/.dashboard/tasks/...`). Each project's tabs run on their own tmux socket, `dashboard-<slug>`, so
+with it (`myproject/tasks/...`, a path in its store folder). Each project's tabs run on their own tmux socket, `dashboard-<slug>`, so
 closing one ends only its tabs. Ctrl+C or SIGTERM stops the server and keeps every tab. Logs of earlier versions were
 in `~/.local/state/dashboard/`.
 
@@ -53,24 +55,39 @@ Later wins; tables merge, lists are replaced. Every project shares it:
 1. `defaults.toml` in this repository: every key, with comments
 2. `~/.config/dashboard/config.toml`: yours (org, links, ...); `~/.config/dashboard/icons/` holds link favicons
 
-`<project>/.dashboard/` holds `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
-its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload; all three are symlinks into one shared store, `[work] store` or Settings → Storage, default `~/Notes/dashboard/<project folder name>/`; a folder that does not exist yet is created there and linked; a changed store moves the linked folders along; move real folders by hand; put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number) and `AGENTS.md` (below). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
+Nothing of the dashboard goes into a project's folder. Its data lives in its store folder, `<store>/<project folder name>/`
+(`[work] store` or Settings → Storage, default `~/Notes/dashboard`; `""` = `~/.config/dashboard/store`): `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
+its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload) and `AGENTS.md` (below). A changed store moves the open projects' folders along. Put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number. A project an older version set up has `<project>/.dashboard/` (folders or links into the store): on open its tasks, docs, repos and `AGENTS.md` move into the store folder, and the folder goes when nothing else is in it. The store also holds the prompts edited in Settings (`prompts/`) and the links added in the page (`links.json`). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
 
-When it opens, a project that is not a git repo and has no `AGENTS.md`, `CLAUDE.md` or `.dashboard/AGENTS.md` gets
-`.dashboard/AGENTS.md` from `templates/AGENTS.md` (rules for any model or harness: scope, minimal changes, read-only repos,
+When it opens, a project that is not a git repo and has no `AGENTS.md` or `CLAUDE.md` (and no rules yet) gets
+`AGENTS.md` in its store folder from the `AGENTS.md` prompt (rules for any model or harness: scope, minimal changes, read-only repos,
 tasks and the knowledge base, the dashboard config). Agent tabs get the dashboard's MCP server (`dashboard.py --mcp <project folder>`, `dash/mcp.py`, actions in `dash/notes.py`:
 claude through `--mcp-config`, pi through `templates/pi-mcp.ts`; for that run only, your own MCP config is not changed). Its
 tools write tasks and pages in the same format the Tasks board and Knowledge base page use, and `check` with `fix` repairs
-dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the project) and links from `home`. It is the project's own after that and is never overwritten. It stays
+dates, status lines, missing task numbers (`id:`, like a ticket number: unique in the project) and links from `home`. It is the project's own after that and is never overwritten (Settings → Prompts edits it). It stays
 out of the folder, so agent tabs get it in their system prompt (claude `--append-system-prompt-file`, pi
 `--append-system-prompt`); agents started outside the dashboard do not see it.
+
+## Prompts
+
+The texts agent tabs get are files in `prompts/` of this repository: `AGENTS.md` (the rules a new project gets; `$name`,
+`$home` and other `$words` are filled in), `task.md`, `doc.md` and `pr.md` (the first message of a task's, a page's and a
+PR's agent tab). Settings → Prompts edits them; an edited one is saved in `<store>/prompts/` and wins over the file here
+(Default removes it). The same section edits each open project's `AGENTS.md` in its store folder.
+
+## Links
+
+The Links view shows `[links] items` from the config, then the links added in the page (Add link; × removes one), kept in
+`<store>/links.json`.
 
 ## Extensions
 
 Each feature is a Python file in `dash/ext/` with its CSS and JS in `web/<name>.css` and `web/<name>.js`, enabled by the
 `extensions` list. Agents are extensions too (`claude`, `pi`): each defines a `core.Agent`, and Settings → AI agent picks
 the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`);
-the MCP view shows them. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
+the MCP view shows them, sorted, with each one's state and command; it shows the last lists at once (kept in
+`~/.local/state/dashboard/mcp.json`) and asks the agents again in the background when they are 5 minutes old, or on
+Check now. `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
 hooks, self-reload) and `dash/page.py` (fills `web/index.html` with the page constants, vendor scripts and the files of
 `web/`: `page.css`, `page.js`, the extensions' files, `end.js`). A change in `dash/` restarts the server; a change in
 `web/` only reloads open pages. `web/API.md` lists the routes, view data and events the page uses. To try a UI copy

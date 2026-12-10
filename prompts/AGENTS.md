@@ -53,8 +53,8 @@ A wiki: one page per topic, always current. It holds what stays true and is not 
 ## The dashboard
 
 - Config: `~/.config/dashboard/config.toml`, shared by every project. Every key, with comments: `$defaults`. The page reloads itself when a config file changes. Edit the config only when asked.
-- `.dashboard/` also holds the tasks above, each repo's tasks and pages (`repos/`) and `boards.json` (panel layout). The page writes it: don't edit it.
+- Tasks and pages live outside this folder, in the dashboard's store: `$home` (`tasks/`, `docs/`, and each repo's in `repos/<repo>/`). Nothing of the dashboard belongs in this folder.
 - The dashboard's code is in its own repository (`$code`), not here. Don't change it from this project.
 - Tabs run in tmux and survive restarts. Don't kill tmux sessions or the dashboard server.
 
-The dashboard wrote this file once and never overwrites it. Add this project's own facts here (team, systems, links, where things are).
+The dashboard wrote this file (`$rules`) once and never overwrites it; Settings → Prompts edits it. Add this project's own facts there (team, systems, links, where things are).

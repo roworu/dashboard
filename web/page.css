@@ -32,13 +32,26 @@ a:hover{text-decoration:underline}
 #bar>button .ic,#bar .upd>button .ic{margin:0}
 #bar .search{display:flex;align-items:center;height:30px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border);border-radius:var(--r);
   background:var(--surface);color:var(--muted)}
-#bar .search input{border:0;background:none;padding:0;width:180px;outline:0}#bar .search:focus-within{border-color:var(--accent)}
+#bar .search input{appearance:none;border:0;border-radius:0;background:none;padding:0;width:180px;height:28px;outline:0;box-shadow:none}
+#bar .search input:focus{box-shadow:none;outline:0}#bar .search:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 #bar .upd{justify-self:end}#bar .upd .dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 #bar .pop{position:fixed;top:36px;right:8px;z-index:9;max-width:220px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);
   border-radius:var(--R);box-shadow:var(--pop);font-size:12px;white-space:normal;visibility:hidden;opacity:0;transition:visibility 0s .4s,opacity .1s .3s}
 #bar .upd:hover .pop,#bar .upd:focus-within .pop{visibility:visible;opacity:1;transition-delay:0s}  /* hides after a moment: time to reach its buttons */
 #bar .pop .dim{margin-top:2px;overflow-wrap:anywhere}
-body.notabs #tabs{display:none}body.notabs #main{margin-left:0}
+/* folded column: a rail of tab icons with their status dots; a project shows its initials (click: fold it) */
+body.notabs #tabs{width:52px;padding:8px 6px;overflow-x:hidden}body.notabs #main{margin-left:52px}
+body.notabs #tabs :is(.pn,.pb,.count,.pe,.tname,.tclose,.tpin,.pf){display:none}
+#tabs .pi{display:none}body.notabs #tabs .pi{display:block;flex:1;text-align:center;font-weight:700;font-size:11px}
+body.notabs #tabs .ph{padding:0;justify-content:center}
+body.notabs #tabs .proj.fold .pi{opacity:.6}
+body.notabs #tabs a.tab{position:relative;justify-content:center;padding:0}
+body.notabs #tabs a.tab .ic{margin:0;width:16px;height:16px}
+body.notabs #tabs a.tab .tdot{position:absolute;top:4px;right:6px;margin:0;width:7px;height:7px}
+body.notabs #tabs a.tab.pin::after{content:"";position:absolute;left:3px;top:8px;bottom:8px;width:2px;border-radius:1px;background:var(--muted)}
+body.notabs #tabs button.padd,body.notabs #tabs .tacts button{justify-content:center;padding:0;font-size:0}
+body.notabs #tabs button.padd .ic{margin:0;width:16px;height:16px}
+body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.1}
 #tabs{position:fixed;left:0;top:44px;bottom:0;width:200px;box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px;
   background:var(--bg);border-right:1px solid var(--border)}
 #tabs a.tab{min-width:0;padding:0 6px 0 10px}
@@ -96,7 +109,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 #menu .dim{margin-left:6px}
 #menu.found{max-height:70vh;overflow:auto;width:420px;max-width:90vw}#menu.found button{min-width:0}#menu .sempty{margin:6px 8px}
 #menu.found .dim{margin-left:auto;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.porow{display:flex;gap:6px;padding:4px;min-width:300px}.porow input{flex:1}
 .orow{display:flex;align-items:center;gap:10px;padding:6px 8px;max-width:420px}
 .orow span{display:flex;flex-direction:column;flex:1;min-width:0}
 .orow small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

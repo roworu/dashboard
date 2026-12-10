@@ -220,12 +220,13 @@ class ClaudeInfoTest(PageTest):
         )
         self.page.click("#bar a[data-v=mcp]")
         self.page.evaluate("draw(true)")
-        row = self.page.locator("#view .row", has_text="Claude")
-        expect(row.locator(".badge.ok", has_text="Gmail")).to_be_visible(
-            timeout=WAIT
-        )  # "claude.ai " is cut
-        expect(row.locator(".badge.ok", has_text="fs")).to_be_visible()
-        expect(row.locator(".badge.dim", has_text="jira")).to_be_visible()
+        rows = self.page.locator("#view .group.mcp .srow")
+        expect(rows.locator(".mname")).to_have_text(["fs", "jira", "Gmail"], timeout=WAIT)  # sorted, claude.ai ones last; "claude.ai " is cut
+        expect(rows.filter(has_text="Gmail").locator(".badge.ok")).to_have_text("connected")
+        expect(rows.filter(has_text="Gmail").locator("small")).to_have_text("claude.ai")
+        expect(rows.filter(has_text="fs").locator("small")).to_have_text("npx -y mcp-fs")
+        expect(rows.filter(has_text="jira").locator(".badge.bad")).to_have_text("Failed to connect")
+        expect(self.page.locator("#view h3.mcph", has_text="Claude")).to_contain_text("2 connected · 1 failed")
 
     def account(self, auth: str):
         """The Settings view with this `claude auth status` answer."""
@@ -437,7 +438,7 @@ def plain_dashboard(name: str) -> tuple[subprocess.Popen, str, Path]:
     """A dashboard whose PATH has no tmux, so its tabs are plain PTYs; returns the process, its URL and its log."""
     root = TMP / name
     home, ws, pbin = root / "home", root / "ws", root / "bin"
-    for d in (home, ws / ".dashboard", pbin):
+    for d in (home, ws, pbin):
         d.mkdir(parents=True, exist_ok=True)
     for tool in (
         "bash",

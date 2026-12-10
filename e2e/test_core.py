@@ -100,7 +100,8 @@ class Dash:
             self.home / ".config" / "dashboard" / "config.toml",
             config + f'[terminals]\ntmux_socket = "{self.sock}"\n' + TIMING,
         )
-        (ws / ".dashboard").mkdir(parents=True, exist_ok=True)
+        ws.mkdir(parents=True, exist_ok=True)
+        self.data = self.home / "Notes" / "dashboard" / re.sub(r"[^a-z0-9]+", "-", ws.name.lower()).strip("-")  # its store folder
         self.port = port or free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.env = {
@@ -368,7 +369,7 @@ class ProcessTest(OwnDashTest):
         d = self.dash(config='extensions = ["work"]\n')
         page = self.open(d)
         self.assertIsNone(page.evaluate("AGENT"))
-        task = d.ws / ".dashboard" / "tasks" / "open" / "2026-12-01_solo.md"
+        task = d.data / "tasks" / "open" / "2026-12-01_solo.md"
         write(task, "# Solo task\n\n- [ ] a\n")
         page.reload()
         page.click("#bar a[data-v=tasks]")
@@ -383,19 +384,16 @@ class StoreTest(OwnDashTest):
 
     def test_same_name_gets_own_store(self) -> None:
         main = HOME / "Notes" / "dashboard" / "ws"
-        self.assertEqual((WS / ".dashboard" / "tasks").resolve(), main / "tasks")
-        d = self.dash("ws", config=f'[work]\nstore = "{HOME / "Notes" / "dashboard"}"\n')  # the shared server's store
-        home = (d.ws / ".dashboard" / "tasks").resolve().parent
+        self.assertEqual((main / ".workspace").read_text().strip(), f"{socket.gethostname()} {WS}")
+        self.assertFalse((WS / ".dashboard").exists())  # nothing of the dashboard in the project folder
+        store = HOME / "Notes" / "dashboard"
+        before = set(store.iterdir())
+        d = self.dash("ws", config=f'[work]\nstore = "{store}"\n')  # the shared server's store
+        (home,) = set(store.iterdir()) - before
         self.addCleanup(subprocess.run, ["rm", "-rf", str(home)], check=False)
-        self.assertNotEqual(home, main)
         self.assertRegex(home.name, r"^ws-\d+$")
         self.assertEqual((home / ".workspace").read_text().strip(), f"{socket.gethostname()} {d.ws}")
+        self.assertTrue((home / "AGENTS.md").is_file())
         d.stop()
-        for x in (
-            "tasks",
-            "docs",
-            "repos",
-        ):  # links gone: the next start finds its own store folder again
-            (d.ws / ".dashboard" / x).unlink()
-        d.start()
-        self.assertEqual((d.ws / ".dashboard" / "tasks").resolve().parent, home)
+        d.start()  # the next start finds its own store folder again
+        self.assertEqual(set(store.iterdir()) - before, {home})

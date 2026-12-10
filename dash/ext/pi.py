@@ -31,8 +31,8 @@ def mcp_servers() -> list[dict] | str:
         servers = None
     if servers is None:
         return raw if "No MCP servers" not in raw else []
-    return [{"name": s["name"], "ok": s.get("state") == "connected",
-             "detail": s.get("error") or f"{s.get('state')}, {len(s.get('tools', []))} tools ({s.get('scope')})"} for s in servers]
+    return [{"name": s["name"], "st": "ok" if s.get("state") == "connected" else "bad", "detail": s.get("error") or str(s.get("state")),
+             "where": f"{len(s.get('tools', []))} tools · {s.get('scope')}"} for s in servers]
 
 
 AGENT.mcp = mcp_servers

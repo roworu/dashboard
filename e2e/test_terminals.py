@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 
-from e2e import HOME, TMP, WS, PageTest, expect, tmux
+from e2e import DATA, HOME, TMP, PageTest, expect, tmux
 
 # The xterm buffer as text; wrapped rows are joined (long agent command lines wrap).
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
@@ -168,7 +168,7 @@ class AgentTabTest(TermTest):
 
     def test_args(self) -> None:
         """The agent gets the rules file and its name; without the file, no rules argument."""
-        rules = WS / ".dashboard" / "AGENTS.md"
+        rules = DATA / "AGENTS.md"
         self.assertTrue(rules.exists())  # written by work.start on the first run
         tid = self.open_new("agent")
         self.wait_screen(tid, "fake-agent")

@@ -31,14 +31,18 @@ AGENT = Agent(
 
 
 def mcp_servers() -> list[dict] | str:
-    """MCP servers from `claude mcp list` ("name: command args - ✓ Connected"), or its output if none parse."""
+    """MCP servers from `claude mcp list` ("name: command args - ✓ Connected"), or its output if none parse.
+    st: ok, auth (needs a login) or bad; where: its command or address, or "claude.ai" for a connector of the account."""
     code, raw = run(["claude", "mcp", "list"], timeout=90)
     out = []
     for l in raw.splitlines():
         head, sep, state = l.rpartition(" - ")
-        name, colon, _ = head.partition(": ")
+        name, colon, where = head.partition(": ")
         if sep and colon:
-            out.append({"name": name.removeprefix("claude.ai "), "ok": "Connected" in state, "detail": state})
+            st = "ok" if "Connected" in state else "auth" if "auth" in state.lower() else "bad"
+            web = name.startswith("claude.ai ")
+            out.append({"name": name.removeprefix("claude.ai "), "st": st, "detail": state.lstrip("✓✗!⚠ ").strip(),
+                        "where": "claude.ai" if web else where.strip()})
     return out if out or (code == 0 and "No MCP servers" in raw) else raw
 
 

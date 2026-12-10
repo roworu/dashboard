@@ -1,14 +1,29 @@
-// MCP view: {agents: [{label, dashboard?, servers: [{name, ok, detail}] or error}]} (ai.mcp_servers). Settings: the agent cards, its dashboard
+// MCP view: {at, checking, agents: [{name, label, dashboard?, servers: [{name, st, detail, where}] or error}]} (ai.mcp_servers). Settings: the agent cards, its dashboard
 // tools, the Claude account or the local model server (start, stop, preset, command, presets, pi options), from /ai/status.
 PATHS.mcp = 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z';
-VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw: d => head(ic('mcp') + 'MCP servers')
-  + d.agents.map(a => `<div class=row><div class=main><div class=top><b class=name>${esc(a.label)}</b>`
-    + (a.dashboard === undefined ? '' : `<span class="badge own${a.dashboard ? '' : ' off'}" title="${a.dashboard
-      ? 'built in: the dashboard adds it to each new agent tab (tasks, pages, search); turn it off in Settings'
-      : 'built in, off for this agent: turn it on in Settings'}">${ic('spark')}dashboard · built in${a.dashboard ? '' : ' · off'}</span><span class=sep></span>`)
-    + (a.error !== undefined ? `</div><pre class=err>${esc(a.error)}</pre>`
-      : (a.servers.map(s => badge(s.ok ? 'ok' : 'dim', (s.ok ? '● ' : '○ ') + esc(s.name), s.detail)).join('') || '<span class=dim>none</span>') + '</div>')
-    + '</div></div>').join('')});
+// The last lists show at once; while the server checks them again (checking), the view asks again every 1.5 s.
+const MCP_ST = {ok: ['ok', 'connected'], auth: ['warn', 'needs login'], bad: ['bad', 'failed']};
+const since = t => { const s = Math.round(Date.now() / 1000 - t); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw: d => {
+  if (d.checking) setTimeout(() => { if (view === 'mcp') draw(); }, 1500);
+  return head(ic('mcp') + 'MCP servers', (d.checking ? 'checking…' : d.at ? 'checked ' + since(d.at) : '')
+    + ` <button data-mcpcheck${d.checking ? ' disabled' : ''} title="ask the agents again (slow: they connect to each server)">${ic('refresh')}Check now</button>`)
+  + d.agents.map(a => {
+    const ss = (a.servers || []).slice().sort((x, y) => (x.where === 'claude.ai') - (y.where === 'claude.ai') || x.name.localeCompare(y.name, undefined, {sensitivity: 'base'}));
+    const n = st => ss.filter(s => s.st === st).length;
+    const sum = a.servers ? [[n('ok'), 'connected'], [n('auth'), 'need login'], [n('bad'), 'failed']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ') || 'none' : '';
+    return `<h3 class=mcph>${esc(a.label)}<span class=dim>${esc(sum)}</span>`
+      + (a.dashboard === undefined ? '' : `<span class="badge own${a.dashboard ? '' : ' off'}" title="${a.dashboard
+        ? 'built in: the dashboard adds it to each new agent tab (tasks, pages, search); turn it off in Settings'
+        : 'built in, off for this agent: turn it on in Settings'}">${ic('spark')}dashboard · built in${a.dashboard ? '' : ' · off'}</span>`) + '</h3>'
+      + (a.error !== undefined ? `<pre class=err>${esc(a.error)}</pre>` : !a.servers ? '<p class=dim>checking…</p>' : !ss.length ? '' : '<div class="group mcp">' + ss.map(s => {
+        const [cls, word] = MCP_ST[s.st] || MCP_ST.bad;
+        return `<div class=srow title="${esc(s.detail)}"><span class=rh><span class=mname><i class="dot ${cls}"></i>${esc(s.name)}</span>`
+          + `<small class=dim>${esc(s.where)}</small></span>${badge(cls, esc(s.st === 'bad' && s.detail ? s.detail : word))}</div>`;
+      }).join('') + '</div>');
+  }).join('');
+}});
+$('#view').addEventListener('click', e => { if (e.target.closest('[data-mcpcheck]')) draw(true); });
 
 let aiTerm = null, aiD = null;  // the server's output tab: not in the bar until you open it
 TERM_ADD.push((t, m) => { if (m.tag === 'ai:server') { t.hide = true; aiTerm = m.id; } });

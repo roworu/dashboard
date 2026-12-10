@@ -31,6 +31,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 SRC = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
 HOME, WS, BIN, CODE = TMP / "home", TMP / "ws", TMP / "bin", TMP / "code"
+DATA = HOME / "Notes" / "dashboard" / "ws"  # the project's folder in the store: its tasks, pages and AGENTS.md
 shutil.copytree(SRC, CODE, symlinks=True, ignore=shutil.ignore_patterns("tests", "e2e", "assets", "__pycache__", ".*cache", ".coverage"))
 if (SRC / "assets").exists():
     (CODE / "assets").symlink_to(SRC / "assets")  # fonts: big, read only
@@ -53,6 +54,8 @@ while IFS= read -r l; do
 done
 """
 FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
+PICK = TMP / "pick"  # the folder the fake folder picker (zenity) answers; none: cancelled
+FAKE_PICK = f"#!/bin/sh\n[ -s '{PICK}' ] || exit 1\ncat '{PICK}'\n"
 PY_COV = TMP / "pycov"
 TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\nsession_stop = 1\nserver_stop = 3\noutside_every = 0.5\n"  # short waits: see defaults.toml
 
@@ -121,6 +124,7 @@ for _n in ("claude", "pi"):  # written once: a test's fake() set before the firs
     write(BIN / _n, FAKE_AGENT, exe=True)
 for _n in ("gh", "docker", "podman"):
     write(BIN / _n, FAKE_FAIL, exe=True)
+write(BIN / "zenity", FAKE_PICK, exe=True)  # never the real picker
 
 
 def tmux(*args: str) -> subprocess.CompletedProcess:
@@ -134,7 +138,7 @@ class Server:
     def __init__(self) -> None:
         # [ai] port: never a real model server on this machine
         write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n' + TIMING)
-        (WS / ".dashboard").mkdir(parents=True, exist_ok=True)
+        write(WS / "README.md", "e2e project\n")  # not empty: VS Code checks the folder mount on a folder with files
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         env = {**os.environ, "HOME": str(HOME), "XDG_CONFIG_HOME": str(HOME / ".config"),
@@ -277,4 +281,4 @@ class PageTest(unittest.TestCase):
         return self.page.evaluate("([p, b]) => post(p, b)", [path, body or {}])
 
 
-__all__ = ["BIN", "CODE", "FAKE_AGENT", "free_port", "HOME", "SRC", "TMP", "WS", "browser", "fake", "python", "PageTest", "expect", "server", "tmux", "track", "write"]
+__all__ = ["PICK", "BIN", "CODE", "FAKE_AGENT", "free_port", "HOME", "SRC", "TMP", "WS", "browser", "fake", "python", "PageTest", "expect", "server", "tmux", "track", "write"]

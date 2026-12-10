@@ -6,10 +6,10 @@ from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PwTimeout
 
-from e2e import HOME, WS, PageTest, expect
+from e2e import DATA, HOME, WS, PageTest, expect
 from e2e.test_tasks import agent_screen, until
 
-DOCS = WS / ".dashboard" / "docs"
+DOCS = DATA / "docs"
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
@@ -73,7 +73,7 @@ class PagesTest(KbTest):
         ).to_be_visible()
         expect(self.reader.locator("[data-edit]")).to_be_visible()
         self.reader.locator(".doc a[data-doc]", has_text=pb.stem).click()
-        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(WS).as_posix())
+        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(DATA).as_posix())
         expect(self.reader).to_contain_text(f"About {b}.")
 
     def test_secret_hidden(self) -> None:
@@ -95,7 +95,7 @@ class PagesTest(KbTest):
         t = self.doc(
             f"2026-12-01_kbt-{uuid.uuid4().hex[:6]}.md",
             f"# KB link task\n\nsee [[{pb.stem}]]\n",
-            WS / ".dashboard" / "tasks" / "open",
+            DATA / "tasks" / "open",
         )
         self.page.click("#bar a[data-v=tasks]")
         self.page.evaluate("draw(true)")
@@ -103,7 +103,7 @@ class PagesTest(KbTest):
         card.locator("summary").click()
         card.locator("a[data-doc]").click()
         expect(self.page.locator("#bar a[data-v=pages]")).to_have_class("on")
-        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(WS).as_posix())
+        expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(DATA).as_posix())
         self.assertTrue(t.exists())
 
 
@@ -194,7 +194,7 @@ class FilesTest(KbTest):
         )
         self.pick(f"blob-{tag}.bin")
         expect(self.reader.locator("a", has_text="open the file")).to_be_visible()
-        for path in ("ws/.dashboard/docs/no-such-file.md", "../etc/passwd", ".dashboard/docs/no-such-file.md"):
+        for path in ("ws/docs/no-such-file.md", "../etc/passwd", "docs/no-such-file.md"):
             self.assertEqual(
                 self.page.evaluate(
                     "p => fetch('/kb/file?path=' + p).then(r => r.text())", path
@@ -238,7 +238,7 @@ class SpacesTest(KbTest):
         subprocess.run(["git", "init", "-q", str(WS / self.repo)], check=True)
         self.addCleanup(shutil.rmtree, WS / self.repo, ignore_errors=True)
         self.addCleanup(
-            shutil.rmtree, WS / ".dashboard" / "repos" / self.repo, ignore_errors=True
+            shutil.rmtree, DATA / "repos" / self.repo, ignore_errors=True
         )
         super().setUp()
         self.addCleanup(
@@ -246,7 +246,7 @@ class SpacesTest(KbTest):
         )
 
     def test_repo_space(self) -> None:
-        _, mine = self.page_doc(folder=WS / ".dashboard" / "repos" / self.repo / "docs")
+        _, mine = self.page_doc(folder=DATA / "repos" / self.repo / "docs")
         self.open_kb()
         expect(
             self.page.locator("#view nav.toc h4", has_text=self.repo)
@@ -259,8 +259,7 @@ class SpacesTest(KbTest):
         self.page.click("#view [data-ed=cancel]")
         self.assertTrue(
             (
-                WS
-                / ".dashboard"
+                DATA
                 / "repos"
                 / self.repo
                 / "docs"
