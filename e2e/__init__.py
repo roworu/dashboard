@@ -3,12 +3,12 @@
 One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket prefix and fake
 claude / pi / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
 Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
-Run: e2e/run.sh (the files in parallel), or uv run --no-project --with playwright python -m unittest discover -s e2e -t .
-(once: uv run --no-project --with playwright python -m playwright install chromium)
+Run: e2e/run.sh (the files in parallel; it makes .venv here with Playwright and Chromium), or after it:
+PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright .venv/bin/python -m unittest discover -s e2e -t .
 E2E_JS_COVERAGE=1 also measures which lines of the page's own JS ran (block coverage over all tests) and writes
 the lines that never ran to e2e-js-coverage.txt. Coverage is taken when the browser context closes: call track()
 before registering ctx.close, and lines that ran just before a page reload or navigation are lost (they show as
-not run). E2E_PY_COVERAGE=1 (add `--with coverage`) runs the servers under
+not run). E2E_PY_COVERAGE=1 (after `uv pip install --python .venv coverage`) runs the servers under
 coverage.py (branches) and writes their report to e2e-py-coverage.txt.
 Tests change what a tool answers with fake(name, script); the fakes are scripts in BIN, first on the servers' PATH."""
 

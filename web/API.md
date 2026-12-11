@@ -37,7 +37,7 @@ without touching Python. Field lists marked "see" are long: the named function i
 | `GET /vendor/<path>` | static files listed in an extension's `STATIC` |
 | `GET /data?src=<id>[&fresh=1]` | data of one view (see View data) |
 | `POST /reload` | restart the server on the current code |
-| `POST /update` | `git pull --ff-only` of the dashboard code |
+| `POST /update` | `git fetch`, then `git merge --ff-only @{u}` of the dashboard code |
 | `GET /projects` | `[{slug, name, path, short, open, exists}]` (projects.listing) |
 | `POST /projects/open` `{path}` or `{slug}` | add a folder or reopen a project: `{project}` |
 | `POST /projects/pick` | open the folder chosen in the system's folder picker: as `/projects/open`, `{}` if cancelled, `{nopicker: true}` if there is none |
@@ -78,7 +78,7 @@ answer may be `{error}`.
 | `GET /prinfo?pr=<owner/repo#n>[&fresh]` | PR bar: `{title (HTML), url, state, author, head, base, review, add, del, files, updated, checks, html}` or `{error}` |
 | `GET /prsearch?q=` | `{prs: [PR], agent, code}` or `{error}` |
 | `POST /prhide` `{pr, hide}` | hide or show a PR in "Involving me" |
-| `POST /pull` `{repo}` | `git pull --ff-only` |
+| `POST /pull` `{repo}` | `git fetch`, then `git merge --ff-only @{u}` |
 | `POST /agent` `{kind, name, extra, agent, project}`, `/shell` `{project}` | new agent or shell tab: `{term}`; `kind: free` = in the project's folder |
 | `POST /agent/use` `{agent}` | the active agent |
 | `GET /term/search?q=` | `{hits: [{id, line, n}]}`: tabs whose text has every word, the newest matching line, how many match |

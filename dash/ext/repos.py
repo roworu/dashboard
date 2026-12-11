@@ -157,7 +157,10 @@ def git_pull(name: str) -> dict:
         return toast("err", f"unknown repo: {name}")
     head = lambda: run(["git", "rev-parse", "--short", "HEAD"], repo)[1]
     before = head()
-    code, out = run(["git", "pull", "--ff-only"], repo, timeout=120)
+    # Merge @{u}, not FETCH_HEAD as `git pull` does: a fetch running at once adds its lines there ("Cannot fast-forward to multiple branches").
+    code, out = run(["git", "fetch", "--quiet"], repo, timeout=120)
+    if not code:
+        code, out = run(["git", "merge", "--ff-only", "@{u}"], repo, timeout=120)
     after = head()
     forget("repos.repos")
     if code:

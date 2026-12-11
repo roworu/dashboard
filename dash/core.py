@@ -674,7 +674,10 @@ def update_check() -> dict:
 def update() -> dict:
     """Pull the code (fast-forward only); watch_self() then restarts on it."""
     old = version()
-    code, out = run(["git", "pull", "--ff-only", "--quiet"], TOOLS, timeout=60)
+    # Merge @{u}, not FETCH_HEAD as `git pull` does: a fetch running at once adds its lines there ("Cannot fast-forward to multiple branches").
+    code, out = run(["git", "fetch", "--quiet"], TOOLS, timeout=60)
+    if not code:
+        code, out = run(["git", "merge", "--ff-only", "--quiet", "@{u}"], TOOLS, timeout=60)
     if code:
         return toast("err", "Update failed", out[-1000:])
     new = version()

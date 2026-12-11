@@ -526,11 +526,11 @@ class ReloadTest(unittest.TestCase):
                 {"kind": "err", "title": "Update failed", "body": "no ff"},
             )
         with mock.patch.object(
-            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, "a 1")]
+            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, ""), (0, "a 1")]
         ):
             self.assertEqual(core.update()["toast"]["title"], "Up to date")
         with mock.patch.object(
-            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, "b 2")]
+            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, ""), (0, "b 2")]
         ):
             r = core.update()["toast"]
         self.assertEqual(r["title"], "Updated")
