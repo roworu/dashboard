@@ -1,8 +1,11 @@
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import termios
 import time
 import unittest
 import urllib.request
@@ -128,11 +131,12 @@ class KeyTest(TermTest):
         self.page.evaluate(
             "addEventListener('keydown', e => { if (e.code === 'Digit1') window.altPrevented = e.defaultPrevented; })"
         )
-        self.page.keyboard.press("Alt+Digit1")  # Firefox on Linux: its own tab 1
-        self.assertIs(self.page.evaluate("window.altPrevented"), False)
-        self.page.keyboard.press("Alt+KeyX")  # other Alt keys still reach the terminal
-        self.page.keyboard.press("Enter")
-        self.wait_screen(tid, "^[x")
+        if sys.platform != "darwin":  # macOS: Option+1 is the page's tab hotkey (test_page), Option+X types a symbol
+            self.page.keyboard.press("Alt+Digit1")  # Firefox on Linux: its own tab 1
+            self.assertIs(self.page.evaluate("window.altPrevented"), False)
+            self.page.keyboard.press("Alt+KeyX")  # other Alt keys still reach the terminal
+            self.page.keyboard.press("Enter")
+            self.wait_screen(tid, "^[x")
         self.assertNotIn("^[1", self.screen(tid))
         self.page.keyboard.press("Control+c")
         self.wait_screen(tid, "^C")  # the tty drops input that comes before it handles ^C
@@ -285,17 +289,13 @@ class OutsideTest(TermTest):
         master, slave = os.openpty()
         trap = "trap '' TERM; " if ignore_term else ""
         p = subprocess.Popen(
-            [
-                "setsid",
-                "-c",
-                "bash",
-                "-c",
-                f"{trap}exec -a {argv0} sleep 600",
-            ],  # -c: the PTY is its terminal
+            ["bash", "-c", f"{trap}exec -a {argv0} sleep 600"],
             stdin=slave,
             stdout=slave,
             stderr=slave,
             cwd=cwd,
+            start_new_session=True,  # with TIOCSCTTY the PTY is its terminal (no setsid binary on macOS)
+            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
         )
         os.close(slave)
 
@@ -614,7 +614,7 @@ class PlainStopTest(unittest.TestCase):
         shells = [
             int(l.split()[0])
             for l in subprocess.run(
-                ["ps", "-o", "pid=,ppid=", "--ppid", str(proc.pid)],
+                ["pgrep", "-P", str(proc.pid)],  # its children (ps --ppid is Linux only)
                 capture_output=True,
                 text=True,
                 check=False,

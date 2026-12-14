@@ -157,6 +157,7 @@ for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-x]')) return TABS[a.dataset.v]?.close();
+  if (e.target.closest('[data-tf]')) { const k = a.dataset.v; TFOLD.has(k) ? TFOLD.delete(k) : TFOLD.add(k); localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD])); return bar(); }
   show(a.dataset.v);
 });
 
@@ -173,20 +174,27 @@ const FOLD = new Set(JSON.parse(localStorage.getItem('liteFold') || '[]'));
 const saveFold = () => { localStorage.setItem('liteFold', JSON.stringify([...FOLD])); bar(); };
 const openProjects = () => PROJECTS.filter(p => p.open);
 const tabProject = k => openProjects().some(p => p.slug === TABS[k].project) ? TABS[k].project : openProjects()[0]?.slug;
-const tabOrder = () => { const keys = Object.keys(TABS);
-  return openProjects().flatMap(p => { const ks = keys.filter(k => tabProject(k) === p.slug);
-    return [...ks.filter(k => TS.pin.includes(k)), ...ks.filter(k => !TS.pin.includes(k))]; }); };
+// A tab started by another (MCP tab_new) sits under it, indented; a tab with such children folds them (localStorage 'liteTabFold').
+const TFOLD = new Set(JSON.parse(localStorage.getItem('liteTabFold') || '[]'));
+const tabParent = k => { const t = TABS[k]; return t.parent ? Object.keys(TABS).find(x => x !== k && TABS[x].project === t.project && TABS[x].session === t.parent) : undefined; };
+const tabKids = k => Object.keys(TABS).filter(c => tabParent(c) === k);
+const tabUp = k => { const up = []; for (let x = tabParent(k); x && up.length < 9; x = tabParent(x)) up.push(x); return up; };  // its parent, grandparent, ...
+const tabOrder = () => { const keys = Object.keys(TABS), tree = (k, d = 0) => [k, ...(d < 9 ? tabKids(k).flatMap(c => tree(c, d + 1)) : [])];
+  return openProjects().flatMap(p => { const ks = keys.filter(k => tabProject(k) === p.slug && !tabParent(k));
+    return [...ks.filter(k => TS.pin.includes(k)), ...ks.filter(k => !TS.pin.includes(k))].flatMap(k => tree(k)); }); };
 const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
-const tabHtml = (k, i) => { const t = TABS[k];
-  return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() ? ' needs' : ''}"`
-    + ` title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">${t.bar()}${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKids(k), fold = TFOLD.has(k) && kids.length;
+  return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() || fold && kids.some(c => TABS[c].needs?.()) ? ' needs' : ''}${d ? ' sub' : ''}"`
+    + `${d ? ` style="--d:${d}"` : ''} title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
+    + (kids.length ? `<span class="tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started">${ic('chev')}</span>` : '')
+    + t.bar() + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
     return `<div class="proj${fold ? ' fold' : ''}" data-proj="${esc(p.slug)}"><div class="ph${fold && ks.some(k => TABS[k].needs?.()) ? ' needs' : ''}" title="${esc(p.name + '\n' + p.short)}">`
       + `<span class=pf>${ic('chev')}</span><span class=pi>${esc(initials(p.name))}</span><b class=pn>${esc(p.name)}</b>${fold && ks.length ? `<span class=count>${ks.length}</span>` : ''}`
       + `<span class=pb>${PROJ_BTNS.map(f => f(p.slug)).join('')}<button data-pmenu title="new tabs, close or remove">${ic('dots')}</button></span></div>`
-      + (fold ? '' : ks.map(k => tabHtml(k, order.indexOf(k))).join('') || '<p class="dim pe">no tabs</p>') + '</div>';
+      + (fold ? '' : ks.filter(k => !tabUp(k).some(x => TFOLD.has(x))).map(k => tabHtml(k, order.indexOf(k))).join('') || '<p class="dim pe">no tabs</p>') + '</div>';
   }).join('') + `<button class=padd data-padd title="choose a folder to open as a project (or reopen a closed one)">${ic('plus')}Open project</button>`; };
 addEventListener('keydown', e => {  // Ctrl+Alt+1..9 (Option on a Mac): the tabs in bar order
   if (!/^Digit[1-9]$/.test(e.code) || !(IS_MAC ? e.altKey && !e.ctrlKey && !e.metaKey : e.ctrlKey && e.altKey)) return;
@@ -262,6 +270,7 @@ function show(k) {  // a view id or a tab key
   if (viewOf(view)) shown[view] = el.innerHTML;
   if (!t && k !== view) el.innerHTML = shown[k] || '<p class=dim>loading…</p>';
   if (t && k !== view && FOLD.delete(tabProject(k))) saveFold();  // going to a tab of a folded project: unfold it
+  if (t && tabUp(k).some(x => TFOLD.delete(x))) localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD]));  // and of a folded parent tab
   view = k; sessionStorage.setItem('liteView', k);
   el.hidden = !!t; el.dataset.v = k;
   for (const [key, x] of Object.entries(TABS)) x.el.hidden = key !== k;

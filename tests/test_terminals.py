@@ -176,7 +176,7 @@ class Spawn(Base):
         )
 
     def test_tmux(self) -> None:
-        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project=""):
+        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project="", parent=""):
             tm.TERMS[tid] = term(
                 tid, title=title, session=session, agent=agent, name=name, tag=tag
             )
@@ -192,9 +192,10 @@ class Spawn(Base):
         first = tx.call_args_list[0][0]
         self.assertEqual(first[:5], ("", "new-session", "-d", "-s", f"tab-{tid}"))
         self.assertEqual(first[-1], "claude")
+        self.assertEqual(first[5:9], ("-e", f"DASHBOARD_TAB=tab-{tid}", "-e", "DASHBOARD_PARENT="))
         opts = {c[0][4]: c[0][5] for c in tx.call_args_list[1:]}
         self.assertEqual(
-            opts, {"@title": "x", "@agent": "-", "@name": "nm", "@tag": "tg"}
+            opts, {"@title": "x", "@agent": "-", "@name": "nm", "@tag": "tg", "@parent": ""}
         )
         self.assertEqual(tm.TERMS[tid].session, f"tab-{tid}")
 
@@ -259,7 +260,7 @@ class Spawn(Base):
         tm._state["seq"] = 0
         out = (
             "tab-2\tknown\t/x\tclaude\t\t\n"  # already attached
-            "tab-9\tpi\t/w\tpi\tnm\tx:h\n"
+            "tab-9\tpi\t/w\tpi\tnm\tx:h\ttab-2\n"
             "tab-4\tshell\t\t\t\t\n"  # no agent, no path
             "tab-5\told\t/y\n"  # short line
             "tab-6\tsh\t/z\t-\t\t\n"  # "-" = no agent
@@ -284,6 +285,7 @@ class Spawn(Base):
                 "nm",
                 "x:h",
                 "",
+                "tab-2",
             ),
         )
         self.assertEqual(calls[4][2], WS)  # no path: the project folder
@@ -859,6 +861,8 @@ class Events(Base):
                 "agent": "claude",
                 "tag": "x:h",
                 "project": "",
+                "session": "s",
+                "parent": "",
             },
         )
         self.assertEqual(tm.term_events(sent, exited, status, sizes), [])
@@ -1059,9 +1063,12 @@ class Routes(Base):
                 P["/agent"]({"kind": "repo", "name": "r", "extra": "e", "agent": "pi"}),
                 {"a": 1},
             )
-            sa.assert_called_with("repo", "r", "e", "pi", "")
-            P["/agent"]({"project": "p"})
-            sa.assert_called_with("", "", "", "", "p")
+            sa.assert_called_with("repo", "r", "e", "pi", "", "")
+            P["/agent"]({"project": "p", "parent": "tab-1"})
+            sa.assert_called_with("", "", "", "", "p", "tab-1")
+        with mock.patch.object(tm, "report", return_value={}) as f:
+            P["/agent/report"]({"project": "p", "from": "tab-2", "to": "tab-1", "message": "m"})
+            f.assert_called_with("p", "tab-2", "tab-1", "m")
         with mock.patch.object(tm, "start_shell", return_value={}) as ss:
             P["/shell"]({"project": "p"})
             ss.assert_called_once_with("p")

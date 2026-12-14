@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 CODE = Path(__file__).resolve().parent.parent
-TMP = Path(tempfile.mkdtemp(prefix="dashboard-tests-"))
+TMP = Path(tempfile.mkdtemp(prefix="dashboard-tests-")).resolve()  # macOS: /var is a link to /private/var, and the code resolves paths
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 HOME = TMP / "home"
 WS = TMP / "ws"  # the project the dashboard serves in tests

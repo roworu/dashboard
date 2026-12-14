@@ -179,7 +179,7 @@ class EditTest(TaskTest):
         self.new("task", title)
         ta = self.page.locator("#view .editor textarea")
         expect(ta).to_be_visible()
-        ta.press("Control+End")
+        ta.evaluate("t => t.setSelectionRange(t.value.length, t.value.length)")  # the end (Control+End is not it on macOS)
         ta.press("Backspace")  # the template ends with "- [ ] \n"
         ta.type("first step")
         self.page.click("#view [data-ed=save]")

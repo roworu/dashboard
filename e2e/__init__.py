@@ -29,7 +29,7 @@ from pathlib import Path
 from playwright.sync_api import Page, expect, sync_playwright
 
 SRC = Path(__file__).resolve().parent.parent
-TMP = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
+TMP = Path(tempfile.mkdtemp(prefix="dashboard-e2e-")).resolve()  # macOS: /var is a link to /private/var, and the code resolves paths
 HOME, WS, BIN, CODE = TMP / "home", TMP / "ws", TMP / "bin", TMP / "code"
 DATA = HOME / "Notes" / "dashboard" / "ws"  # the project's folder in the store: its tasks, pages and AGENTS.md
 shutil.copytree(SRC, CODE, symlinks=True, ignore=shutil.ignore_patterns("tests", "e2e", "assets", "__pycache__", ".*cache", ".coverage"))
@@ -39,8 +39,9 @@ SOCKET = f"dash-e2e-{os.getpid()}"  # [terminals] tmux_socket: the project's tab
 # Fake agent. It re-execs as `claude` / `pi` (tmux reads argv[0], so the tab gets an agent status) and redraws the
 # screen like a TUI: prints its args, then echoes each line; "busy" shows Claude's working line for 3 s without a
 # child process, "ask" its question.
+AS = TMP / "as"  # bash copies named like the agents: tmux shows a process's own name (macOS ignores exec -a)
 FAKE_AGENT = r"""#!/bin/bash
-[ -z "$FAKE_AS" ] && FAKE_AS=1 exec -a "$(basename "$0")" /bin/bash "$0" "$@"
+[ -z "$FAKE_AS" ] && FAKE_AS=1 exec "@AS@/$(basename "$0")" "$0" "$@"
 case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac
 echo "fake-agent $*"
 while IFS= read -r l; do
@@ -52,7 +53,7 @@ while IFS= read -r l; do
     *) echo "got: $l";;
   esac
 done
-"""
+""".replace("@AS@", str(AS))
 FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
 PICK = TMP / "pick"  # the folder the fake folder picker (zenity) answers; none: cancelled
 FAKE_PICK = f"#!/bin/sh\n[ -s '{PICK}' ] || exit 1\ncat '{PICK}'\n"
@@ -120,11 +121,17 @@ def write(path: Path, text: str, exe: bool = False) -> Path:
     return path
 
 
+AS.mkdir(parents=True)
 for _n in ("claude", "pi"):  # written once: a test's fake() set before the first server() stays
     write(BIN / _n, FAKE_AGENT, exe=True)
+    shutil.copyfile("/bin/bash", AS / _n)
+    (AS / _n).chmod(0o755)
+    if sys.platform == "darwin":  # a copied system binary runs only signed again
+        subprocess.run(["codesign", "-f", "-s", "-", str(AS / _n)], capture_output=True, check=True)
 for _n in ("gh", "docker", "podman"):
     write(BIN / _n, FAKE_FAIL, exe=True)
-write(BIN / "zenity", FAKE_PICK, exe=True)  # never the real picker
+for _n in ("zenity", "osascript"):  # never the real picker (macOS: osascript)
+    write(BIN / _n, FAKE_PICK, exe=True)
 
 
 def tmux(*args: str) -> subprocess.CompletedProcess:

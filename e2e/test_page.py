@@ -1,3 +1,5 @@
+import sys
+
 from e2e import PageTest, expect
 
 
@@ -62,7 +64,7 @@ class ViewsTest(PageTest):
         p.click("[data-storeact]")
         expect(p.locator("#msg.err")).to_contain_text("Storage not saved")
         p.click("[data-setpane=about]")
-        expect(p.locator("#view .srow.key").first).to_contain_text("Ctrl + Alt + 1…9")
+        expect(p.locator("#view .srow.key").first).to_contain_text("Option + 1…9" if sys.platform == "darwin" else "Ctrl + Alt + 1…9")
         expect(p.locator("#view .aipanel")).to_have_count(0)  # one section at a time
         expect(p.locator("#view button[data-post='/update']")).to_be_visible()
         p.reload()

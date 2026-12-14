@@ -22,7 +22,7 @@ class Reply(unittest.TestCase):
 
     def test_tools(self) -> None:
         tools = mcp.reply({"id": 2, "method": "tools/list"})["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["task_list", "task_new", "task_status", "note_list", "note_new", "search", "check"])
+        self.assertEqual([t["name"] for t in tools], ["task_list", "task_new", "task_status", "note_list", "note_new", "search", "tab_new", "check"])
         new = next(t for t in tools if t["name"] == "task_new")["inputSchema"]
         self.assertEqual(new["required"], ["title"])
         self.assertEqual(new["properties"]["status"]["enum"], ["backlog", "todo", "doing"])

@@ -88,6 +88,7 @@ PROMPTS = {  # prompts/<name> files Settings → Prompts edits: what each is for
     "task.md": "First message of a task's agent tab: $path",
     "doc.md": "First message of a page's agent tab: $path",
     "pr.md": "First message of a PR's agent tab: $owner, $repo, $n",
+    "handoff.md": "Message of an agent tab another one starts (MCP tab_new): $task, $context, $done_when",
 }
 _write_lock = threading.Lock()
 WATCH_EVERY = conf("timing").get("watch_every", 2)  # seconds between looks at the task and doc folders

@@ -76,7 +76,7 @@ function addTerm(m) {
   try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch {}
   let selTimer;  // copy once the selection settles
   term.onSelectionChange(() => { clearTimeout(selTimer); selTimer = setTimeout(() => { if (term.hasSelection()) copy(term.getSelection()); }, 150); });
-  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, st: '', bell: false, title: m.title, name: m.title, agent: m.agent || '', cwd: m.cwd, project: m.project,
+  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, st: '', bell: false, title: m.title, name: m.title, agent: m.agent || '', cwd: m.cwd, project: m.project, session: m.session, parent: m.parent,
     state() {  // what the tab does now, in words
       return this.done ? 'exited' : this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : this.st === 'busy' ? 'working'
         : this.shells || this.subagents ? 'waiting on ' + [[this.subagents, 'agent'], [this.shells, 'shell']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? 's' : ''}`).join(', ') : 'idle';

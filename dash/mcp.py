@@ -1,13 +1,17 @@
 """MCP server (stdio, JSON-RPC lines) with the task and note tools of one project: dashboard.py --mcp <project folder>.
 
 Agent tabs get it (core.Agent.tools: claude --mcp-config, pi templates/pi-mcp.ts). The tools are the actions in
-dash/notes.py. The scope defaults to the repo the agent runs in (its folder), else the project."""
+dash/notes.py. The scope defaults to the repo the agent runs in (its folder), else the project. tab_new asks the
+running server (core.SERVER_FILE) to start another agent tab under this one; a tab started so gets report_back, which
+sends its results to that tab. The agent's tmux session sets DASHBOARD_TAB and DASHBOARD_PARENT (terminals.spawn)."""
 
 import json
+import os
 import sys
+import urllib.request
 from pathlib import Path
 
-from dash import notes
+from dash import core, notes, projects
 from dash.ext import work
 from dash.ext.repos import repos
 
@@ -35,6 +39,19 @@ TOOLS = {
                {"query": {"type": "string", "description": "words, any case; each must appear"},
                 "kind": {"type": "string", "enum": ["task", "note"], "description": "only tasks or only pages; default both"},
                 "repo": REPO | {"description": "a repo name, \"\" for the project; default \"*\": all"}}, ["query"]),
+    "tab_new": ("Start a new agent tab in the dashboard for one task. It works on its own, in a repo's folder, on a PR (it reads "
+                "the PR first) or in the project folder, and calls report_back when done: its report arrives here as a message. "
+                "Use it to hand off work to a repo or PR. It does not see this chat: give it all it needs.",
+                {"kind": {"type": "string", "enum": ["repo", "pr", "root"], "description": "where it runs; root: the project folder"},
+                 "name": {"type": "string", "description": "repo: its name; pr: [owner/]repo#n; root: \"\""},
+                 "task": {"type": "string", "description": "what to do"},
+                 "done_when": {"type": "string", "description": "the criteria that say the task is finished (e.g. tests pass, PR opened)"},
+                 "context": {"type": "string", "description": "what it needs to know: tickets, links, decisions, constraints"}},
+                ["kind", "task", "done_when"]),
+    "report_back": ("Send your results to the agent tab that started you (with tab_new). Call it once its task is done, "
+                    "or when you are blocked and need its answer.",
+                    {"message": {"type": "string", "description": "what you did and found: results, changed files, PR links, open questions"}},
+                    ["message"]),
     "check": ("Find format problems in all tasks and pages; fix repairs dates, status lines, task numbers and links from home.",
               {"fix": {"type": "boolean"}}, []),
 }
@@ -44,6 +61,43 @@ def here() -> str:
     """The repo this server runs in (its folder is the agent's), else "" (the project)."""
     cwd = Path.cwd().resolve()
     return next((k for k, p in repos().items() if cwd == p.resolve() or p.resolve() in cwd.parents), "")
+
+
+def server(route: str, q: dict) -> dict:
+    """POST to the running dashboard (this project's tabs); its error notice is raised as notes.Fail."""
+    try:
+        srv = json.loads(core.SERVER_FILE.read_text())
+    except (OSError, ValueError) as e:
+        raise notes.Fail(f"the dashboard server is not running ({e})") from e
+    folder = core.PROJECTS[""]
+    q["project"] = next((p["slug"] for p in projects.load() if Path(p["path"]).expanduser().resolve() == folder), "")
+    req = urllib.request.Request(f"http://127.0.0.1:{srv['port']}{route}", json.dumps(q).encode(),
+                                 {"X-Token": srv["token"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            res = json.load(r)
+    except OSError as e:
+        raise notes.Fail(f"the dashboard server did not answer: {e}") from e
+    t = res.get("toast", {})
+    if t.get("kind") == "err":
+        raise notes.Fail(" ".join(x for x in (t.get("title"), t.get("body")) if x))
+    return res
+
+
+def tab_new(kind: str, name: str, task: str, done_when: str, context: str = "") -> str:
+    """Ask the running dashboard to start an agent tab under this one; its message is prompts/handoff.md."""
+    message = core.prompt("handoff.md", task=task.strip(), done_when=done_when.strip(), context=context.strip() or "None.")
+    res = server("/agent", {"kind": kind, "name": name, "extra": message, "parent": os.environ.get("DASHBOARD_TAB", "")})
+    t = res.get("toast", {})
+    return f"{t.get('title')} (tab {res.get('term')}, {t.get('body')}). It calls report_back when done: its report arrives here as a message."
+
+
+def report_back(message: str) -> str:
+    """Send a report to the agent tab that started this one."""
+    to = os.environ.get("DASHBOARD_PARENT", "")
+    if not to:
+        raise notes.Fail("no tab started this one")
+    return server("/agent/report", {"from": os.environ.get("DASHBOARD_TAB", ""), "to": to, "message": message})["toast"]["title"]
 
 
 def run(name: str, a: dict) -> str:
@@ -58,6 +112,8 @@ def run(name: str, a: dict) -> str:
         "note_list": lambda: notes.note_list(scope),
         "note_new": lambda: notes.note_new(s("title"), repo, s("tags"), s("body")),
         "search": lambda: notes.search(s("query"), None if a.get("repo", "*") == "*" else a["repo"], s("kind")),
+        "tab_new": lambda: tab_new(s("kind"), s("name"), s("task"), s("done_when"), s("context")),
+        "report_back": lambda: report_back(s("message")),
         "check": lambda: notes.check(bool(a.get("fix"))),
     }[name]()
 
@@ -82,7 +138,7 @@ def reply(m: dict) -> dict | None:
                "serverInfo": {"name": "dashboard", "version": "1"}, "instructions": INSTRUCTIONS}
     elif method == "tools/list":
         res = {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": props, "required": req}}
-                         for n, (d, props, req) in TOOLS.items()]}
+                         for n, (d, props, req) in TOOLS.items() if n != "report_back" or os.environ.get("DASHBOARD_PARENT")]}
     elif method == "tools/call" and p.get("name") in TOOLS:
         text, err = call(p["name"], p.get("arguments") or {})
         res = {"content": [{"type": "text", "text": text}], "isError": err}

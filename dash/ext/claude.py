@@ -140,8 +140,8 @@ def gone(pid: int) -> bool:
         return True
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except (OSError, IndexError):  # no /proc (macOS)
-        return False
+    except (OSError, IndexError):  # no /proc (macOS): ps shows the state
+        return run(["ps", "-o", "stat=", "-p", str(pid)], timeout=5)[1].startswith("Z")
 
 
 def stop_outside(sid: str) -> dict:

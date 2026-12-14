@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,7 +94,7 @@ class AiTest(OwnDashTest):
         self.ai_port = free_port()
         self.d = self.dash(config=f"""[ai]
 port = {self.ai_port}
-linux = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep", args = "61 -c 4096"}}]
+{"macos" if sys.platform == "darwin" else "linux"} = [{{cmd = "sh", args = "-c 'echo model-up; sleep 60'"}}, {{cmd = "sleep", args = "61 -c 4096"}}]
 """)
         self.page = self.open(self.d)
         self.addCleanup(lambda: self.page.evaluate("post('/ai/stop')"))

@@ -25,7 +25,7 @@ This folder is a project with a local dashboard (`dashboard`): a web page with a
 
 ## Tools
 
-Agent tabs of the dashboard have its `dashboard` MCP tools: `task_list`, `task_new`, `task_status`, `note_list`, `note_new` and `check`. Use them to create tasks and pages and to change a task's status, not file edits. Their scope is the repo you run in, else the project (`repo` changes it). A task has a number, like a ticket: `task_status` takes `12` or a path. Edit an existing task or page as a plain file, then run `check` with `fix`: it repairs dates, status lines, missing task numbers and links from `home`.
+Agent tabs of the dashboard have its `dashboard` MCP tools: `task_list`, `task_new`, `task_status`, `note_list`, `note_new` and `check`. Use them to create tasks and pages and to change a task's status, not file edits. Their scope is the repo you run in, else the project (`repo` changes it). A task has a number, like a ticket: `task_status` takes `12` or a path. Edit an existing task or page as a plain file, then run `check` with `fix`: it repairs dates, status lines, missing task numbers and links from `home`. `tab_new` starts another agent tab in a repo, on a PR or in the project folder, for one task with its finishing criteria: hand off repo work to it from a root session. Its report comes back to you as a message. A tab started so has `report_back`: call it with your results when its task is done.
 
 ## Tasks
 

@@ -567,6 +567,7 @@ def load() -> None:
 
 SELF = TOOLS / "dashboard.py"
 STATE_ENV = "DASHBOARD_STATE"
+SERVER_FILE = STATE_DIR / "server.json"  # port and token of the running server, for the MCP server's tab_new (mode 600)
 
 
 def code_files() -> list[Path]:
@@ -805,6 +806,10 @@ def main() -> None:
     from dash import projects
 
     restore()
+    SERVER_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SERVER_FILE.unlink(missing_ok=True)
+    with os.fdopen(os.open(SERVER_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump({"port": PORT, "token": TOKEN}, f)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     print(f"dashboard: http://127.0.0.1:{PORT}  ({time.strftime('%H:%M:%S')})", flush=True)
     projects.start(FOLDER)

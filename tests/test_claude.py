@@ -89,6 +89,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(claude.secs("02:01:05"), 7265)
         self.assertEqual(claude.secs("3-02:01:05"), 3 * 86400 + 7265)
 
+    @unittest.skipUnless(os.path.exists("/proc/self/cwd"), "needs /proc")
     def test_proc_cwd_linux(self) -> None:
         with mock.patch.object(claude.sys, "platform", "linux"):
             out = claude.proc_cwd([os.getpid(), 99999999])
