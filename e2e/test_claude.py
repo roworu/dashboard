@@ -213,6 +213,8 @@ class ClaudeInfoTest(PageTest):
         self.addCleanup(
             lambda: self.page.evaluate("fetch('/data?src=ai.mcp&fresh=1')")
         )  # later tests see the plain fake
+        # A check still running (started with the old fake) would end with its list, and no new one starts while it runs.
+        self.page.wait_for_function("fetch('/data?src=ai.mcp').then(r => r.json()).then(d => !d.checking)", polling=200, timeout=WAIT)
         self.fake(
             "claude",
             fake_claude(
