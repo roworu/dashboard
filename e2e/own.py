@@ -51,7 +51,7 @@ class Dash:
         self.sock = f"dash-e2e-{name}-{os.getpid()}"  # tmux_socket: the project's tabs run on <sock>-ws
         write(
             self.home / ".config" / "dashboard" / "config.toml",
-            f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n[ai]\nport = {free_port()}\n' + TIMING,  # top-level keys first
+            f'{config}\n[terminals]\ntmux_socket = "{self.sock}"\n' + TIMING,  # top-level keys first
         )
         self.ws.mkdir(parents=True, exist_ok=True)
         self.data = self.home / "Notes" / "dashboard" / "ws"  # its store folder

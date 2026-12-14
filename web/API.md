@@ -70,8 +70,8 @@ answer may be `{error}`.
 
 | route | answer |
 |---|---|
-| `GET /ai/status` | agent, agents and their state, server settings, presets (ai.status) |
-| `POST /ai/start`, `/ai/stop`, `/ai/reset`, `/ai/settings`, `/ai/presets`, `/ai/pi` | local model server |
+| `GET /ai/status` | agent, agents and their state and command line, the Claude account (ai.status) |
+| `POST /ai/cmd` `{agent, cmd}` | an agent's command line for new tabs: env vars, program, flags |
 | `POST /ai/agent` `{agent}`, `/ai/mcp` `{agent, on}` | pick the agent; dashboard tools on or off |
 | `GET /claude/outside` | `[{sid, agent, name, status, ...}]` (claude.outside_json) |
 | `POST /claude/stop` `{sid}` | stop a session outside the dashboard |

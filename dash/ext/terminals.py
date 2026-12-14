@@ -71,7 +71,7 @@ class Term:
     cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
     agent: str = ""  # agent the tab started (core.AGENTS key); "" for a shell tab
     name: str = ""  # name the user gave the tab; "" = automatic
-    tag: str = ""  # "<kind>:<value>" set by the extension that opened the tab (ai:server)
+    tag: str = ""  # "<kind>:<value>" set by the extension that opened the tab
     project: str = ""  # the project it belongs to (core.PROJECTS key)
     parent: str = ""  # tmux session of the agent tab that started it (MCP tab_new); shown under it in the page
     path: str = ""  # tmux pane_current_path, ~ for home
@@ -240,7 +240,7 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
         cmd[1:1] = [a.replace("{}", str(f(project))) for a in ag.rules]
     if ag.tools and ag.name not in setting("mcp_off", []):  # Settings → AI agent: "Dashboard tools", on by default
         cmd[1:1] = ag.tools(mcp_server(project))
-    for f in hook("agent_cmd"):  # e.g. ai: the local model server as the agent's provider
+    for f in hook("agent_cmd"):  # e.g. ai: the agent's command line from Settings
         cmd = f(ag.name, cmd)
     tid = spawn(title, cwd, cmd, ag.name, project=project, parent=parent)
     return toast("info", f"Started {ag.label}: {title}", str(cwd), term=tid)

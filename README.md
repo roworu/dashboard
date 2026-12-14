@@ -1,7 +1,7 @@
 # dashboard
 
 A local web dashboard for your projects (folders) on one page: coding agent and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
-Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI agent setting (the agent for all AI actions, with each agent's state: the Claude account, the local model server with its model, context, start/stop and output).
+Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI agent setting (the agent for all AI actions, with each agent's state and command line: env vars, program, flags).
 Python 3.11+ standard library only; xterm.js is vendored. Runs on macOS and Linux.
 
 ## Install and run
@@ -98,25 +98,14 @@ against the same server, set `[ui] dir` to its folder; files it lacks come from 
 
 ## AI agent
 
-The first section of Settings. Picks the agent for the task and page buttons and new agent tabs
-(switching to Claude stops this dashboard's model server). Each agent's card shows its state: Claude ready or not logged
-in (`claude auth status`), the local server running or stopped with its model. The selected agent's settings open in a
-card below: "Dashboard tools" (on by default: new tabs of that agent get the dashboard's MCP server), then the Claude
-account (email, org, plan, login end) or the server (state, what to do next, model, context, address). Other agents use a local
-OpenAI-compatible model server, one per machine on port 9932, served as model `local-model`. The server is a command and
-its arguments (folded under "Command and arguments"); presets per os are `[ai] macos` / `linux` (`{cmd, args}`, none by
-default: set them in `~/.config/dashboard/config.toml`), listed by name, else by model and context; picking one saves
-it, and saving restarts a running server. "Edit presets" adds (from the current command), renames, changes and deletes
-them; once saved there, that list replaces the config's. The server output is folded and opens on a start. pi's card
-also has pi options for new pi tabs: the thinking levels the model takes (over `[pi] thinking`), a default level
-(`--thinking`) and extra arguments. A `-c`, `--ctx-size` or
-`--max-model-len` in the arguments also sets the agents' context window. Agent tabs started from the
-dashboard get the server as their provider, with the context window: pi through `templates/pi-dashboard.ts` (provider
-`dashboard`). Its own config files are not changed; a tab picks up new settings when it starts. `[pi]` in the config adds
-to that: `args` (flags of every tab), `model` (merged into pi's model definition) and `thinking` (the reasoning efforts the
-server takes; pi hides the rest).
-Settings are machine-wide, in `~/.local/state/dashboard/ai.json`. The server runs in a hidden tmux tab of the dashboard
-that started it, with its output in the section; other dashboards only see that it runs.
+The first section of Settings. Picks the agent for the task and page buttons and new agent tabs. Each agent's card
+shows its state: Claude ready or not logged in (`claude auth status`), others ready once installed. The selected agent's
+settings open in a card below: "Dashboard tools" (on by default: new tabs of that agent get the dashboard's MCP server),
+"Command", then the Claude account (email, org, plan, login end).
+"Command" is one line for the agent's new tabs: env vars, the program (a path or a leading `~` works) and its flags,
+e.g. `PI_OFFLINE=1 pi --thinking high`. The dashboard adds its own flags after it; empty runs the plain program. Models
+and providers are set in each agent's own settings, not here. Commands are machine-wide, in
+`~/.local/state/dashboard/ai.json`; a tab picks up a new one when it starts.
 
 
 ## VS Code

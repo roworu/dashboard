@@ -58,7 +58,7 @@ FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
 PICK = TMP / "pick"  # the folder the fake folder picker (zenity) answers; none: cancelled
 FAKE_PICK = f"#!/bin/sh\n[ -s '{PICK}' ] || exit 1\ncat '{PICK}'\n"
 PY_COV = TMP / "pycov"
-TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\nsession_stop = 1\nserver_stop = 3\noutside_every = 0.5\n"  # short waits: see defaults.toml
+TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\nsession_stop = 1\noutside_every = 0.5\n"  # short waits: see defaults.toml
 
 
 COV_RUN = """import os, runpy, sys
@@ -143,8 +143,7 @@ class Server:
     """The dashboard process under test."""
 
     def __init__(self) -> None:
-        # [ai] port: never a real model server on this machine
-        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n[ai]\nport = {free_port()}\n' + TIMING)
+        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n' + TIMING)
         write(WS / "README.md", "e2e project\n")  # not empty: VS Code checks the folder mount on a folder with files
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"

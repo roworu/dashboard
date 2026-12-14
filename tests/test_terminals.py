@@ -419,15 +419,9 @@ class StartAgent(Base):
     def test_rules_pi(self) -> None:
         self.rules()
         tm.start_agent("free", "", "go", "pi")
-        cmd = self.spawn.call_args[0][2]
-        # the ai hook wraps pi in env with the local server, after the rules were added
-        self.assertEqual(cmd[0], "/usr/bin/env")
-        self.assertTrue(cmd[1].startswith("DASHBOARD_AI="))
-        i = cmd.index("pi")
         self.assertEqual(
-            cmd[-5:], ["--append-system-prompt", str(core.rules("")), "-n", "pi", "go"]
+            self.spawn.call_args[0][2][-5:], ["--append-system-prompt", str(core.rules("")), "-n", "pi", "go"]
         )
-        self.assertLess(i, cmd.index("--append-system-prompt"))
 
     def test_no_rules_hook(self) -> None:
         tm.start_agent("free", "", "")  # without the work extension: no system prompt
