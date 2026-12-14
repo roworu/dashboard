@@ -57,7 +57,7 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs a.tab{min-width:0;padding:0 6px 0 10px}
 #tabs a.tab.pin{font-weight:600}
 #tabs a.tab.sub{padding-left:calc(10px + var(--d) * 14px)}
-#tabs .tf{display:flex;margin-left:-14px;width:14px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
+#tabs .tf{display:flex;flex:none;margin-left:-14px;width:14px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
 #tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
