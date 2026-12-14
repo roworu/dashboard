@@ -50,6 +50,8 @@ gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in 
 "window.autoDetectColorScheme" = true  # follow the system light/dark mode like the dashboard
 "chat.disableAIFeatures" = true  # turns off Copilot and hides the chat panel
 "window.commandCenter" = false  # with it off the web build shows no title bar: the menu is the ☰ button
+"window.titleBarStyle" = "custom"
+"window.customTitleBarVisibility" = "auto"
 "workbench.layoutControl.enabled" = false
 
 [timing]  # tests set these low
