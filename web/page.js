@@ -156,7 +156,7 @@ $('#bar').addEventListener('focusin', e => { if (e.target.matches('[data-search]
 for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
-  if (e.target.closest('[data-x]')) return TABS[a.dataset.v]?.close();
+  if (e.target.closest('[data-tab-close]')) return TABS[a.dataset.v]?.close();
   if (e.target.closest('[data-tf]')) { const k = a.dataset.v; TFOLD.has(k) ? TFOLD.delete(k) : TFOLD.add(k); localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD])); return bar(); }
   show(a.dataset.v);
 });
@@ -187,7 +187,7 @@ const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKi
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() || fold && kids.some(c => TABS[c].needs?.()) ? ' needs' : ''}${d ? ' sub' : ''}"`
     + `${d ? ` style="--d:${d}"` : ''} title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
     + (kids.length ? `<span class="tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started">${ic('chev')}</span>` : '')
-    + t.bar() + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-x title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+    + t.bar() + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
@@ -206,8 +206,8 @@ $('#tabs').addEventListener('contextmenu', e => {
   const a = e.target.closest('a.tab'); if (!a) return;
   e.preventDefault();
   const k = a.dataset.v, t = TABS[k];
-  menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…']].filter(Boolean).map(([x, l]) => `<button data-a=${x}>${l}</button>`).join('');
-  Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.k = k;
+  menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…']].filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
+  Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.tab = k;
 });
 let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
 function menuAt(el, html, acts = []) {  // a menu under el
@@ -240,8 +240,8 @@ $('#tabs').addEventListener('click', e => {
 menu.addEventListener('click', e => {
   const pa = e.target.closest('[data-pa]');
   if (pa) { menu.hidden = true; return menuActs[+pa.dataset.pa]?.(); }
-  if (!e.target.dataset.a) return;
-  const a = e.target.dataset.a, k = menu.dataset.k, t = TABS[k]; menu.hidden = true; if (!t) return;
+  if (!e.target.dataset.tabAct) return;
+  const a = e.target.dataset.tabAct, k = menu.dataset.tab, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });

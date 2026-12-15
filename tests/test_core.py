@@ -201,9 +201,9 @@ class RenderMdTest(unittest.TestCase):
         out = self.md("- [ ] one\n* [x] two\n  - [X] three")
         self.assertEqual(
             out,
-            "<ul><li class='chk'><label><input type=checkbox data-line=0> one</label></li>"
-            "<li class='chk checked'><label><input type=checkbox data-line=1 checked> two</label></li>"
-            "<li class='chk checked'><label><input type=checkbox data-line=2 checked> three</label></li></ul>",
+            "<ul><li class='chk'><label><input type=checkbox data-md-line=0> one</label></li>"
+            "<li class='chk checked'><label><input type=checkbox data-md-line=1 checked> two</label></li>"
+            "<li class='chk checked'><label><input type=checkbox data-md-line=2 checked> three</label></li></ul>",
         )
 
     def test_list(self) -> None:
@@ -237,7 +237,7 @@ class RenderMdTest(unittest.TestCase):
         )
 
     def test_line_numbers(self) -> None:
-        self.assertIn("data-line=7", core.render_md([(7, "- [ ] x")]))
+        self.assertIn("data-md-line=7", core.render_md([(7, "- [ ] x")]))
 
     def test_empty(self) -> None:
         self.assertEqual(core.render_md([]), "")

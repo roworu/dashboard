@@ -22,6 +22,12 @@ Python (server):
 Page (browser):
   web/<name>.css, .js        its CSS and JS (name = module name), added after web/page.css, page.js in web/index.html;
                             JS adds views (VIEWS), tabs (TABS), bar parts (BAR) and settings (SETTINGS), see web/page.js
+  names                     a data-* attribute or a class that a page-wide handler or rule reads is the module's own:
+                            prefix it with the module (data-work-doc, data-term-new), as page-wide click handlers
+                            catch any element with that name; page.js owns data-v, -k, -proj, -set, -dirty and
+                            -form (its value names the module's form); CSS that places an element (margins,
+                            position) goes under its parent's selector, not on a shared class like .dot
+                            (tests/test_page.py checks the data-* names)
   ASSETS                    vendor files to load: "x.css" as <link>, "x.js" as <script>
   HELP                      [[what, mac keys, linux keys]] rows for the keys table in Settings
 """

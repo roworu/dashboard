@@ -169,7 +169,7 @@ class TermSettingsTest(TermTest):
         return self.page.evaluate(f"id => terms[id].term.options.{key}", tid)
 
     def field(self, k: str):
-        return self.page.locator(f"[data-set=term][data-k={k}]")
+        return self.page.locator(f"[data-set=term][data-term-key={k}]")
 
     def test_change_and_reset(self) -> None:
         tid = self.open_new()
@@ -356,7 +356,7 @@ class OutsideTest(TermTest):
         self.open_list(name)
         expect(self.row(name).locator("small")).to_contain_text("Claude")
         expect(self.page.locator("[data-outs]")).to_contain_text("outside")
-        tid = self.new_tab(lambda: self.row(name).locator("[data-move]").click())
+        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
         p.wait(10)  # stopped there
         self.wait_screen(tid, "fake-agent")
         self.assertIn(f"--resume {sid}", self.screen(tid))
@@ -370,12 +370,12 @@ class OutsideTest(TermTest):
         self.open_list(name)
         expect(self.row(name).locator("small")).to_contain_text("busy")
         self.page.once("dialog", lambda d: d.dismiss())
-        self.row(name).locator("[data-move]").click()
+        self.row(name).locator("[data-claude-move]").click()
         self.page.wait_for_timeout(300)
         self.assertIsNone(p.poll())
         self.page.click("[data-outs]")
         self.page.once("dialog", lambda d: d.accept())
-        tid = self.new_tab(lambda: self.row(name).locator("[data-move]").click())
+        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
         p.wait(10)
         self.wait_screen(tid, f"--resume {sid}")
 
@@ -383,7 +383,7 @@ class OutsideTest(TermTest):
         p, name, _ = self.session(argv0="pi", json_file=False)
         self.open_list(name)  # named after its folder
         expect(self.row(name).locator("small")).to_contain_text("pi")
-        tid = self.new_tab(lambda: self.row(name).locator("[data-move]").click())
+        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
         p.wait(10)
         self.wait_screen(tid, "fake-agent")
         self.assertIn("--continue", self.screen(tid))
@@ -395,11 +395,11 @@ class OutsideTest(TermTest):
         self.open_list(name)
         p.kill()
         p.wait()
-        self.row(name).locator("[data-move]").click()
+        self.row(name).locator("[data-claude-move]").click()
         expect(self.page.locator("#msg")).to_contain_text("Session not found")
         q, name, _ = self.session(ignore_term=True)
         self.open_list(name)
-        self.row(name).locator("[data-move]").click()
+        self.row(name).locator("[data-claude-move]").click()
         expect(self.page.locator("#msg")).to_contain_text(
             "Session did not stop", timeout=WAIT
         )
@@ -526,7 +526,7 @@ class PlainTest(TermTest):
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.goto(self.url + "/")
         self.addCleanup(self.ctx.close)
-        expect(self.page.locator("[data-new=shell]")).to_be_visible()
+        expect(self.page.locator("[data-term-new=shell]")).to_be_visible()
 
     def pid(self, tid: str) -> int:
         mark = uuid.uuid4().hex[:6]

@@ -22,7 +22,7 @@ class TermTest(PageTest):
 
     def setUp(self) -> None:
         super().setUp()
-        expect(self.page.locator("[data-new=shell]")).to_be_visible()
+        expect(self.page.locator("[data-term-new=shell]")).to_be_visible()
 
     def tab(self, tid: str):
         """A terminal tab in the bar."""
@@ -45,7 +45,7 @@ class TermTest(PageTest):
 
     def open_new(self, kind: str = "shell") -> str:
         """Open a shell or agent tab from the bar; wait until it is shown."""
-        tid = self.new_tab(lambda: self.page.click(f"[data-new={kind}]"))
+        tid = self.new_tab(lambda: self.page.click(f"[data-term-new={kind}]"))
         self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
         return tid
 
@@ -227,7 +227,7 @@ class AgentPickerTest(TermTest):
         """The pi card makes pi the agent of the project's agent button and of new tabs."""
         other = self.ctx.new_page()
         other.goto(self.srv.url + "/")
-        agent = self.page.locator("[data-new=agent]")
+        agent = self.page.locator("[data-term-new=agent]")
         expect(agent).to_have_attribute("title", "new Claude tab in this project")
         self.page.click("#bar a[data-v=settings]")
         self.page.click(".aiag[data-aiag=pi]")
@@ -235,7 +235,7 @@ class AgentPickerTest(TermTest):
             "data-aiag", "pi", timeout=WAIT
         )
         expect(agent).to_have_attribute("title", "new pi tab in this project")
-        expect(other.locator("[data-new=agent]")).to_have_attribute("title", "new pi tab in this project")
+        expect(other.locator("[data-term-new=agent]")).to_have_attribute("title", "new pi tab in this project")
         state = json.loads((HOME / ".local" / "state" / "dashboard" / "state.json").read_text())
         self.assertEqual(state["agent"], "pi")
         self.page.reload()

@@ -36,7 +36,7 @@ class LiveTest(TaskTest):
             DOCS / f"{title.lower().replace(' ', '-')}.md", f"# {title}\n\nAbout it.\n"
         )
         self.addCleanup(p.unlink, missing_ok=True)
-        link = self.page.locator("#view nav.toc a[data-doc]", has_text=title)
+        link = self.page.locator("#view nav.toc a[data-work-doc]", has_text=title)
         expect(link).to_be_visible(timeout=LIVE)
         p.unlink()
         expect(link).to_have_count(0, timeout=LIVE)

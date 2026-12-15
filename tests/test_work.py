@@ -182,7 +182,7 @@ class Docs(Base):
         self.assertTrue(v["editable"])
         self.assertNotIn("tags", v["html"])
         self.assertIn("<h4>Sub</h4>", v["html"])
-        self.assertIn("data-line=5", v["html"])  # line numbers kept after frontmatter
+        self.assertIn("data-md-line=5", v["html"])  # line numbers kept after frontmatter
 
     def test_view_md_no_frontmatter_and_secret(self) -> None:
         self.write(f"{D}/a.md", "# T\ntoken: abcdefghij\n")

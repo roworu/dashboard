@@ -35,12 +35,12 @@ function applyTermOpts() { for (const t of Object.values(terms)) Object.assign(t
 THEME.push(applyTermOpts);
 SETTINGS.push({id: 'term', label: 'Terminal', icon: 'shell', order: 30, html: () => '<h3>Terminal</h3><div class=group>' + TERM_FIELDS.map(([k, l, , inp]) => {
   const v = SET.term[k];
-  return setRow(l, '', inp === 'check' ? `<input type=checkbox data-set=term data-k=${k}${v ? ' checked' : ''}>`
-    : typeof inp[0] === 'number' ? `<input type=number data-set=term data-k=${k} min=${inp[0]} max=${inp[1]} step=${inp[2]} value="${esc(v)}">`
-    : `<select data-set=term data-k=${k}>${(inp.includes(v) ? inp : [v, ...inp]).map(x => opt(String(x), String(x), String(v))).join('')}</select>`);
+  return setRow(l, '', inp === 'check' ? `<input type=checkbox data-set=term data-term-key=${k}${v ? ' checked' : ''}>`
+    : typeof inp[0] === 'number' ? `<input type=number data-set=term data-term-key=${k} min=${inp[0]} max=${inp[1]} step=${inp[2]} value="${esc(v)}">`
+    : `<select data-set=term data-term-key=${k}>${(inp.includes(v) ? inp : [v, ...inp]).map(x => opt(String(x), String(x), String(v))).join('')}</select>`);
 }).join('') + '</div><div class=cact><button data-termreset>Reset to defaults</button></div>'});
 SETTERS.term = el => {
-  const k = el.dataset.k;
+  const k = el.dataset.termKey;
   SET.term[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? SET.term[k] : +el.value) : el.value;
   saveSet(); applyTermOpts();
 };
@@ -50,13 +50,13 @@ if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({id: 'ai', 
 SETTERS.agent = el => post('/agent/use', {agent: el.value}).then(handle);
 
 const newAgent = project => post('/agent', {kind: 'free', project}).then(handle), newShell = project => post('/shell', {project}).then(handle);
-PROJ_BTNS.push(slug => (AGENT ? `<button data-new=agent title="new ${esc(AGENT.label)} tab in this project">${agentIcon()}</button>` : '')
-  + `<button data-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
+PROJ_BTNS.push(slug => (AGENT ? `<button data-term-new=agent title="new ${esc(AGENT.label)} tab in this project">${agentIcon()}</button>` : '')
+  + `<button data-term-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
 PROJ_MENU.push(slug => AGENT && ['New ' + AGENT.label, () => newAgent(slug)], slug => ['New shell', () => newShell(slug)]);
 $('#tabs').addEventListener('click', e => {
-  const b = e.target.closest('[data-new]'); if (!b) return;
+  const b = e.target.closest('[data-term-new]'); if (!b) return;
   const slug = b.closest('[data-proj]').dataset.proj;
-  if (b.dataset.new === 'agent') newAgent(slug); else newShell(slug);
+  if (b.dataset.termNew === 'agent') newAgent(slug); else newShell(slug);
 });
 
 function claim(t, id) { t.fit.fit(); post('/term/resize', {id: +id, cols: t.term.cols, rows: t.term.rows, cid: CID}); }

@@ -201,7 +201,7 @@ class InfoTest(unittest.TestCase):
         self.assertEqual((d["add"], d["del"], d["files"]), (1, 2, 3))
         self.assertEqual(d["checks"], {"pass": 1, "fail": 0, "pending": 0})
         self.assertIn("<h4>Why</h4>", d["html"])
-        self.assertIn("data-line=2", d["html"])
+        self.assertIn("data-md-line=2", d["html"])
 
     def test_draft_no_checks(self) -> None:
         with mock.patch.object(

@@ -88,7 +88,7 @@ class TaskTest(PageTest):
 
     def status(self, title: str, state: str) -> None:
         """Pick a status in a card's select (one change event: a redraw must not repeat it)."""
-        self.once("**/item/status", lambda: self.open_card(title).locator("select[data-path]").evaluate(
+        self.once("**/item/status", lambda: self.open_card(title).locator("select[data-work-path]").evaluate(
             "(e, v) => { e.value = v; e.dispatchEvent(new Event('change', {bubbles: true})); }", state))
 
     def tick(self, title: str, n: int) -> None:
@@ -98,7 +98,7 @@ class TaskTest(PageTest):
     def new(self, kind: str, title: str) -> None:
         """New task or page from the view's button, with this title in the prompt."""
         self.page.once("dialog", lambda d: d.accept(title))
-        self.page.click(f"#view [data-new={kind}]")
+        self.page.click(f"#view [data-work-new={kind}]")
 
     def err(self, text: str) -> None:
         expect(self.page.locator("#msg.err")).to_contain_text(text)
@@ -182,7 +182,7 @@ class EditTest(TaskTest):
         ta.evaluate("t => t.setSelectionRange(t.value.length, t.value.length)")  # the end (Control+End is not it on macOS)
         ta.press("Backspace")  # the template ends with "- [ ] \n"
         ta.type("first step")
-        self.page.click("#view [data-ed=save]")
+        self.page.click("#view [data-work-ed=save]")
         expect(ta).to_have_count(0)
         self.assertIn("- [ ] first step", path.read_text())
         expect(self.column("todo").locator(".card", has_text=title)).to_be_visible()
@@ -206,7 +206,7 @@ class EditTest(TaskTest):
         self.tick(plain, 0)
         until(lambda: "- [x] a" in q.read_text())
         self.assertFalse(q.read_text().startswith("---"))  # no frontmatter added
-        line = int(self.open_card(plain).locator("input[type=checkbox]").first.get_attribute("data-line"))
+        line = int(self.open_card(plain).locator("input[type=checkbox]").first.get_attribute("data-md-line"))
         q.write_text(q.read_text().replace("- [x] a", "a is no checkbox now"))  # the page may redraw first: post as it had it
         self.page.evaluate("b => post('/item/check', b).then(handle)", {"path": "ws/" + q.relative_to(DATA).as_posix(), "line": line, "checked": False})
         self.err("File changed on disk")
@@ -217,30 +217,30 @@ class EditTest(TaskTest):
     def test_edit_save_cancel_conflict(self) -> None:
         p, title = self.task("- [ ] a\n")
         self.load()
-        self.open_card(title).locator("[data-edit]").click()
+        self.open_card(title).locator("[data-work-edit]").click()
         ta = self.page.locator("#view .editor textarea")
         ta.press("Control+End")
         ta.type("- [ ] added\n")
-        self.page.click("#view [data-ed=save]")
+        self.page.click("#view [data-work-ed=save]")
         expect(self.card(title)).to_contain_text("added")
         self.assertIn("- [ ] added", p.read_text())
         before = p.read_text()
-        self.card(title).locator("[data-edit]").click()
+        self.card(title).locator("[data-work-edit]").click()
         ta.type("junk")
         self.page.once("dialog", lambda d: d.accept())  # discard
-        self.page.click("#view [data-ed=cancel]")
+        self.page.click("#view [data-work-ed=cancel]")
         expect(ta).to_have_count(0)
         self.assertEqual(p.read_text(), before)
-        self.card(title).locator("[data-edit]").click()
+        self.card(title).locator("[data-work-edit]").click()
         ta.type("mine")
         time.sleep(0.02)  # a later mtime than the one the editor read
         p.write_text(p.read_text() + "theirs\n")
-        self.page.click("#view [data-ed=save]")
+        self.page.click("#view [data-work-ed=save]")
         self.err("file changed on disk")
         self.assertNotIn("mine", p.read_text())
         expect(ta).to_be_visible()  # the text is not lost
         self.page.once("dialog", lambda d: d.accept())
-        self.page.click("#view [data-ed=cancel]")
+        self.page.click("#view [data-work-ed=cancel]")
         rel = "ws/" + p.relative_to(DATA).as_posix()
         p.unlink()  # a file gone meanwhile (the board drops its card on the next look at the folders)
         self.assertEqual(self.post("/item/raw", {"path": rel})["toast"]["title"], f"unknown file: {rel}")
@@ -251,7 +251,7 @@ class EditTest(TaskTest):
         c = self.open_card(title)
         expect(c).to_contain_text("line hidden")
         expect(c).not_to_contain_text("hunter2")
-        expect(c.locator("[data-edit]")).to_have_count(0)
+        expect(c.locator("[data-work-edit]")).to_have_count(0)
         self.assertEqual(
             self.post("/item/raw", {"path": "ws/" + p.relative_to(DATA).as_posix()})["toast"][
                 "title"
@@ -281,7 +281,7 @@ class ScopeTest(TaskTest):
         title = f"Repo {uuid.uuid4().hex[:8]}"
         self.new("task", title)
         expect(self.page.locator("#view .editor textarea")).to_be_visible()
-        self.page.click("#view [data-ed=cancel]")
+        self.page.click("#view [data-work-ed=cancel]")
         folder = DATA / "repos" / self.repo / "tasks" / "open"
         self.assertTrue(
             any(title.lower().replace(" ", "-") in f.name for f in folder.glob("*.md"))
@@ -289,7 +289,7 @@ class ScopeTest(TaskTest):
         c = self.card(title)
         expect(c.locator(".chip")).to_have_text("ws/" + self.repo)
         with self.page.expect_response("**/agent") as r:
-            self.open_card(title).locator("[data-agent]").click()
+            self.open_card(title).locator("[data-work-agent]").click()
         tid = r.value.json()["term"]
         self.addCleanup(self.post, "/term/close", {"id": tid})
         self.page.wait_for_function("k => view === k", arg=f"term:{tid}")

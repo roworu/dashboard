@@ -50,6 +50,22 @@ class WebTest(unittest.TestCase):
         )  # other extension files fall back to web/
 
 
+class DataNamesTest(unittest.TestCase):
+    """Each data-* name in web/*.js belongs to one module, so page-wide click handlers never catch another's elements."""
+
+    CORE = {"dirty", "form", "k", "proj", "set", "v"}  # page.js contracts other modules use (see dash/ext/__init__.py)
+
+    def test_one_module_each(self) -> None:
+        owners: dict[str, set[str]] = {}
+        for f in sorted((core.TOOLS / "web").glob("*.js")):
+            s = f.read_text()
+            names = set(re.findall(r"data-([a-z][a-z0-9-]*)", s))
+            names |= {re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), x) for x in re.findall(r"dataset\.([a-zA-Z0-9]+)", s)}
+            for n in names - self.CORE:
+                owners.setdefault(n, set()).add(f.name)
+        self.assertEqual({n: sorted(fs) for n, fs in owners.items() if len(fs) > 1}, {})
+
+
 class ShellTest(unittest.TestCase):
     """shell_html with web/index.html."""
 

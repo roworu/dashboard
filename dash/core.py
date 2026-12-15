@@ -355,7 +355,7 @@ def render_md(rows: list[tuple[int, str]]) -> str:
             switch("ul")
             on = m[2] in "xX"
             out.append(
-                f"<li class='chk{' checked' if on else ''}'><label><input type=checkbox data-line={i}"
+                f"<li class='chk{' checked' if on else ''}'><label><input type=checkbox data-md-line={i}"
                 f"{' checked' if on else ''}> {inline(m[4])}</label></li>"
             )
         elif m := re.match(r"^\s*(?:[-*]|\d+\.)\s+(.*)$", l):

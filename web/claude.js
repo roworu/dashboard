@@ -11,13 +11,13 @@ $('#tabs').addEventListener('click', e => {
   const r = b.getBoundingClientRect();
   menu.innerHTML = outs.map(s => `<div class=orow title="${esc(s.cwd)}"><span><b>${esc(s.name)}</b><small class=dim>${esc(AGENTS[s.agent]?.label || s.agent)}`
     + ` · ${esc(s.cwd)}${s.status === '?' ? '' : ' · ' + esc(s.status)} · started ${esc(s.started)}</small></span>`
-    + `<button data-move="${esc(s.sid)}" data-agent="${esc(s.agent)}" data-busy="${s.status === 'busy' ? 1 : ''}" title="stop it there and resume it in a tab here">Move</button></div>`).join('');
+    + `<button data-claude-move="${esc(s.sid)}" data-claude-agent="${esc(s.agent)}" data-claude-busy="${s.status === 'busy' ? 1 : ''}" title="stop it there and resume it in a tab here">Move</button></div>`).join('');
   Object.assign(menu.style, {left: Math.min(r.left, innerWidth - 420) + 'px', top: r.bottom + 4 + 'px'}); menu.hidden = false;
 });
 menu.addEventListener('click', async e => {
-  const b = e.target.closest('[data-move]'); if (!b) return;
-  if (b.dataset.busy && !confirm('It is working. Stop it there?')) return;
-  const r = await post('/claude/stop', {sid: b.dataset.move});
-  if (r.ok) handle(await post('/agent', {kind: 'claude-session', name: b.dataset.move, agent: b.dataset.agent})); else handle(r);
+  const b = e.target.closest('[data-claude-move]'); if (!b) return;
+  if (b.dataset.claudeBusy && !confirm('It is working. Stop it there?')) return;
+  const r = await post('/claude/stop', {sid: b.dataset.claudeMove});
+  if (r.ok) handle(await post('/agent', {kind: 'claude-session', name: b.dataset.claudeMove, agent: b.dataset.claudeAgent})); else handle(r);
   loadOuts();
 });

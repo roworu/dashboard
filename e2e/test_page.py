@@ -16,7 +16,7 @@ class ViewsTest(PageTest):
         p.click("[data-setpane=look]")
         p.select_option("[data-set=theme]", "dark")
         expect(p.locator("html")).to_have_attribute("data-theme", "dark")
-        p.click("[data-new=shell]")
+        p.click("[data-term-new=shell]")
         expect(p.locator("#terms .term:not([hidden]) .xterm")).to_be_visible()
         p.wait_for_function(
             "Object.values(terms).some(t => t.term.buffer.active.getLine(0)?.translateToString(true).trim())"
@@ -36,7 +36,7 @@ class ViewsTest(PageTest):
         p = self.page
         for _ in range(2):
             n = p.locator("#tabs a.tab").count()
-            p.click("[data-new=shell]")
+            p.click("[data-term-new=shell]")
             expect(p.locator("#tabs a.tab")).to_have_count(n + 1)
         keys = [p.locator("#tabs a.tab").nth(i).get_attribute("data-v") for i in range(n - 1, n + 1)]
         self.addCleanup(lambda: [self.post("/term/close", {"id": int(k[5:])}) for k in keys])
@@ -44,11 +44,11 @@ class ViewsTest(PageTest):
         p.on("dialog", lambda d: d.accept("work"))
         tab(keys[1]).click(button="right")
         expect(p.locator("#menu button")).to_have_text(["Pin", "Rename…"])
-        p.click("#menu [data-a=pin]")
+        p.click("#menu [data-tab-act=pin]")
         expect(p.locator("#tabs a.tab").first).to_have_attribute("data-v", keys[1])
         expect(p.locator("#menu")).to_be_hidden()
         tab(keys[0]).click(button="right")
-        p.click("#menu [data-a=rename]")
+        p.click("#menu [data-tab-act=rename]")
         expect(tab(keys[0])).to_contain_text("work")
         p.keyboard.press("Control+Alt+1")
         self.assertEqual(p.evaluate("view"), keys[1])

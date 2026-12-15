@@ -376,7 +376,7 @@ class ProcessTest(OwnDashTest):
         card = page.locator("#view details.card", has_text="Solo task")
         card.locator("summary").click()
         expect(card.locator(".cb")).to_be_visible()
-        expect(card.locator("[data-agent]")).to_have_count(0)  # no agent: no agent button
+        expect(card.locator("[data-work-agent]")).to_have_count(0)  # no agent: no agent button
 
 
 class StoreTest(OwnDashTest):

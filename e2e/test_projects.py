@@ -46,7 +46,7 @@ class ProjectsTest(OwnPageTest):
         p = self.page
         self.open_other()
         self.proj("other").locator(".ph").hover()
-        self.proj("other").locator("[data-new=shell]").click()
+        self.proj("other").locator("[data-term-new=shell]").click()
         expect(self.proj("other").locator("a.tab")).to_have_count(1)
         expect(self.proj("ws").locator("a.tab")).to_have_count(0)
         tid = int(self.proj("other").locator("a.tab").get_attribute("data-v")[5:])
@@ -58,7 +58,7 @@ class ProjectsTest(OwnPageTest):
         """A click on the name folds a project (its tab count shows); showing one of its tabs unfolds it."""
         p = self.page
         self.proj("ws").locator(".ph").hover()
-        self.proj("ws").locator("[data-new=shell]").click()
+        self.proj("ws").locator("[data-term-new=shell]").click()
         tab = self.proj("ws").locator("a.tab")
         expect(tab).to_have_count(1)
         key = tab.get_attribute("data-v")
@@ -90,7 +90,7 @@ class ProjectsTest(OwnPageTest):
         p.on("dialog", lambda d: d.accept())
         self.open_other()
         self.proj("other").locator(".ph").hover()
-        self.proj("other").locator("[data-new=shell]").click()
+        self.proj("other").locator("[data-term-new=shell]").click()
         expect(self.proj("other").locator("a.tab")).to_have_count(1)
         self.proj("other").locator(".ph").hover()
         self.proj("other").locator("[data-pmenu]").click()
@@ -123,7 +123,7 @@ class ProjectsTest(OwnPageTest):
         self.proj("other").locator(".ph").hover()
         self.proj("other").locator("[data-pmenu]").click()
         p.locator("#menu button", has_text="Notes for agents").click()
-        form = p.locator("#view form[data-pform=notes][data-k=other]")
+        form = p.locator("#view form[data-pform=notes][data-work-key=other]")
         expect(form.locator("textarea")).to_be_focused()
         expect(form.locator("textarea")).to_have_value("")
         form.locator("textarea").fill("Our facts.")

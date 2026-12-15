@@ -22,38 +22,38 @@ async function loadWork() {
 const wiki = (html, scope) => html.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, name, text) => {
   const n = name.trim().toLowerCase(), hit = d => d.ext === '.md' && d.name.toLowerCase().replace(/\.md$/, '').split('/').pop() === n;
   const d = docs.find(x => x.scope === scope && hit(x)) || docs.find(hit);
-  return d ? `<a href="#" data-doc="${esc(d.path)}">${text || name}</a>` : `<span class=dim title="no such page">${text || name}</span>`;
+  return d ? `<a href="#" data-work-doc="${esc(d.path)}">${text || name}</a>` : `<span class=dim title="no such page">${text || name}</span>`;
 });
-const edHtml = () => !ed ? '' : `<div class=editor><div class=edh><b>${esc(ed.path)}</b><span class=right><button data-ed=save class=primary>Save</button>`
-  + `<button data-ed=cancel>Cancel</button></span></div><textarea spellcheck=false>${esc(ed.text)}</textarea></div>`;
+const edHtml = () => !ed ? '' : `<div class=editor><div class=edh><b>${esc(ed.path)}</b><span class=right><button data-work-ed=save class=primary>Save</button>`
+  + `<button data-work-ed=cancel>Cancel</button></span></div><textarea spellcheck=false>${esc(ed.text)}</textarea></div>`;
 async function startEdit(path) {
   if (ed && ed.text !== ed.orig && !confirm('Discard your changes?')) return;
   const r = await post('/item/raw', {path});
   if (r.toast) return say(r.toast);
   ed = {path, text: r.text, orig: r.text, mtime: r.mtime}; draw(); scrollTo(0, 0);
 }
-const workAgent = (body, title) => AGENT ? `<button data-agent="${esc(JSON.stringify(body))}" title="${esc(title)}">${agentIcon()}${esc(AGENT.label)}</button>` : '';
+const workAgent = (body, title) => AGENT ? `<button data-work-agent="${esc(JSON.stringify(body))}" title="${esc(title)}">${agentIcon()}${esc(AGENT.label)}</button>` : '';
 function taskCard(i) {
   const pct = i.total ? Math.round(100 * i.done / i.total) : 0;
-  return `<details class=card data-k="${esc(i.path)}" data-path="${esc(i.path)}"${i.path === focusItem ? ' open' : ''}><summary>`
+  return `<details class=card data-k="${esc(i.path)}" data-work-path="${esc(i.path)}"${i.path === focusItem ? ' open' : ''}><summary>`
     + `<div class=ct>${i.id ? `<span class=num>#${i.id}</span> ` : ''}${esc(i.title)}</div>`
     + `<div class=cm>${i.scope ? `<span class=chip>${esc(i.scope)}</span>` : ''}${i.tags.map(t => `<span class=tag>${esc(t)}</span>`).join('')}</div>`
     + (i.total ? `<div class=prog title="${i.done} of ${i.total} steps"><span style="width:${pct}%"></span></div><div class="cs dim">${i.done}/${i.total}${i.step ? ' · next: ' + esc(i.step) : ''}</div>` : '')
-    + `</summary><div class=cb>${wiki(i.html, i.scope)}<div class=cact><select data-path="${esc(i.path)}" title="move to">`
+    + `</summary><div class=cb>${wiki(i.html, i.scope)}<div class=cact><select data-work-path="${esc(i.path)}" title="move to">`
     + STATES.map(s => `<option${s === i.state ? ' selected' : ''}>${s}</option>`).join('') + '</select>'
-    + (i.editable ? `<button data-edit="${esc(i.path)}">${ic('edit')}Edit</button>` : '') + workAgent({kind: 'task', name: (i.scope ? i.scope + '/' : '') + i.name}, 'new agent tab on this task')
+    + (i.editable ? `<button data-work-edit="${esc(i.path)}">${ic('edit')}Edit</button>` : '') + workAgent({kind: 'task', name: (i.scope ? i.scope + '/' : '') + i.name}, 'new agent tab on this task')
     + `<span class=dim>edited ${esc(i.edited)}</span></div></div></details>`;
 }
 VIEWS.push({id: 'tasks', label: 'Tasks', icon: 'tasks', order: 30, async draw() {
   await loadWork();
   const tasks = items.filter(i => inProj(i.scope)).sort((a, b) => b.mtime - a.mtime);
   return head(ic('tasks') + 'Tasks', `${tasks.filter(i => i.state !== 'done').length} open`)
-    + `<div class=tools>${projPick()}${scopeSel()}<button data-new=task>${ic('plus')}New task</button></div>` + edHtml() + '<div class=kanban>' + STATES.map(s => {
+    + `<div class=tools>${projPick()}${scopeSel()}<button data-work-new=task>${ic('plus')}New task</button></div>` + edHtml() + '<div class=kanban>' + STATES.map(s => {
     const list = tasks.filter(i => i.state === s), cut = s === 'done' ? list.slice(0, DONE_SHOWN) : list;
     return `<div class="col ${s}"><h3>${s} <span class=count>${list.length}</span></h3>${cut.map(taskCard).join('')}`
       + (list.length > cut.length ? `<p class=dim>${list.length - cut.length} older</p>` : '') + '</div>';
   }).join('') + '</div>';
-}, after: el => { const c = focusItem && el.querySelector(`details.card[data-path="${CSS.escape(focusItem)}"]`); focusItem = null; c?.scrollIntoView({block: 'nearest'}); }});
+}, after: el => { const c = focusItem && el.querySelector(`details.card[data-work-path="${CSS.escape(focusItem)}"]`); focusItem = null; c?.scrollIntoView({block: 'nearest'}); }});
 VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() {
   await loadWork();
   const d = doc && await getJSON('/kb/doc?path=' + encodeURIComponent(doc)), cur = docs.find(x => x.path === doc);
@@ -62,13 +62,13 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
     : d.embed === 'image' ? `<img class=embed src="/kb/file?path=${encodeURIComponent(doc)}" alt="">`
     : d.embed === 'pdf' ? `<iframe class=embed src="/kb/file?path=${encodeURIComponent(doc)}"></iframe>`
     : `<p><a href="/kb/file?path=${encodeURIComponent(doc)}" target=_blank>${ic('ext')}open the file</a></p>`;
-  const acts = !doc ? '' : `<div class=cact>${d?.editable && doc.endsWith('.md') ? `<button data-edit="${esc(doc)}">${ic('edit')}Edit</button>` : ''}`
-    + workAgent({kind: 'doc', name: doc}, 'new agent tab on this page') + `<button data-remove="${esc(doc)}" title="move it to the Trash">${ic('x')}Remove</button></div>`;
+  const acts = !doc ? '' : `<div class=cact>${d?.editable && doc.endsWith('.md') ? `<button data-work-edit="${esc(doc)}">${ic('edit')}Edit</button>` : ''}`
+    + workAgent({kind: 'doc', name: doc}, 'new agent tab on this page') + `<button data-work-remove="${esc(doc)}" title="move it to the Trash">${ic('x')}Remove</button></div>`;
   const shown = docs.filter(x => inProj(x.scope)), list = [...new Set(shown.map(x => x.scope))];
   return head(ic('pages') + 'Pages', `${shown.length} pages and files`)
-    + `<div class=tools>${projPick()}${scopeSel()}<button data-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
+    + `<div class=tools>${projPick()}${scopeSel()}<button data-work-new=page>${ic('plus')}New page</button><label class=upload>${ic('plus')}Upload<input type=file multiple hidden></label></div>`
     + edHtml() + '<div class=split><nav class=toc>' + list.map(s => `<h4>${esc(s || 'project')}</h4>`
-    + shown.filter(x => x.scope === s).map(x => `<a href="#" data-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
+    + shown.filter(x => x.scope === s).map(x => `<a href="#" data-work-doc="${esc(x.path)}"${x.path === doc ? ' class=on' : ''}>${esc(x.title || x.name)}</a>`).join('')).join('')
     + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
 
@@ -86,21 +86,21 @@ HANDLERS.push(r => {
 });
 on('work', () => { if (view === 'tasks' || view === 'pages') draw(); sideRender(); });
 $('#view').addEventListener('click', async e => {
-  const el = e.target.closest('[data-doc], [data-new], [data-edit], [data-ed], [data-agent], [data-remove], [data-wproj]'); if (!el) return;
+  const el = e.target.closest('[data-work-doc], [data-work-new], [data-work-edit], [data-work-ed], [data-work-agent], [data-work-remove], [data-wproj]'); if (!el) return;
   e.preventDefault();
   const d = el.dataset;
   if (d.wproj !== undefined) { W.project = d.wproj; if (d.wproj) W.scope = d.wproj; saveW(); draw(); }
-  else if (d.doc) { doc = d.doc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
-  else if (d.new) { const t = prompt(`New ${d.new} in ${W.scope || 'the project'}: title`); if (t && t.trim())
-    post(d.new === 'task' ? '/item/new' : '/kb/new', {title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
-  else if (d.edit) startEdit(d.edit);
-  else if (d.ed === 'cancel') { if (ed.text === ed.orig || confirm('Discard your changes?')) { ed = null; draw(); } }
-  else if (d.ed === 'save') {
+  else if (d.workDoc) { doc = d.workDoc; if (view !== 'pages') show('pages'); else { draw(); scrollTo(0, 0); } }
+  else if (d.workNew) { const t = prompt(`New ${d.workNew} in ${W.scope || 'the project'}: title`); if (t && t.trim())
+    post(d.workNew === 'task' ? '/item/new' : '/kb/new', {title: t.trim(), scope: W.scope, state: 'todo'}).then(handle); }
+  else if (d.workEdit) startEdit(d.workEdit);
+  else if (d.workEd === 'cancel') { if (ed.text === ed.orig || confirm('Discard your changes?')) { ed = null; draw(); } }
+  else if (d.workEd === 'save') {
     const r = await post('/item/save', {path: ed.path, text: ed.text, mtime: ed.mtime});
     if (r.toast?.kind === 'err') return say(r.toast);
     ed = null; handle(r); draw();
-  } else if (d.agent) post('/agent', JSON.parse(d.agent)).then(handle);
-  else if (d.remove && confirm(`Remove ${d.remove}? It goes to the Trash.`)) { doc = null; post('/kb/remove', {path: d.remove}).then(handle); }
+  } else if (d.workAgent) post('/agent', JSON.parse(d.workAgent)).then(handle);
+  else if (d.workRemove && confirm(`Remove ${d.workRemove}? It goes to the Trash.`)) { doc = null; post('/kb/remove', {path: d.workRemove}).then(handle); }
 });
 $('#view').addEventListener('input', e => { if (ed && e.target.matches('.editor textarea')) ed.text = e.target.value; });
 $('#view').addEventListener('change', async e => {
@@ -111,9 +111,9 @@ $('#view').addEventListener('change', async e => {
       const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(f); });
       await post('/kb/upload', {scope: W.scope, name: f.name, b64}).then(handle);
     }
-  } else if (el.matches('select[data-path]')) post('/item/status', {path: el.dataset.path, state: el.value}).then(handle);
-  else if (card && el.matches('input[type=checkbox][data-line]'))
-    post('/item/check', {path: card.dataset.path, line: +el.dataset.line, checked: el.checked}).then(handle);
+  } else if (el.matches('select[data-work-path]')) post('/item/status', {path: el.dataset.workPath, state: el.value}).then(handle);
+  else if (card && el.matches('input[type=checkbox][data-md-line]'))
+    post('/item/check', {path: card.dataset.workPath, line: +el.dataset.mdLine, checked: el.checked}).then(handle);
 });
 addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.preventDefault(); });
 
@@ -147,7 +147,7 @@ async function sideRender() {
   if (!p) { p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.insertBefore(p, t.el.querySelector('.sbtns')); }
   t.el.classList.add('hasside'); t.fit.fit();
   await loadWork();
-  const sd = p.dataset.doc && docs.find(d => d.path === p.dataset.doc);
+  const sd = p.dataset.sideDoc && docs.find(d => d.path === p.dataset.sideDoc);
   const mine = items.filter(i => i.scope === repo), of = s => mine.filter(i => s === 'open' ? i.state !== 'done' : i.state === s);
   p.innerHTML = `<h3>${esc(repo || 'project')} · ${v}</h3>` + (v === 'tasks'
     ? `<div class=sst>${['open', ...STATES].map(s => `<button data-sst=${s}${s === W.side ? ' class=on' : ''}>${s}<span class=count>${of(s).length}</span></button>`).join('')}</div>`
@@ -157,18 +157,18 @@ async function sideRender() {
     : docs.filter(d => d.scope === repo && d.ext === '.md').map(d => `<a href="#" class=sl data-sdoc="${esc(d.path)}">${esc(d.title || d.name)}</a>`).join('') || '<p class=dim>No pages.</p>');
 }
 $('#terms').addEventListener('click', e => {
-  const a = e.target.closest('[data-sdoc], [data-doc], [data-edit], [data-agent], [data-sst]'); if (!a) return;
+  const a = e.target.closest('[data-sdoc], [data-work-doc], [data-work-edit], [data-work-agent], [data-sst]'); if (!a) return;
   e.preventDefault();
   if (a.dataset.sst) { W.side = a.dataset.sst; saveW(); sideRender(); return; }
-  if (a.dataset.doc) { doc = a.dataset.doc; show('pages'); return; }
-  if (a.dataset.edit) { show('tasks'); startEdit(a.dataset.edit); return; }
-  if (a.dataset.agent) { post('/agent', JSON.parse(a.dataset.agent)).then(handle); return; }
-  a.closest('.side').dataset.doc = a.dataset.sdoc; sideRender();
+  if (a.dataset.workDoc) { doc = a.dataset.workDoc; show('pages'); return; }
+  if (a.dataset.workEdit) { show('tasks'); startEdit(a.dataset.workEdit); return; }
+  if (a.dataset.workAgent) { post('/agent', JSON.parse(a.dataset.workAgent)).then(handle); return; }
+  a.closest('.side').dataset.sideDoc = a.dataset.sdoc; sideRender();
 });
 $('#terms').addEventListener('change', e => {
   const el = e.target, card = el.closest('details.card');
-  if (el.matches('select[data-path]')) post('/item/status', {path: el.dataset.path, state: el.value}).then(handle);
-  else if (card && el.matches('input[type=checkbox][data-line]')) post('/item/check', {path: card.dataset.path, line: +el.dataset.line, checked: el.checked}).then(handle);
+  if (el.matches('select[data-work-path]')) post('/item/status', {path: el.dataset.workPath, state: el.value}).then(handle);
+  else if (card && el.matches('input[type=checkbox][data-md-line]')) post('/item/check', {path: card.dataset.workPath, line: +el.dataset.mdLine, checked: el.checked}).then(handle);
 });
 TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
@@ -194,20 +194,20 @@ SETTINGS.push({id: 'prompts', label: 'Prompts', icon: 'edit', order: 36, html: a
   const d = await getJSON('/prompts');
   return '<h3>Prompts</h3><p class=dim>What the dashboard tells every agent tab, in every project. Each is a file in the store; Default puts back the text from the dashboard\'s <code>prompts/</code> folder. $words are filled in.</p>'
     + d.prompts.map(x => `<h4>${esc(x.name)}${x.custom ? ' ' + badge('', 'edited', 'differs from ' + x.default) : ''}</h4><p class="dim note">${esc(x.about)}</p>`
-      + `<form data-pform=prompt data-k="${esc(x.name)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
+      + `<form data-pform=prompt data-work-key="${esc(x.name)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
       + `<button type=button data-pdefault${x.custom ? '' : ' disabled'}>Default</button><span class=dim>${esc(x.file)}</span></div></form>`).join('');
 }});
 SETTINGS.push({id: 'projects', label: 'Projects', icon: PATHS.repos ? 'repos' : 'settings', order: 37, html: async () => {
   const d = await getJSON('/prompts');
   return '<h3>Projects</h3><p class=dim>Optional notes for each project\'s agent tabs: its own facts (team, systems, links, where things are). They go below the main prompt (Settings → Prompts → AGENTS.md); empty: the main prompt only.</p>'
     + d.projects.map(x => `<h4 data-pnotes="${esc(x.slug)}">${esc(x.name)}</h4><p class="dim note">${esc(x.path)} · data: ${esc(x.home)}</p>`
-      + `<form data-pform=notes data-k="${esc(x.slug)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
+      + `<form data-pform=notes data-work-key="${esc(x.slug)}">${parea(x.text)}<div class=cact><button type=button class=primary data-psave>Save</button>`
       + `<span class=dim>${esc(x.file)}</span></div></form>`).join('');
 }});
 async function projectNotes(slug) {  // Settings → Projects at one project's notes
   SET.setPane = 'projects'; saveSet(); show('settings');
   for (let i = 0; i < 100; i++) {
-    const f = $(`#view form[data-pform=notes][data-k="${CSS.escape(slug)}"]`);
+    const f = $(`#view form[data-pform=notes][data-work-key="${CSS.escape(slug)}"]`);
     if (f) { $(`#view [data-pnotes="${CSS.escape(slug)}"]`).scrollIntoView({block: 'start'}); return f.querySelector('textarea').focus(); }
     await new Promise(r => setTimeout(r, 50));
   }
@@ -216,6 +216,6 @@ PROJ_MENU.push(slug => ['Notes for agents…', () => projectNotes(slug)]);
 $('#view').addEventListener('click', e => {
   const b = e.target.closest('[data-psave], [data-pdefault]'), f = b?.closest('[data-pform]'); if (!f) return;
   const text = b.matches('[data-pdefault]') ? '' : f.querySelector('textarea').value;
-  post(f.dataset.pform === 'notes' ? '/project/notes' : '/prompts', f.dataset.pform === 'notes' ? {slug: f.dataset.k, text} : {name: f.dataset.k, text})
+  post(f.dataset.pform === 'notes' ? '/project/notes' : '/prompts', f.dataset.pform === 'notes' ? {slug: f.dataset.workKey, text} : {name: f.dataset.workKey, text})
     .then(r => { if (r.toast?.kind !== 'err') delete f.dataset.dirty; handle(r); });
 });

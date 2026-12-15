@@ -34,7 +34,7 @@ a:hover{text-decoration:underline}
   background:var(--surface);color:var(--muted)}
 #bar .search input{appearance:none;border:0;border-radius:0;background:none;padding:0;width:180px;height:28px;outline:0;box-shadow:none}
 #bar .search input:focus{box-shadow:none;outline:0}#bar .search:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-#bar .upd{justify-self:end}#bar .upd .dot{position:absolute;top:5px;right:5px;margin:0;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#bar .upd{justify-self:end}#bar .upd .dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 #bar .pop{position:fixed;top:36px;right:8px;z-index:9;max-width:220px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);
   border-radius:var(--R);box-shadow:var(--pop);font-size:12px;white-space:normal;visibility:hidden;opacity:0;transition:visibility 0s .4s,opacity .1s .3s}
 #bar .upd:hover .pop,#bar .upd:focus-within .pop{visibility:visible;opacity:1;transition-delay:0s}  /* hides after a moment: time to reach its buttons */
@@ -156,7 +156,7 @@ kbd{border:1px solid var(--border);background:var(--surface)}
 .row .acts{display:flex;gap:4px}
 .row .acts button{padding:0 6px}.row .acts .ic{margin:0}
 .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
-.dot{margin-top:7px}
+.row>.dot{margin-top:7px}  /* the row's status dot, level with its first line */
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}.dot.dim{background:var(--muted);opacity:.5}
 .pri .ic{width:17px;height:17px;margin:2px 0 0}
 .av{width:16px;height:16px;border-radius:50%;vertical-align:-3px;margin-right:3px}

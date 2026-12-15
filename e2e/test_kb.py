@@ -42,7 +42,7 @@ class KbTest(PageTest):
 
     def pick(self, name: str) -> None:
         """Open a page or file from the list."""
-        self.page.locator("#view nav.toc a[data-doc]", has_text=name).click()
+        self.page.locator("#view nav.toc a[data-work-doc]", has_text=name).click()
         expect(self.page.locator("#view nav.toc a.on")).to_have_text(name)
 
     @property
@@ -69,10 +69,10 @@ class PagesTest(KbTest):
             "no-such-page-x"
         )
         expect(
-            self.reader.locator(".doc a[data-doc]", has_text="the label")
+            self.reader.locator(".doc a[data-work-doc]", has_text="the label")
         ).to_be_visible()
-        expect(self.reader.locator("[data-edit]")).to_be_visible()
-        self.reader.locator(".doc a[data-doc]", has_text=pb.stem).click()
+        expect(self.reader.locator("[data-work-edit]")).to_be_visible()
+        self.reader.locator(".doc a[data-work-doc]", has_text=pb.stem).click()
         expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(DATA).as_posix())
         expect(self.reader).to_contain_text(f"About {b}.")
 
@@ -87,7 +87,7 @@ class PagesTest(KbTest):
         expect(self.reader).to_contain_text("first line")
         expect(self.reader).not_to_contain_text("sk-abcdef")
         expect(self.reader).not_to_contain_text("abcdefghijklmnop")
-        expect(self.reader.locator("[data-edit]")).to_have_count(0)
+        expect(self.reader.locator("[data-work-edit]")).to_have_count(0)
 
     def test_task_links_page(self) -> None:
         """A [[link]] in a task card opens the page."""
@@ -101,7 +101,7 @@ class PagesTest(KbTest):
         self.page.evaluate("draw(true)")
         card = self.page.locator("#view details.card", has_text="KB link task")
         card.locator("summary").click()
-        card.locator("a[data-doc]").click()
+        card.locator("a[data-work-doc]").click()
         expect(self.page.locator("#bar a[data-v=pages]")).to_have_class("on")
         expect(self.reader.locator(".path")).to_have_text("ws/" + pb.relative_to(DATA).as_posix())
         self.assertTrue(t.exists())
@@ -116,18 +116,18 @@ class EditPageTest(KbTest):
         self.addCleanup(p.unlink, missing_ok=True)
         self.open_kb()
         self.page.once("dialog", lambda d: d.accept(title))
-        self.page.click("#view [data-new=page]")
+        self.page.click("#view [data-work-new=page]")
         ta = self.page.locator("#view .editor textarea")
         expect(ta).to_be_visible()
         ta.press("Control+End")
         ta.type("Body written in e2e.\n")
-        self.page.click("#view [data-ed=save]")
+        self.page.click("#view [data-work-ed=save]")
         expect(ta).to_have_count(0)
         expect(self.reader).to_contain_text("Body written in e2e.")
         self.assertIn("Body written in e2e.", p.read_text())
         for bad, text in ((title, "already exists"), ("!!!", "Page not created")):
             self.page.once("dialog", lambda d, bad=bad: d.accept(bad))
-            self.page.click("#view [data-new=page]")
+            self.page.click("#view [data-work-new=page]")
             self.err(text)
 
     def test_remove(self) -> None:
@@ -136,13 +136,13 @@ class EditPageTest(KbTest):
         self.open_kb()
         self.pick(a)
         self.page.once("dialog", lambda d: d.dismiss())
-        self.reader.locator("[data-remove]").click()
+        self.reader.locator("[data-work-remove]").click()
         self.page.wait_for_timeout(300)
         self.assertTrue(p.exists())
         self.page.once("dialog", lambda d: d.accept())
-        self.reader.locator("[data-remove]").click()
+        self.reader.locator("[data-work-remove]").click()
         expect(
-            self.page.locator("#view nav.toc a[data-doc]", has_text=a)
+            self.page.locator("#view nav.toc a[data-work-doc]", has_text=a)
         ).to_have_count(0)
         self.assertFalse(p.exists())
         self.assertFalse((HOME / ".Trash").exists())
@@ -151,7 +151,7 @@ class EditPageTest(KbTest):
         self.pick(b)
         q.unlink()
         self.page.once("dialog", lambda d: d.accept())
-        self.reader.locator("[data-remove]").click()
+        self.reader.locator("[data-work-remove]").click()
         self.err("unknown document")
 
     def test_remove_to_trash(self) -> None:
@@ -162,7 +162,7 @@ class EditPageTest(KbTest):
         self.open_kb()
         self.pick(a)
         self.page.once("dialog", lambda d: d.accept())
-        self.reader.locator("[data-remove]").click()
+        self.reader.locator("[data-work-remove]").click()
         expect(self.page.locator("#msg")).to_contain_text("Moved to the Trash.")
         until(lambda: not p.exists())
         self.assertIn(p.name, [x.name for x in trash.iterdir()])
@@ -180,7 +180,7 @@ class FilesTest(KbTest):
         self.doc(f".hidden-{tag}.md", f"# Hidden {tag}\n")
         self.open_kb()
         expect(
-            self.page.locator("#view nav.toc a[data-doc]", has_text=tag)
+            self.page.locator("#view nav.toc a[data-work-doc]", has_text=tag)
         ).to_have_count(4)  # no hidden file
         self.pick(f"data-{tag}.csv")
         expect(self.reader.locator("table td").first).to_have_text("name")
@@ -254,9 +254,9 @@ class SpacesTest(KbTest):
         title = f"Spaced {uuid.uuid4().hex[:8]}"
         self.page.select_option("#view [data-scope]", "ws/" + self.repo)
         self.page.once("dialog", lambda d: d.accept(title))
-        self.page.click("#view [data-new=page]")
+        self.page.click("#view [data-work-new=page]")
         expect(self.page.locator("#view .editor textarea")).to_be_visible()
-        self.page.click("#view [data-ed=cancel]")
+        self.page.click("#view [data-work-ed=cancel]")
         self.assertTrue(
             (
                 DATA
@@ -268,7 +268,7 @@ class SpacesTest(KbTest):
         )
         self.pick(mine)
         with self.page.expect_response("**/agent") as r:
-            self.reader.locator("[data-agent]").click()
+            self.reader.locator("[data-work-agent]").click()
         tid = r.value.json()["term"]
         self.addCleanup(self.post, "/term/close", {"id": tid})
         self.assertIn(
