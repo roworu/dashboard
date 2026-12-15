@@ -23,8 +23,6 @@ AGENT = Agent(
     ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
     rules=("--append-system-prompt-file", "{}"),
     tools=lambda s: ["--mcp-config", json.dumps({"mcpServers": s})],  # added to the user's servers, this run only
-    # a deny rule per server; tool names have "_" for other characters ("claude.ai Gmail" -> mcp__claude_ai_Gmail__*)
-    hide=lambda names: ["--disallowedTools", ",".join("mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", n) for n in names)],
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
@@ -34,7 +32,7 @@ AGENT = Agent(
 
 def mcp_servers() -> list[dict] | str:
     """MCP servers from `claude mcp list` ("name: command args - ✓ Connected"), or its output if none parse.
-    id: its full name; st: ok, auth (needs a login) or bad; where: its command or address, or "claude.ai" for a connector of the account."""
+    st: ok, auth (needs a login) or bad; where: its command or address, or "claude.ai" for a connector of the account."""
     code, raw = run(["claude", "mcp", "list"], timeout=90)
     out = []
     for l in raw.splitlines():
@@ -43,7 +41,7 @@ def mcp_servers() -> list[dict] | str:
         if sep and colon:
             st = "ok" if "Connected" in state else "auth" if "auth" in state.lower() else "bad"
             web = name.startswith("claude.ai ")
-            out.append({"name": name.removeprefix("claude.ai "), "id": name, "st": st, "detail": state.lstrip("✓✗!⚠ ").strip(),
+            out.append({"name": name.removeprefix("claude.ai "), "st": st, "detail": state.lstrip("✓✗!⚠ ").strip(),
                         "where": "claude.ai" if web else where.strip()})
     return out if out or (code == 0 and "No MCP servers" in raw) else raw
 

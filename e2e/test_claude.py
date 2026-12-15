@@ -233,12 +233,8 @@ class ClaudeInfoTest(PageTest):
         expect(rows.filter(has_text="fs").locator("small")).to_have_text("npx -y mcp-fs")
         expect(rows.filter(has_text="jira").locator(".badge.bad")).to_have_text("Failed to connect")
         expect(self.page.locator("#view h3.mcph", has_text="Claude")).to_contain_text("2 connected · 1 failed")
-        # a server off in Claude's dashboard tabs: dimmed, counted; the agent's own config is not touched
-        self.addCleanup(lambda: self.post("/ai/mcp/use", {"agent": "claude", "server": "fs", "on": True}))
-        rows.filter(has_text="fs").locator("[data-aimcpuse]").uncheck()
-        expect(rows.filter(has_text="fs")).to_have_class("srow off", timeout=WAIT)
-        expect(self.page.locator("#view h3.mcph", has_text="Claude")).to_contain_text("1 off in dashboard tabs")
-        # a server added for dashboard tabs: listed with its command line, a row in each agent, removed again
+        expect(rows.locator("[data-aimcpuse]")).to_have_count(0)  # the agent's own servers are only listed
+        # a server added for dashboard tabs: listed with its command line, a row in each agent, off for one, edited, removed
         self.addCleanup(lambda: self.post("/ai/mcp/del", {"name": "excalidraw"}))
         form = self.page.locator("#view form[data-form=aimcpadd]")
         form.locator("[name=name]").fill("excalidraw")
@@ -246,7 +242,14 @@ class ClaudeInfoTest(PageTest):
         form.locator("button").click()
         own = self.page.locator("#view .srow", has=self.page.locator("[data-aimcpdel]"))
         expect(own.locator("small")).to_have_text("A=1 npx -y mcp-excalidraw-server", timeout=WAIT)
-        expect(self.page.locator("#view [data-aimcpsrv=excalidraw]")).not_to_have_count(0)
+        use = self.page.locator("#view [data-aimcpsrv=excalidraw]").first
+        use.uncheck()
+        expect(self.page.locator("#view .srow.off", has=self.page.locator("[data-aimcpsrv=excalidraw]"))).to_have_count(1, timeout=WAIT)
+        own.locator("[data-aimcpedit]").click()
+        expect(form.locator("[name=cmd]")).to_have_value("A=1 npx -y mcp-excalidraw-server")
+        form.locator("[name=cmd]").fill("npx -y mcp-excalidraw-server")
+        form.locator("button").click()
+        expect(own.locator("small")).to_have_text("npx -y mcp-excalidraw-server", timeout=WAIT)
         own.locator("[data-aimcpdel]").click()
         expect(own).to_have_count(0, timeout=WAIT)
 

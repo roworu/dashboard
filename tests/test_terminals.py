@@ -390,10 +390,10 @@ class StartAgent(Base):
             tm.start_agent("free", "", "")
         self.assertNotIn("--mcp-config", self.spawn.call_args[0][2])
 
-    def test_mcp_own_and_hidden(self) -> None:
-        """agent_mcp adds servers and hides the agent's own ones, the dashboard off: claude gets both by flag."""
+    def test_mcp_own(self) -> None:
+        """agent_mcp adds servers, the dashboard's own one off."""
         own = {"ex": {"command": "npx", "args": ["-y", "ex"]}}
-        mod = mock.Mock(spec=["agent_mcp"], agent_mcp=lambda n: (own, ["claude.ai Gmail", "fs"]))
+        mod = mock.Mock(spec=["agent_mcp"], agent_mcp=lambda n: own)
         with (
             mock.patch.object(core.AGENTS["claude"], "tools", self.tools["claude"]),
             mock.patch.object(core, "EXTS", [mod]),
@@ -401,11 +401,8 @@ class StartAgent(Base):
         ):
             tm.start_agent("free", "", "")
         cmd = self.spawn.call_args[0][2]
-        self.assertEqual(cmd[1:3], ["--disallowedTools", "mcp__claude_ai_Gmail,mcp__fs"])
-        self.assertEqual(json.loads(cmd[4]), {"mcpServers": own})
-
-    def test_mcp_hide_pi(self) -> None:
-        self.assertEqual(core.AGENTS["pi"].hide(["my-srv", "a.b"]), ["--exclude-tools", "mcp__my_srv__*,mcp__a_b__*"])
+        self.assertEqual(cmd[1], "--mcp-config")
+        self.assertEqual(json.loads(cmd[2]), {"mcpServers": own})
 
     def rules(self) -> None:
         self.no_rules.stop()

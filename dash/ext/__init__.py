@@ -10,7 +10,7 @@ Python (server):
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
   AGENT                     core.Agent: a coding agent for terminal tabs (claude, pi); buttons use core.agent()
   agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: its command line from Settings)
-  agent_mcp(agent) -> (servers, names)  MCP servers to add to a new agent tab, and its own ones to hide (ai: the MCP view)
+  agent_mcp(agent) -> servers  MCP servers {name: mcp.json entry} to add to a new agent tab (ai: the MCP view)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
   save_state() / restore_state(d)  keep state over a self-reload (called with core.COND held / at start)
   start()                   once at start, after restore and after the open projects were opened

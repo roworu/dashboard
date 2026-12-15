@@ -221,7 +221,7 @@ class McpSet(Base):
         self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "pi": True})
 
 
-NO = {"hidden": [], "tools": False, "hide": False}  # an agent that cannot add or hide servers, none hidden
+NO = {"hidden": [], "tools": False}  # an agent that cannot get the dashboard's servers, none off
 
 
 class McpOwn(Base):
@@ -240,19 +240,19 @@ class McpOwn(Base):
 
     def test_use_and_del(self) -> None:
         ai.mcp_add({"name": "ex", "cmd": "ex"})
-        self.assertEqual(ai.mcp_use("claude", "fs", False)["toast"]["kind"], "info")
-        ai.mcp_use("claude", "ex", False)
+        self.assertEqual(ai.mcp_use("claude", "fs", False)["toast"]["kind"], "err")  # the agent's own: only listed
+        self.assertEqual(ai.mcp_use("claude", "ex", False)["toast"]["kind"], "info")
         ai.mcp_use("pi", "ex", False)
-        self.assertEqual(ai.mcp_hidden(), {"claude": ["fs", "ex"], "pi": ["ex"]})
-        self.assertEqual(ai.agent_mcp("claude"), ({}, ["fs"]))
-        self.assertEqual(ai.agent_mcp("other"), ({"ex": {"command": "ex", "args": []}}, []))
-        ai.mcp_use("claude", "fs", True)
+        self.assertEqual(ai.mcp_hidden(), {"claude": ["ex"], "pi": ["ex"]})
+        self.assertEqual(ai.agent_mcp("claude"), {})
+        self.assertEqual(ai.agent_mcp("other"), {"ex": {"command": "ex", "args": []}})
         ai.mcp_del("ex")
         self.assertEqual((ai.mcp_own(), ai.mcp_hidden()), ({}, {}))
         self.assertNotIn("mcp", ai.saved())
-        self.assertEqual(ai.mcp_use("nope", "fs", False)["toast"]["kind"], "err")
-        with mock.patch.object(core.AGENTS["pi"], "hide", None):
-            self.assertEqual(ai.mcp_use("pi", "fs", False)["toast"]["kind"], "err")
+        ai.mcp_add({"name": "ex", "cmd": "ex"})
+        self.assertEqual(ai.mcp_use("nope", "ex", False)["toast"]["kind"], "err")
+        with mock.patch.object(core.AGENTS["pi"], "tools", None):
+            self.assertEqual(ai.mcp_use("pi", "ex", False)["toast"]["kind"], "err")
 
     def test_routes(self) -> None:
         with mock.patch.object(ai, "mcp_use", return_value={"ok": 1}) as mu:
@@ -326,10 +326,10 @@ class Mcp(unittest.TestCase):
 
     def test_own_and_hidden(self) -> None:
         ai.write(mcp={"ex": {"command": "npx", "args": ["-y", "ex"], "env": {"A": "1 2"}}, "web": {"type": "http", "url": "https://x/mcp"}},
-                 mcp_hidden={"a": ["fs"]})
+                 mcp_hidden={"a": ["ex"]})
         d = self.data(self.agents(a=[]))
         self.assertEqual(d["own"], [{"name": "ex", "line": "'A=1 2' npx -y ex"}, {"name": "web", "line": "https://x/mcp"}])
-        self.assertEqual(d["agents"][0]["hidden"], ["fs"])
+        self.assertEqual(d["agents"][0]["hidden"], ["ex"])
         self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
 
     def test_source(self) -> None:

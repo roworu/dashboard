@@ -432,7 +432,6 @@ class Agent:
     rules: tuple[str, ...] = ()  # args that add the project's system prompt file (rules()) to its system prompt; "{}" = the file
     mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
     tools: Callable[[dict], list[str]] | None = None  # args that add MCP servers {name: mcp.json entry} for one run (mcp_server())
-    hide: Callable[[list[str]], list[str]] | None = None  # args that hide the tools of its own MCP servers (by name) for one run
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order

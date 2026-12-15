@@ -1,7 +1,6 @@
 """pi: a coding agent for terminal tabs (pi-coding-agent). It runs as `node`, so tmux sees that command."""
 
 import json
-import re
 
 from dash.core import TOOLS, Agent, conf, run
 
@@ -20,8 +19,6 @@ AGENT = Agent(
     resume=("--continue",),
     rules=("--append-system-prompt", "{}"),
     tools=lambda s: ["-e", str(TOOLS / "templates" / "pi-mcp.ts"), "--dashboard-mcp", json.dumps(s)],  # registerMcpServer, this session only
-    # tool names have "_" for every other character, "-" too
-    hide=lambda names: ["--exclude-tools", ",".join(f"mcp__{re.sub(r'[^A-Za-z0-9_]', '_', n)}__*" for n in names)],
 )
 
 

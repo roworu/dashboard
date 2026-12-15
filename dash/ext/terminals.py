@@ -238,16 +238,11 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     cmd = [*ag.cmd(title, prompt), *t.args]
     for f in hook("agent_rules"):  # work: the main prompt and the project's notes, as a file outside the project
         cmd[1:1] = [a.replace("{}", str(f(project))) for a in ag.rules]
-    servers, hidden = {}, []
-    if ag.name not in setting("mcp_off", []):  # Settings → AI agent: "Dashboard tools", on by default
-        servers["dashboard"] = mcp_server(project)
-    for f in hook("agent_mcp"):  # ai: servers added in the MCP view, and the agent's own servers turned off there
-        more, off = f(ag.name)
-        servers, hidden = servers | more, hidden + off
+    servers = {} if ag.name in setting("mcp_off", []) else {"dashboard": mcp_server(project)}  # Settings → AI agent: "Dashboard tools"
+    for f in hook("agent_mcp"):  # ai: servers added in the MCP view
+        servers |= f(ag.name)
     if ag.tools and servers:
         cmd[1:1] = ag.tools(servers)
-    if ag.hide and hidden:
-        cmd[1:1] = ag.hide(hidden)
     for f in hook("agent_cmd"):  # e.g. ai: the agent's command line from Settings
         cmd = f(ag.name, cmd)
     tid = spawn(title, cwd, cmd, ag.name, project=project, parent=parent)

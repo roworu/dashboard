@@ -90,13 +90,14 @@ Each feature is a Python file in `dash/ext/` with its CSS and JS in `web/<name>.
 the one every AI button uses. An agent's `mcp` function lists its MCP servers (`claude mcp list`, `pi mcp list --json`);
 the MCP view shows them, sorted, with each one's state and command; it shows the last lists at once (kept in
 `~/.local/state/dashboard/mcp.json`) and asks the agents again in the background when they are 5 minutes old, or on
-Check now. The MCP view changes dashboard tabs only, by flag per new tab; the agents' own MCP config is not changed:
+Check now. The agents' own servers are only listed. The dashboard's servers reach its tabs by flag per new tab, so the
+agents' own MCP config is not changed:
 - "Added by the dashboard": the built-in server, and servers you add (a name and one line: env vars, program and args,
-  e.g. `docker run -i --rm ghcr.io/yctimlin/mcp_excalidraw:latest`, or an `https://…/mcp` URL). Claude gets them with
+  e.g. `docker run -i --rm ghcr.io/yctimlin/mcp_excalidraw:latest`, or an `https://…/mcp` URL; Edit puts one back in the
+  form, and Add with the same name replaces it). Claude gets them with
   `--mcp-config`, pi with `templates/pi-mcp.ts` (an agent's `tools`).
-- A checkbox on each row of an agent turns that server on or off in its new tabs: the built-in one (as "Dashboard
-  tools" in Settings), an added one (not passed), or one of the agent's own (its tools hidden: claude
-  `--disallowedTools mcp__<server>`, pi `--exclude-tools 'mcp__<server>__*'`; an agent's `hide`).
+- In each agent's list, a checkbox on the dashboard's servers turns one on or off in that agent's new tabs (the
+  built-in one is "Dashboard tools" in Settings).
 Added servers and the ones turned off are machine-wide, in `~/.local/state/dashboard/ai.json` (`mcp`, `mcp_hidden`). `dash/ext/__init__.py` lists what an extension can define. Core: `dash/core.py` (server, config,
 hooks, self-reload) and `dash/page.py` (fills `web/index.html` with the page constants, vendor scripts and the files of
 `web/`: `page.css`, `page.js`, the extensions' files, `end.js`). A change in `dash/` restarts the server; a change in
