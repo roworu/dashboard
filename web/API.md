@@ -60,7 +60,7 @@ answer may be `{error}`.
 | source | shape |
 |---|---|
 | `links.links` | `{items: [{icon, name, url, note, own?}], file}`; `own`: the index of a link added in the page, in `file` |
-| `ai.mcp` | `{at, checking, agents: [{name, label, dashboard?, servers?: [{name, st: ok/auth/bad, detail, where}]} or {name, label, dashboard?, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
+| `ai.mcp` | `{at, checking, own: [{name, line}], agents: [{name, label, tools, hide, hidden, dashboard?, servers?: [{name, id?, st: ok/auth/bad, detail, where}]} or {…, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `own`: servers added for dashboard tabs; `hidden`: server names (`id`, else `name`) off in the agent's dashboard tabs; `tools`/`hide`: it can get added servers / hide its own; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
 | `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row (`name` = `<slug>/<folder>`, `project`, `folder`) |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 
@@ -73,6 +73,7 @@ answer may be `{error}`.
 | `GET /ai/status` | agent, agents and their state and command line, the Claude account (ai.status) |
 | `POST /ai/cmd` `{agent, cmd}` | an agent's command line for new tabs: env vars, program, flags |
 | `POST /ai/agent` `{agent}`, `/ai/mcp` `{agent, on}` | pick the agent; dashboard tools on or off |
+| `POST /ai/mcp/add` `{name, cmd}`, `/ai/mcp/del` `{name}`, `/ai/mcp/use` `{agent, server, on}` | add (or replace) a server for dashboard tabs, remove it; a server on or off in an agent's dashboard tabs |
 | `GET /claude/outside` | `[{sid, agent, name, status, ...}]` (claude.outside_json) |
 | `POST /claude/stop` `{sid}` | stop a session outside the dashboard |
 | `GET /prinfo?pr=<owner/repo#n>[&fresh]` | PR bar: `{title (HTML), url, state, author, head, base, review, add, del, files, updated, checks, html}` or `{error}` |

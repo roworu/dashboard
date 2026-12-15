@@ -221,6 +221,47 @@ class McpSet(Base):
         self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "pi": True})
 
 
+NO = {"hidden": [], "tools": False, "hide": False}  # an agent that cannot add or hide servers, none hidden
+
+
+class McpOwn(Base):
+    """Servers added in the MCP view (ai.json `mcp`) and servers off per agent (`mcp_hidden`)."""
+
+    def test_add(self) -> None:
+        r = ai.mcp_add({"name": "excalidraw", "cmd": "EXPRESS_SERVER_URL=http://127.0.0.1:3000 npx -y mcp-excalidraw-server"})
+        self.assertEqual(r["toast"]["kind"], "ok")
+        ai.mcp_add({"name": "web", "cmd": "https://x/mcp"})
+        self.assertEqual(ai.mcp_own(), {
+            "excalidraw": {"command": "npx", "args": ["-y", "mcp-excalidraw-server"], "env": {"EXPRESS_SERVER_URL": "http://127.0.0.1:3000"}},
+            "web": {"type": "http", "url": "https://x/mcp"}})
+        for q in ({"name": "dashboard", "cmd": "x"}, {"name": "a b", "cmd": "x"}, {"name": "a", "cmd": "A=1"}, {"name": "a", "cmd": "x 'y"}):
+            self.assertEqual(ai.mcp_add(q)["toast"]["kind"], "err", q)
+        self.assertEqual(len(ai.mcp_own()), 2)
+
+    def test_use_and_del(self) -> None:
+        ai.mcp_add({"name": "ex", "cmd": "ex"})
+        self.assertEqual(ai.mcp_use("claude", "fs", False)["toast"]["kind"], "info")
+        ai.mcp_use("claude", "ex", False)
+        ai.mcp_use("pi", "ex", False)
+        self.assertEqual(ai.mcp_hidden(), {"claude": ["fs", "ex"], "pi": ["ex"]})
+        self.assertEqual(ai.agent_mcp("claude"), ({}, ["fs"]))
+        self.assertEqual(ai.agent_mcp("other"), ({"ex": {"command": "ex", "args": []}}, []))
+        ai.mcp_use("claude", "fs", True)
+        ai.mcp_del("ex")
+        self.assertEqual((ai.mcp_own(), ai.mcp_hidden()), ({}, {}))
+        self.assertNotIn("mcp", ai.saved())
+        self.assertEqual(ai.mcp_use("nope", "fs", False)["toast"]["kind"], "err")
+        with mock.patch.object(core.AGENTS["pi"], "hide", None):
+            self.assertEqual(ai.mcp_use("pi", "fs", False)["toast"]["kind"], "err")
+
+    def test_routes(self) -> None:
+        with mock.patch.object(ai, "mcp_use", return_value={"ok": 1}) as mu:
+            ai.POST["/ai/mcp/use"]({"agent": "pi", "server": "fs", "on": 0})
+        mu.assert_called_once_with("pi", "fs", False)
+        self.assertIs(ai.POST["/ai/mcp/add"], ai.mcp_add)
+        self.assertIn(ai.agent_mcp, core.hook("agent_mcp"))
+
+
 class Mcp(unittest.TestCase):
     """mcp_servers: one entry per installed agent that lists MCP servers."""
 
@@ -230,9 +271,9 @@ class Mcp(unittest.TestCase):
     def setUp(self) -> None:
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
-        p = mock.patch.object(ai, "MCP_FILE", d / "mcp.json")
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (mock.patch.object(ai, "MCP_FILE", d / "mcp.json"), mock.patch.object(ai, "SETTINGS_FILE", d / "ai.json")):
+            p.start()
+            self.addCleanup(p.stop)
 
     def data(self, ags: dict, have=("a", "b"), fresh: bool = True) -> dict:
         """The view's data once the background check is done."""
@@ -249,7 +290,8 @@ class Mcp(unittest.TestCase):
         d = self.data(self.agents(a=fs, b=[], c=[{"name": "hidden", "st": "ok", "detail": "", "where": ""}]))
         self.assertFalse(d["checking"])
         self.assertGreater(d["at"], 0)
-        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "servers": fs}, {"name": "b", "label": "B", "servers": []}])  # c is not installed
+        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "servers": fs} | NO, {"name": "b", "label": "B", "servers": []} | NO])  # c is not installed
+        self.assertEqual(d["own"], [])
 
     def test_kept_and_background(self) -> None:
         ags = self.agents(a=[])
@@ -265,7 +307,7 @@ class Mcp(unittest.TestCase):
         with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", return_value=True):
             d = ai.mcp_servers()  # nothing kept: a check starts, the answer comes at once
             self.assertTrue(d["checking"])
-            self.assertEqual(d["agents"], [{"name": "a", "label": "A"}])
+            self.assertEqual(d["agents"], [{"name": "a", "label": "A"} | NO])
             gate.set()
         self.data(ags)  # wait for it
 
@@ -275,11 +317,19 @@ class Mcp(unittest.TestCase):
             ag.tools = lambda s: []
         with mock.patch.object(ai, "setting", return_value=["b"]):
             d = self.data(ags)
-        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "dashboard": True, "servers": []},
-                                       {"name": "b", "label": "B", "dashboard": False, "error": "boom"}])
+        on = NO | {"tools": True}
+        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "dashboard": True, "servers": []} | on,
+                                       {"name": "b", "label": "B", "dashboard": False, "error": "boom"} | on])
 
     def test_error_and_none(self) -> None:
-        self.assertEqual(self.data(self.agents(a="boom"))["agents"], [{"name": "a", "label": "A", "error": "boom"}])
+        self.assertEqual(self.data(self.agents(a="boom"))["agents"], [{"name": "a", "label": "A", "error": "boom"} | NO])
+
+    def test_own_and_hidden(self) -> None:
+        ai.write(mcp={"ex": {"command": "npx", "args": ["-y", "ex"], "env": {"A": "1 2"}}, "web": {"type": "http", "url": "https://x/mcp"}},
+                 mcp_hidden={"a": ["fs"]})
+        d = self.data(self.agents(a=[]))
+        self.assertEqual(d["own"], [{"name": "ex", "line": "'A=1 2' npx -y ex"}, {"name": "web", "line": "https://x/mcp"}])
+        self.assertEqual(d["agents"][0]["hidden"], ["fs"])
         self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
 
     def test_source(self) -> None:

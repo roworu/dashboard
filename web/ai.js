@@ -1,29 +1,54 @@
-// MCP view: {at, checking, agents: [{name, label, dashboard?, servers: [{name, st, detail, where}] or error}]} (ai.mcp_servers). Settings: the agent cards, its dashboard
-// tools, its command line (env vars, program, flags) and the Claude account, from /ai/status.
+// MCP view: {at, checking, own: [{name, line}], agents: [{name, label, tools, hide, hidden, dashboard?, servers: [{name, id?, st, detail, where}] or error}]}
+// (ai.mcp_servers). Settings: the agent cards, its dashboard tools, its command line (env vars, program, flags) and the Claude account, from /ai/status.
 PATHS.mcp = 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z';
 // The last lists show at once; while the server checks them again (checking), the view asks again every 1.5 s.
+// Each row's checkbox turns the server on or off in that agent's new dashboard tabs (by flag; the agent's own config stays).
 const MCP_ST = {ok: ['ok', 'connected'], auth: ['warn', 'needs login'], bad: ['bad', 'failed']};
 const since = t => { const s = Math.round(Date.now() / 1000 - t); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+const mcpUse = (a, server, on, can) => `<input type=checkbox data-aimcpuse="${esc(a)}" data-aimcpsrv="${esc(server)}"${on ? ' checked' : ''}${can ? '' : ' disabled'}`
+  + ` title="${can ? 'on or off in new dashboard tabs of this agent; its own config is not changed' : 'this agent cannot turn it off per tab'}">`;
+const mcpRow = (name, where, right, on = true, title = '') => `<div class="srow${on ? '' : ' off'}" title="${esc(title)}"><span class=rh><span class=mname>${name}</span>`
+  + `<small class=dim>${esc(where)}</small></span>${right}</div>`;
 VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw: d => {
   if (d.checking) setTimeout(() => { if (view === 'mcp') draw(); }, 1500);
+  const own = d.own || [], spark = ic('spark');
   return head(ic('mcp') + 'MCP servers', (d.checking ? 'checking…' : d.at ? 'checked ' + since(d.at) : '')
     + ` <button data-mcpcheck${d.checking ? ' disabled' : ''} title="ask the agents again (slow: they connect to each server)">${ic('refresh')}Check now</button>`)
+  + '<p class=dim>Changes here reach new dashboard tabs only: the agents\' own MCP config is not changed.</p>'
+  + `<h3 class=mcph>Added by the dashboard<span class=dim>to every agent's dashboard tabs</span></h3><div class="group mcp">`
+  + mcpRow(spark + 'dashboard', 'tasks, pages, search of this project', badge('own', 'built in'))
+  + own.map(o => mcpRow(spark + esc(o.name), o.line, `<button data-aimcpdel="${esc(o.name)}" title="remove from dashboard tabs">${ic('x')}Remove</button>`)).join('')
+  + `<form data-form=aimcpadd class="srow mcpadd"><input name=name placeholder="name, e.g. excalidraw" required>`
+  + `<input name=cmd placeholder="ENV=1 npx -y mcp-excalidraw-server, or https://…/mcp" required><button class=primary>${ic('plus')}Add</button></form></div>`
   + d.agents.map(a => {
     const ss = (a.servers || []).slice().sort((x, y) => (x.where === 'claude.ai') - (y.where === 'claude.ai') || x.name.localeCompare(y.name, undefined, {sensitivity: 'base'}));
-    const n = st => ss.filter(s => s.st === st).length;
-    const sum = a.servers ? [[n('ok'), 'connected'], [n('auth'), 'need login'], [n('bad'), 'failed']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ') || 'none' : '';
-    return `<h3 class=mcph>${esc(a.label)}<span class=dim>${esc(sum)}</span>`
-      + (a.dashboard === undefined ? '' : `<span class="badge own${a.dashboard ? '' : ' off'}" title="${a.dashboard
-        ? 'built in: the dashboard adds it to each new agent tab (tasks, pages, search); turn it off in Settings'
-        : 'built in, off for this agent: turn it on in Settings'}">${ic('spark')}dashboard · built in${a.dashboard ? '' : ' · off'}</span>`) + '</h3>'
-      + (a.error !== undefined ? `<pre class=err>${esc(a.error)}</pre>` : !a.servers ? '<p class=dim>checking…</p>' : !ss.length ? '' : '<div class="group mcp">' + ss.map(s => {
-        const [cls, word] = MCP_ST[s.st] || MCP_ST.bad;
-        return `<div class=srow title="${esc(s.detail)}"><span class=rh><span class=mname><i class="dot ${cls}"></i>${esc(s.name)}</span>`
-          + `<small class=dim>${esc(s.where)}</small></span>${badge(cls, esc(s.st === 'bad' && s.detail ? s.detail : word))}</div>`;
-      }).join('') + '</div>');
+    const n = st => ss.filter(s => s.st === st).length, hid = a.hidden || [];
+    const sum = a.servers ? [[n('ok'), 'connected'], [n('auth'), 'need login'], [n('bad'), 'failed'], [hid.length, 'off in dashboard tabs']]
+      .filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ') || 'none' : '';
+    return `<h3 class=mcph>${esc(a.label)}<span class=dim>${esc(sum)}</span></h3><div class="group mcp">`
+      + (a.dashboard === undefined ? '' : mcpRow(spark + 'dashboard', 'built in', mcpUse(a.name, 'dashboard', a.dashboard, true), a.dashboard))
+      + own.map(o => { const on = !hid.includes(o.name); return mcpRow(spark + esc(o.name), 'added by the dashboard', mcpUse(a.name, o.name, on, a.tools), on); }).join('')
+      + (a.error !== undefined ? `<pre class=err>${esc(a.error)}</pre>` : !a.servers ? '<p class=dim>checking…</p>' : ss.map(s => {
+        const [cls, word] = MCP_ST[s.st] || MCP_ST.bad, id = s.id || s.name, on = !hid.includes(id);
+        return mcpRow(`<i class="dot ${cls}"></i>${esc(s.name)}`, s.where, badge(cls, esc(s.st === 'bad' && s.detail ? s.detail : word)) + mcpUse(a.name, id, on, a.hide), on, s.detail);
+      }).join('')) + '</div>';
   }).join('');
 }});
-$('#view').addEventListener('click', e => { if (e.target.closest('[data-mcpcheck]')) draw(true); });
+const mcpAct = (path, body) => post(path, body).then(r => { handle(r); draw(); });
+$('#view').addEventListener('click', e => {
+  if (e.target.closest('[data-mcpcheck]')) draw(true);
+  const x = e.target.closest('[data-aimcpdel]'); if (x) mcpAct('/ai/mcp/del', {name: x.dataset.aimcpdel});
+});
+$('#view').addEventListener('change', e => {
+  const c = e.target.closest('[data-aimcpuse]'); if (!c) return;
+  const {aimcpuse: agent, aimcpsrv: server} = c.dataset;
+  mcpAct(server === 'dashboard' ? '/ai/mcp' : '/ai/mcp/use', {agent, server, on: c.checked});
+});
+$('#view').addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form=aimcpadd]'); if (!f) return;
+  e.preventDefault(); delete f.dataset.dirty;
+  mcpAct('/ai/mcp/add', {name: f.elements.name.value, cmd: f.elements.cmd.value});
+});
 
 function aiCard(a, d) {  // [level, state, second line]
   if (!a.installed) return ['dim', 'not installed', ''];

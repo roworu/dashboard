@@ -15,4 +15,8 @@ h3.mcph .dim{font-weight:400;font-size:12.5px}
 .mname{display:flex;align-items:center;gap:8px;font-weight:500}
 .group.mcp small{margin-left:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:"JetBrainsMono NF",ui-monospace,monospace;font-size:11.5px}
 .group.mcp .rh{flex:1}.group.mcp .badge{max-width:40%;overflow:hidden;text-overflow:ellipsis}
+.group.mcp .srow.off .rh{opacity:.5}
+.group.mcp .srow input[type=checkbox]{flex:none}
+.group.mcp .mname .ic{width:13px;height:13px;color:var(--accent)}
+.mcpadd{gap:8px}.mcpadd input[name=name]{width:180px;flex:none}.mcpadd input[name=cmd]{flex:1}
 .vh button[data-mcpcheck]{margin-left:8px;height:26px}.vh button[data-mcpcheck] .ic{width:13px;height:13px}
