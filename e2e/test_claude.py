@@ -246,8 +246,8 @@ class ClaudeInfoTest(PageTest):
         use.uncheck()
         expect(self.page.locator("#view .srow.off", has=self.page.locator("[data-aimcpsrv=excalidraw]"))).to_have_count(1, timeout=WAIT)
         own.locator("[data-aimcpedit]").click()
-        expect(form.locator("[name=cmd]")).to_have_value("A=1 npx -y mcp-excalidraw-server")
-        form.locator("[name=cmd]").fill("npx -y mcp-excalidraw-server")
+        expect(form.locator("[name=cmd]")).to_have_value("A=1 npx \\\n  -y mcp-excalidraw-server")  # a new line before each option
+        form.locator("[name=cmd]").fill("npx \\\n  -y\nmcp-excalidraw-server")
         form.locator("button").click()
         expect(own.locator("small")).to_have_text("npx -y mcp-excalidraw-server", timeout=WAIT)
         own.locator("[data-aimcpdel]").click()

@@ -60,7 +60,7 @@ answer may be `{error}`.
 | source | shape |
 |---|---|
 | `links.links` | `{items: [{icon, name, url, note, own?}], file}`; `own`: the index of a link added in the page, in `file` |
-| `ai.mcp` | `{at, checking, own: [{name, line}], agents: [{name, label, tools, hidden, dashboard?, servers?: [{name, st: ok/auth/bad, detail, where}]} or {…, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `own`: servers added for dashboard tabs; `hidden`: added servers off in the agent's dashboard tabs; `tools`: it can get the dashboard's servers; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
+| `ai.mcp` | `{at, checking, own: [{name, line, text}], agents: [{name, label, tools, hidden, dashboard?, servers?: [{name, st: ok/auth/bad, detail, where}]} or {…, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `own`: servers added for dashboard tabs (`text`: the command with a new line before each option, for Edit); `hidden`: added servers off in the agent's dashboard tabs; `tools`: it can get the dashboard's servers; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
 | `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row (`name` = `<slug>/<folder>`, `project`, `folder`) |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 

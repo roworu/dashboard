@@ -136,18 +136,19 @@ def mcp_hidden() -> dict:
     return h if isinstance(h, dict) else {}
 
 
-def mcp_line(e: dict) -> str:
-    """An mcp.json entry as one command line: env vars, program, args; or its URL."""
-    return e.get("url") or shlex.join([f"{k}={v}" for k, v in e.get("env", {}).items()] + [e.get("command", ""), *e.get("args", [])])
+def mcp_line(e: dict, wrap: bool = False) -> str:
+    """An mcp.json entry as one command line: env vars, program, args; or its URL. wrap: a new line before each option."""
+    a = [f"{k}={v}" for k, v in e.get("env", {}).items()] + [e.get("command", ""), *e.get("args", [])]
+    return e.get("url") or "".join((" \\\n  " if wrap and x.startswith("-") else " ") + shlex.quote(x) for x in a)[1:]
 
 
 def mcp_add(q: dict) -> dict:
-    """Add an MCP server to new dashboard tabs: a command line (env vars, program, args) or an http(s) URL."""
-    name, line = str(q.get("name", "")).strip(), str(q.get("cmd", "")).strip()
+    """Add an MCP server to new dashboard tabs: a command line (env vars, program, args; lines may end in \\) or an http(s) URL."""
+    name, line = str(q.get("name", "")).strip(), str(q.get("cmd", "")).replace("\\\n", " ").strip()
     if not MCP_NAME.fullmatch(name) or name == "dashboard":
         return toast("err", "Bad name", "letters, digits, - and _; not dashboard")
-    if "\n" in line or len(line) > 2000:
-        return toast("err", "Server not added", "one line, up to 2000 characters")
+    if len(line) > 4000:
+        return toast("err", "Server not added", "up to 4000 characters")
     if re.match(r"https?://\S+$", line):
         e = {"type": "http", "url": line}
     else:
@@ -234,7 +235,8 @@ def mcp_servers(fresh: bool = False) -> dict:
             _mcp["busy"] = True
             threading.Thread(target=mcp_check, args=(ags,), daemon=True).start()
     off, res, hid = setting("mcp_off", []), last.get("agents", {}), mcp_hidden()
-    return {"at": last.get("at", 0), "checking": _mcp["busy"], "own": [{"name": k, "line": mcp_line(e)} for k, e in mcp_own().items()],
+    return {"at": last.get("at", 0), "checking": _mcp["busy"], "own": [{"name": k, "line": mcp_line(e), "text": mcp_line(e, True)}
+                                                                   for k, e in mcp_own().items()],
             "agents": [{"name": a.name, "label": a.label, "hidden": hid.get(a.name, []), "tools": bool(a.tools)}
                        | ({"dashboard": a.name not in off} if a.tools else {})
                        | ({"error": r} if isinstance(r, str) else {"servers": r} if a.name in res else {})

@@ -1,4 +1,4 @@
-// MCP view: {at, checking, own: [{name, line}], agents: [{name, label, tools, hidden, dashboard?, servers: [{name, st, detail, where}] or error}]}
+// MCP view: {at, checking, own: [{name, line, text: line with a new line before each option}], agents: [{name, label, tools, hidden, dashboard?, servers: [{name, st, detail, where}] or error}]}
 // (ai.mcp_servers). Settings: the agent cards, its dashboard tools, its command line (env vars, program, flags) and the Claude account, from /ai/status.
 PATHS.mcp = 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z';
 // The last lists show at once; while the server checks them again (checking), the view asks again every 1.5 s.
@@ -9,7 +9,7 @@ const mcpUse = (a, server, on, can) => `<input type=checkbox data-aimcpuse="${es
   + ` title="${can ? 'on or off in new dashboard tabs of this agent' : 'this agent cannot get it'}">`;
 const mcpRow = (name, where, right, on = true, title = '') => `<div class="srow${on ? '' : ' off'}" title="${esc(title)}"><span class=rh><span class=mname>${name}</span>`
   + `<small class=dim>${esc(where)}</small></span>${right}</div>`;
-const mcpBtn = (o, act, icon, word, title) => `<button data-aimcp${act}="${esc(o.name)}" data-aimcpline="${esc(o.line)}" title="${title}">${ic(icon)}${word}</button>`;
+const mcpBtn = (o, act, icon, word, title) => `<button data-aimcp${act}="${esc(o.name)}" data-aimcptext="${esc(o.text)}" title="${title}">${ic(icon)}${word}</button>`;
 VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw: d => {
   if (d.checking) setTimeout(() => { if (view === 'mcp') draw(); }, 1500);
   const own = d.own || [], spark = ic('spark');
@@ -20,7 +20,7 @@ VIEWS.push({id: 'mcp', label: 'MCP', icon: 'mcp', order: 60, src: 'ai.mcp', draw
   + mcpRow(spark + 'dashboard', 'tasks, pages, search of this project', badge('own', 'built in'))
   + own.map(o => mcpRow(spark + esc(o.name), o.line, `<span class=cact>${mcpBtn(o, 'edit', 'code', 'Edit', 'put it in the form below; Add saves it')}${mcpBtn(o, 'del', 'x', 'Remove', 'remove from dashboard tabs')}</span>`)).join('')
   + `<form data-form=aimcpadd class="srow mcpadd"><input name=name placeholder="name, e.g. excalidraw" required>`
-  + `<input name=cmd placeholder="ENV=1 npx -y mcp-excalidraw-server, or https://…/mcp" required><button class=primary title="a server with the same name is replaced">${ic('plus')}Add</button></form></div>`
+  + `<textarea name=cmd rows=3 spellcheck=false required title="Ctrl/⌘+Enter adds it" placeholder="ENV=1 npx -y mcp-excalidraw-server, or https://…/mcp\n(lines may end in \\)"></textarea><button class=primary title="a server with the same name is replaced">${ic('plus')}Add</button></form></div>`
   + d.agents.map(a => {
     const ss = (a.servers || []).slice().sort((x, y) => (x.where === 'claude.ai') - (y.where === 'claude.ai') || x.name.localeCompare(y.name, undefined, {sensitivity: 'base'}));
     const n = st => ss.filter(s => s.st === st).length, hid = a.hidden || [];  // hid: added servers off for this agent
@@ -40,12 +40,15 @@ $('#view').addEventListener('click', e => {
   if (e.target.closest('[data-mcpcheck]')) draw(true);
   const x = e.target.closest('[data-aimcpdel]'); if (x) mcpAct('/ai/mcp/del', {name: x.dataset.aimcpdel});
   const ed = e.target.closest('[data-aimcpedit]'), f = ed && $('#view form[data-form=aimcpadd]');
-  if (f) { f.elements.name.value = ed.dataset.aimcpedit; f.elements.cmd.value = ed.dataset.aimcpline; f.dataset.dirty = 1; f.elements.cmd.focus(); }
+  if (f) { f.elements.name.value = ed.dataset.aimcpedit; f.elements.cmd.value = ed.dataset.aimcptext; f.dataset.dirty = 1; f.elements.cmd.focus(); }
 });
 $('#view').addEventListener('change', e => {
   const c = e.target.closest('[data-aimcpuse]'); if (!c) return;
   const {aimcpuse: agent, aimcpsrv: server} = c.dataset;
   mcpAct(server === 'dashboard' ? '/ai/mcp' : '/ai/mcp/use', {agent, server, on: c.checked});
+});
+$('#view').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.matches('form[data-form=aimcpadd] textarea')) e.target.form.requestSubmit();
 });
 $('#view').addEventListener('submit', e => {
   const f = e.target.closest('form[data-form=aimcpadd]'); if (!f) return;

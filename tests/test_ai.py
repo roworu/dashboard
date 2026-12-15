@@ -230,7 +230,10 @@ class McpOwn(Base):
     def test_add(self) -> None:
         r = ai.mcp_add({"name": "excalidraw", "cmd": "EXPRESS_SERVER_URL=http://127.0.0.1:3000 npx -y mcp-excalidraw-server"})
         self.assertEqual(r["toast"]["kind"], "ok")
-        ai.mcp_add({"name": "web", "cmd": "https://x/mcp"})
+        ai.mcp_add({"name": "web", "cmd": "https://x/mcp\n"})
+        ai.mcp_add({"name": "ml", "cmd": "docker run \\\n  -e A=1\n  img"})  # lines may end in \ or not
+        self.assertEqual(ai.mcp_own().pop("ml"), {"command": "docker", "args": ["run", "-e", "A=1", "img"]})
+        ai.mcp_del("ml")
         self.assertEqual(ai.mcp_own(), {
             "excalidraw": {"command": "npx", "args": ["-y", "mcp-excalidraw-server"], "env": {"EXPRESS_SERVER_URL": "http://127.0.0.1:3000"}},
             "web": {"type": "http", "url": "https://x/mcp"}})
@@ -328,7 +331,8 @@ class Mcp(unittest.TestCase):
         ai.write(mcp={"ex": {"command": "npx", "args": ["-y", "ex"], "env": {"A": "1 2"}}, "web": {"type": "http", "url": "https://x/mcp"}},
                  mcp_hidden={"a": ["ex"]})
         d = self.data(self.agents(a=[]))
-        self.assertEqual(d["own"], [{"name": "ex", "line": "'A=1 2' npx -y ex"}, {"name": "web", "line": "https://x/mcp"}])
+        self.assertEqual(d["own"], [{"name": "ex", "line": "'A=1 2' npx -y ex", "text": "'A=1 2' npx \\\n  -y ex"},
+                                    {"name": "web", "line": "https://x/mcp", "text": "https://x/mcp"}])
         self.assertEqual(d["agents"][0]["hidden"], ["ex"])
         self.assertEqual(self.data({}), {"empty": "No installed agent lists MCP servers."})
 

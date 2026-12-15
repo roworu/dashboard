@@ -92,7 +92,7 @@ the MCP view shows them, sorted, with each one's state and command; it shows the
 `~/.local/state/dashboard/mcp.json`) and asks the agents again in the background when they are 5 minutes old, or on
 Check now. The agents' own servers are only listed. The dashboard's servers reach its tabs by flag per new tab, so the
 agents' own MCP config is not changed:
-- "Added by the dashboard": the built-in server, and servers you add (a name and one line: env vars, program and args,
+- "Added by the dashboard": the built-in server, and servers you add (a name and a command: env vars, program and args, over several lines if you like,
   e.g. `docker run -i --rm ghcr.io/yctimlin/mcp_excalidraw:latest`, or an `https://…/mcp` URL; Edit puts one back in the
   form, and Add with the same name replaces it). Claude gets them with
   `--mcp-config`, pi with `templates/pi-mcp.ts` (an agent's `tools`).
