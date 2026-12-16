@@ -68,6 +68,7 @@ class Term:
     subagents: int = 0  # subagents it runs (Agent.subagents); counted like shells
     size: tuple[int, int] = (0, 0)  # cols, rows last set by a page; all pages draw at this size
     owner: str = ""  # page in use (last resize); only its automatic terminal replies reach the PTY
+    mouse: bool = False  # the last input was the mouse: a tmux selection may hold the pane in copy mode
     cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
     agent: str = ""  # agent the tab started (core.AGENTS key); "" for a shell tab
     name: str = ""  # name the user gave the tab; "" = automatic
@@ -269,6 +270,7 @@ def report(project: str, frm: str, to: str, message: str) -> dict:
 
 # Replies xterm.js sends by itself to terminal queries (DA1/DA2, DECRPM, cursor position, OSC colors, DCS).
 # Every open page answers; a second answer would arrive in the shell as typed text, so only the owner's pass.
+MOUSE_RE = re.compile(r"(?:\x1b\[<\d+;\d+;\d+[Mm])+")  # SGR mouse reports
 REPLY_RE = re.compile(r"(?:\x1b(?:\[[?>=]?[\d;]*\$?[cRny]|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\))+")
 
 
@@ -280,6 +282,11 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
         if t.owner != cid:
             return {}
     if t and t.code is None:
+        if t.session and MOUSE_RE.fullmatch(data):
+            t.mouse = True
+        elif t.session and t.mouse and not REPLY_RE.fullmatch(data):
+            t.mouse = False  # typing after a selection (kept on screen, see tmux.conf) leaves copy mode, so the keys reach the program
+            tmux(t.project, "send-keys", "-t", t.session, "-X", "cancel")
         try:
             os.write(t.master, data.encode())
         except OSError:
@@ -565,5 +572,6 @@ HELP = [
     ["New line in an agent", "Shift + Enter", "Shift + Enter"],
     ["Copy (select copies; plain drag = tmux selection)", "Option + drag", "Shift + drag, Ctrl + Shift + C"],
     ["Paste", "Cmd + V", "Ctrl + Shift + V"],
+    ["Open a link", "Cmd + click", "Ctrl + click"],
 ]
 

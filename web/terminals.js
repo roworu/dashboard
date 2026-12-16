@@ -61,15 +61,38 @@ $('#tabs').addEventListener('click', e => {
 
 function claim(t, id) { t.fit.fit(); post('/term/resize', {id: +id, cols: t.term.cols, rows: t.term.rows, cid: CID}); }
 const copy = s => navigator.clipboard?.writeText(s).catch(() => {});
+const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+// The URL under the mouse, read from the screen text; tmux breaks a long one over full rows, so those rows are joined.
+function urlAt(term, e) {
+  const r = term.element.querySelector('.xterm-screen').getBoundingClientRect();
+  const col = Math.floor((e.clientX - r.left) / (r.width / term.cols)), row = Math.floor((e.clientY - r.top) / (r.height / term.rows));
+  if (col < 0 || row < 0 || col >= term.cols || row >= term.rows) return '';
+  const b = term.buffer.active, y = b.viewportY + row, text = n => b.getLine(n)?.translateToString(false) ?? '';
+  const full = n => text(n).trimEnd().length >= term.cols;
+  let y0 = y, y1 = y, line = '', at = 0;
+  while (y0 > 0 && full(y0 - 1)) y0--;
+  while (y1 + 1 < b.length && full(y1)) y1++;
+  for (let n = y0; n <= y1; n++) { if (n === y) at = line.length + col; line += text(n); }
+  for (const m of line.matchAll(URL_RE)) if (at >= m.index && at < m.index + m[0].length) return m[0].replace(/[.,;:!?'")\]}>]+$/, '');
+  return '';
+}
 function addTerm(m) {
   const key = 'term:' + m.id, old = terms[m.id];
   if (old) { old.term.reset(); if (m.tmux) old.term.write(TMUX_MODES); old.done = false; if (view === key) show(key); return; }
   const el = document.createElement('div'); el.className = 'term'; el.hidden = true; $('#terms').append(el);
-  const term = new Terminal({scrollback: 10000, cursorBlink: true, macOptionClickForcesSelection: true, allowProposedApi: true, ...termOpts()});
+  const term = new Terminal({scrollback: 10000, cursorBlink: true, macOptionClickForcesSelection: true, allowProposedApi: true, ...termOpts(),
+    linkHandler: {activate: (e, uri) => { if (IS_MAC ? e.metaKey : e.ctrlKey) open(uri, '_blank', 'noopener'); }}});  // OSC 8 links: no confirm box
   const fit = new FitAddon.FitAddon();
   const col = Object.assign(document.createElement('div'), {className: 'tcol'}), tx = Object.assign(document.createElement('div'), {className: 'tx'});
   col.append(tx); el.append(col);
   term.loadAddon(fit); term.open(tx); if (m.tmux) term.write(TMUX_MODES);
+  // Cmd/Ctrl + click on a URL opens it; caught before xterm and tmux, so it never turns into a click or a selection there.
+  let eat = false;
+  tx.addEventListener('mousedown', e => {
+    const u = !e.button && (IS_MAC ? e.metaKey : e.ctrlKey) && urlAt(term, e); if (!u) return;
+    e.preventDefault(); e.stopImmediatePropagation(); eat = true; open(u, '_blank', 'noopener');
+  }, true);
+  tx.addEventListener('mouseup', e => { if (eat) { eat = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   // OSC 52: tmux copies reach the system clipboard; emoji widths as tmux counts them; GPU renderer when the browser allows it.
   term.loadAddon(new ClipboardAddon.ClipboardAddon(undefined, {readText: () => '', writeText: (_, s) => copy(s)}));
   term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11';
