@@ -24,8 +24,8 @@ function prRow(p, d, mine = false) {
     + kv('merge', p.conflict ? badge('bad', '⚠ conflict') : badge('ok', 'clean'))
     + kv('size', `<span><b class=add>+${p.add}</b> <b class=del>−${p.del}</b> <span class=dim>· ${p.files} files</span></span>`)
     + kv('comments', `<span>${p.comments}</span>`)
-    + `</div><div class=acts>${agentBtn(d, 'pr', p.name)}${codeBtn(d, 'pr', p.name)}`
-    + (mine ? btn('/prhide', {pr: p.name, hide: 1}, ic('x'), 'hide from this list') : '') + '</div></div>';
+    + `</div><div class=acts>${agentBtn(d, 'pr', p.name, true)}${codeBtn(d, 'pr', p.name, true)}`
+    + (mine ? btn('/prhide', {pr: p.name, hide: 1}, ic('x') + 'Hide', 'hide from this list') : '') + '</div></div>';
 }
 // What differs between the seen state a and the current b, in words; your own commits and comments do not count.
 function prWhat(a, b, me) {
