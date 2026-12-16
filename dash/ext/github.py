@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -20,6 +21,7 @@ from dash.core import (
     run,
     set_setting,
     setting,
+    source_data,
     target,
 )
 
@@ -225,6 +227,13 @@ def pr_parts(name: str) -> tuple[str, str, str] | None:
     return (m[1] or ORG, m[2], m[3]) if m and (m[1] or ORG) else None
 
 
+def warm_loop() -> None:
+    """Load the PRs from the start and again before the cache runs out, so the PRs view never waits for GitHub."""
+    while True:
+        source_data("github.prs", fresh=True)
+        time.sleep(50)
+
+
 SOURCES = {
     "prs": Source(lambda o: prs_data(), every=60),  # open PRs of the org that involve you
 }
@@ -233,4 +242,5 @@ GET = {
     "/prinfo": lambda q: cached("pr:" + q.get("pr", [""])[0], lambda: pr_info(q.get("pr", [""])[0]), "fresh" in q),
     "/prsearch": lambda q: pr_search(q.get("q", [""])[0]),
 }
+THREADS = [warm_loop]
 POST = {"/prhide": lambda q: pr_hide(str(q.get("pr", "")), bool(q.get("hide")))}
