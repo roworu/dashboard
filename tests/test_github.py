@@ -269,7 +269,7 @@ class RowTest(unittest.TestCase):
             }
         )
         c = github.pr_last_comment(p)
-        self.assertEqual((c["who"], c["text"]), ("bob", "looks good"))
+        self.assertEqual((c["who"], c["text"]), ("bob", "looks   good"))  # as written: spaces and new lines kept
         long = pr(
             comments={
                 "nodes": [
@@ -284,7 +284,7 @@ class RowTest(unittest.TestCase):
             reviews={"nodes": []},
         )
         c = github.pr_last_comment(long)
-        self.assertEqual((c["who"], c["text"]), ("?", "x" * 160 + "…"))
+        self.assertEqual((c["who"], c["text"]), ("?", "x" * 200))  # in full
 
     def test_last_comment_none(self) -> None:
         self.assertIsNone(github.pr_last_comment(pr(comments={"nodes": []}, reviews={"nodes": []})))

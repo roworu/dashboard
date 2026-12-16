@@ -1,4 +1,21 @@
-.row.chg{background:var(--warnbg)}
+/* PR cards (B1): facts and the newest comment, a status panel, the buttons */
+.prc{display:grid;grid-template-columns:minmax(0,1fr) 230px auto;border:1px solid var(--border);border-radius:var(--R);margin-bottom:10px}
+.prc.chg{background:var(--warnbg)}
+.prc .pl{padding:12px 14px;min-width:0}
+.prc .pt{display:flex;gap:8px;align-items:flex-start}
+.prc .name{font-size:15px;font-weight:600;color:var(--text)}.prc a.name:hover{color:var(--link)}
+.prc .meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0 0 25px;font-size:12.5px}
+.prc .meta>span:nth-child(odd),.prc .ps>div>span:first-child{color:var(--muted)}
+.prc .meta>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prc .repo{color:var(--text);font-weight:600}.prc .repo:hover{color:var(--link)}.prc .repo .ic{width:13px;height:13px;margin-right:3px;vertical-align:-2px}
+.prc .cmt{display:flex;gap:8px;margin:10px 0 0 25px;font-size:13px;border-left:2px solid var(--border);padding-left:10px}
+.prc .cmt>div{min-width:0}.prc .cmt .av{width:24px;height:24px;margin:0;flex:none}
+.prc .cmt a{font-size:12.5px}.prc .cmt a b{color:var(--text)}
+.prc .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.prc .prchg{margin-left:25px}
+.prc .ps{border-left:1px solid var(--border);padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.prc .ps>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.prc .acts{border-left:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:4px}
 .prchg{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12.5px;color:var(--warn)}
 .prres:not(:empty){margin:0 0 12px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--R)}
 .tools input[type=search]{flex:1;max-width:460px}

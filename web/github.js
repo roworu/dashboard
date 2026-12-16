@@ -4,19 +4,26 @@ PATHS.prs = 'M18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6
 const PR_ST = {open: ['var(--ok)', 'open'], draft: ['var(--muted)', 'draft'], merged: ['var(--merged)', 'merged'], closed: ['var(--bad)', 'closed']};
 const REVIEW = {APPROVED: ['ok', '✓ approved'], CHANGES_REQUESTED: ['bad', '✗ changes requested'], REVIEW_REQUIRED: ['warn', '○ needs review']};
 let prChanged = {}, prQ = '', prFound = '';  // name -> what changed; the search and its result
+const prAv = who => who && who !== '?' ? `<img class=av src="https://github.com/${esc(who)}.png?size=48" alt="">` : '';
+// A PR card: title, facts and the newest comment (in full) on the left, a status panel, then the buttons.
 function prRow(p, d, mine = false) {
-  const st = PR_ST[p.st] || PR_ST.open, rv = REVIEW[p.review], w = mine && prChanged[p.name];
-  const checks = p.checks === 'SUCCESS' ? badge('ok', '✓ checks') : ['FAILURE', 'ERROR'].includes(p.checks) ? badge('bad', '✗ checks')
-    : p.checks ? badge('warn', '● checks running') : '';
-  const l = p.last;
-  return `<div class="row${w ? ' chg' : ''}" data-pr="${esc(p.name)}"><span class=pri title="${st[1]}">${ic('prs', st[0])}</span><div class=main>`
-    + `<div class=top><a class=name href="${esc(p.url)}" target=_blank>${esc(p.title)}</a>${p.st !== 'open' ? badge('dim', st[1]) : ''}${rv ? badge(...rv) : ''}${checks}`
-    + `${p.conflict ? badge('bad', '⚠ conflict') : ''}${badge('dim', `<b class=add>+${p.add}</b> <b class=del>−${p.del}</b> · ${p.files} files`)}`
-    + `${p.comments ? badge('dim', ic('msg') + p.comments, 'comments') : ''}</div>`
-    + `<div class="sub dim">${GH}${esc(p.repo)} #${p.number} · <img class=av src="https://github.com/${esc(p.who)}.png?size=32" alt="">${esc(p.who)}`
-    + ` · <code>${esc(p.head)}</code> → <code>${esc(p.base)}</code> · ${esc(p.updated)}</div>`
-    + (l ? `<div class="cmt dim"><a href="${esc(l.url)}" target=_blank><b>${esc(l.who)}</b> · ${esc(l.when)}</a> ${esc(l.text)}</div>` : '')
+  const st = PR_ST[p.st] || PR_ST.open, rv = REVIEW[p.review], w = mine && prChanged[p.name], l = p.last;
+  const checks = p.checks === 'SUCCESS' ? badge('ok', '✓ pass') : ['FAILURE', 'ERROR'].includes(p.checks) ? badge('bad', '✗ fail')
+    : p.checks ? badge('warn', '● running') : '<span class=dim>—</span>';
+  const kv = (k, v) => `<div><span>${k}</span>${v}</div>`;
+  return `<div class="prc${w ? ' chg' : ''}" data-pr="${esc(p.name)}"><div class=pl>`
+    + `<div class=pt><span class=pri title="${st[1]}">${ic('prs', st[0])}</span><a class=name href="${esc(p.url)}" target=_blank>${esc(p.title)}</a></div>`
+    + `<div class=meta><span>repo</span><span><a class=repo href="${esc(p.url.replace(/\/pull\/\d+$/, ''))}" target=_blank>${GH}${esc(p.repo)}</a> #${p.number}</span>`
+    + `<span>author</span><span>${prAv(p.who)}${esc(p.who)}</span>`
+    + `<span>branch</span><span><code>${esc(p.head)}</code> → <code>${esc(p.base)}</code></span><span>updated</span><span>${esc(p.updated)}</span></div>`
+    + (l ? `<div class=cmt>${prAv(l.who)}<div><a class=dim href="${esc(l.url)}" target=_blank><b>${esc(l.who)}</b> · ${esc(l.when)}</a>`
+      + `<div class=txt>${esc(l.text)}</div></div></div>` : '')
     + (w ? `<div class=prchg>${ic('spark')}${esc(w.join(' · '))} <button data-seen="${esc(p.name)}">✓ seen</button></div>` : '')
+    + `</div><div class=ps>${kv('state', badge(p.st === 'open' ? 'ok' : p.st === 'closed' ? 'bad' : 'dim', st[1]))}`
+    + kv('review', rv ? badge(...rv) : '<span class=dim>—</span>') + kv('checks', checks)
+    + kv('merge', p.conflict ? badge('bad', '⚠ conflict') : badge('ok', 'clean'))
+    + kv('size', `<span><b class=add>+${p.add}</b> <b class=del>−${p.del}</b> <span class=dim>· ${p.files} files</span></span>`)
+    + kv('comments', `<span>${p.comments}</span>`)
     + `</div><div class=acts>${agentBtn(d, 'pr', p.name)}${codeBtn(d, 'pr', p.name)}`
     + (mine ? btn('/prhide', {pr: p.name, hide: 1}, ic('x'), 'hide from this list') : '') + '</div></div>';
 }

@@ -92,15 +92,14 @@ PR_URL = re.compile(r"github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)")
 
 
 def pr_last_comment(p: dict) -> dict | None:
-    """Newest issue comment or review: url, who, when and its text (cut at 160 characters)."""
+    """Newest issue comment or review: url, who, when and its full text."""
     c = [(x["createdAt"], x) for x in p["comments"]["nodes"]]
     c += [(x["submittedAt"], x) for x in p["reviews"]["nodes"] if x["submittedAt"]]
     if not c:
         return None
     ts, x = max(c, key=lambda t: t[0])
-    text = " ".join(x["bodyText"].split()) or x.get("state", "").lower()
     return {"url": x["url"], "who": (x["author"] or {}).get("login", "?"), "when": ago(datetime.fromisoformat(ts).timestamp()),
-            "text": text if len(text) <= 160 else text[:160] + "…"}
+            "text": x["bodyText"].strip() or x.get("state", "").lower()}
 
 
 def pr_state(p: dict) -> dict:

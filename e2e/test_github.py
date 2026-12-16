@@ -195,7 +195,7 @@ class GhTest(PageTest):
         self.page.wait_for_function("() => localStorage.getItem('prSeen') !== null")
 
     def row(self, name: str):
-        return self.page.locator(f"#view .row[data-pr='{name}']")
+        return self.page.locator(f"#view .prc[data-pr='{name}']")
 
     def seen(self) -> dict:
         return json.loads(self.page.evaluate("localStorage.getItem('prSeen') || '{}'"))
@@ -219,17 +219,17 @@ class PrViewTest(GhTest):
         expect(h.nth(2)).to_have_text("Awaiting my review 0")
         a = self.row(f"acme/app#{n}")
         expect(a.locator("a.name")).to_have_text("Fix <b>ABC</b>")  # escaped
-        for t in ("✓ approved", "✓ checks", "⚠ conflict", "+10 −2 · 3 files"):
-            expect(a.locator(".top")).to_contain_text(t)
+        for t in ("✓ approved", "✓ pass", "⚠ conflict", "+10 −2 · 3 files"):
+            expect(a.locator(".ps")).to_contain_text(t)
         expect(a.locator(".cmt")).to_contain_text("carol")
-        expect(a.locator(".cmt")).to_contain_text("…")  # long comments are cut
-        expect(a.locator(".sub")).to_contain_text(f"feat-{n}")
+        expect(a.locator(".cmt")).to_contain_text("x" * 200)  # in full
+        expect(a.locator(".meta")).to_contain_text(f"feat-{n}")
         b = self.row(f"acme/app#{n + 1}")
-        for t in ("draft", "✗ changes requested", "✗ checks"):
-            expect(b.locator(".top")).to_contain_text(t)
+        for t in ("draft", "✗ changes requested", "✗ fail"):
+            expect(b.locator(".ps")).to_contain_text(t)
         c = self.row(f"acme/app#{n + 2}")
-        for t in ("merged", "○ needs review", "● checks running"):
-            expect(c.locator(".top")).to_contain_text(t)
+        for t in ("merged", "○ needs review", "● running"):
+            expect(c.locator(".ps")).to_contain_text(t)
         expect(c.locator(".cmt")).to_contain_text("commented")  # a review by a deleted user, no text: its state
 
     def test_query_error_per_group(self) -> None:
@@ -279,7 +279,7 @@ class ChangeMarkTest(GhTest):
         expect(self.row(f"acme/app#{self.n + 2}").locator(".prchg")).to_contain_text("new PR")
         expect(self.page.locator("#view .vh")).to_contain_text("2 changed")
         self.page.click("#view [data-seen='*']")
-        expect(self.page.locator("#view .row.chg")).to_have_count(0)
+        expect(self.page.locator("#view .prc.chg")).to_have_count(0)
         self.gh.set("mine.json", search(pr(self.n + 1)))
         self.refresh()
         expect(self.row(self.k)).to_have_count(0)
@@ -297,7 +297,7 @@ class ChangeMarkTest(GhTest):
     def test_hide_and_show(self) -> None:
         self.gh.set("review.json", search(pr(self.n, **self.base)))
         self.refresh()
-        expect(self.page.locator(f"#view .row[data-pr='{self.k}'] button[data-post='/prhide']")).to_have_count(1)  # only in "Involving me"
+        expect(self.page.locator(f"#view .prc[data-pr='{self.k}'] button[data-post='/prhide']")).to_have_count(1)  # only in "Involving me"
         self.row(self.k).locator("button[data-post='/prhide']").click()
         expect(self.row(self.k)).to_have_count(1)  # still awaiting review
         expect(self.page.locator("#view h3").nth(1)).to_have_text("Involving me 1")
@@ -309,7 +309,7 @@ class ChangeMarkTest(GhTest):
         self.change(oid="c7")
         expect(self.page.locator("#view .vh")).not_to_contain_text("changed")  # a hidden PR never asks for attention
         hid.locator("button", has_text="show").click()
-        r = self.page.locator(f"#view .row.chg[data-pr='{self.k}']")
+        r = self.page.locator(f"#view .prc.chg[data-pr='{self.k}']")
         expect(r.locator(".prchg")).to_contain_text("new commits")
         expect(hid).to_have_count(0)
 
@@ -443,7 +443,7 @@ class OrgUserTest(OwnPageTest):
     def test_wrong_account_org_and_short_name(self) -> None:
         self.page.click("#bar a[data-v=prs]")
         expect(self.page.locator("#view p.err")).to_contain_text("gh is logged in as someone, not me")
-        expect(self.page.locator("#view .row[data-pr='acme/app#7']")).to_be_visible()
+        expect(self.page.locator("#view .prc[data-pr='acme/app#7']")).to_be_visible()
         qs = [x for c in self.gh.calls() for x in c if x.startswith("q=")]
         self.assertTrue(all(q.startswith("q=org:acme ") for q in qs), qs)
         before = set(self.page.evaluate("Object.keys(terms)"))
