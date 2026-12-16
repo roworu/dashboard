@@ -353,6 +353,7 @@ class ListTest(unittest.TestCase):
             [
                 ("api user", (0, "ann")),
                 ("involves:ann", (0, search_json([pr()]))),
+                ("author:ann", (0, search_json([]))),
                 ("review-requested:ann", (0, search_json([]))),
             ]
         )
@@ -363,9 +364,10 @@ class ListTest(unittest.TestCase):
         ):
             d = github.prs_data()
         self.assertEqual((d["user"], d["want"], d["agent"], d["code"]), ("ann", "", True, True))
-        mine, review = d["groups"]
+        mine, author, review = d["groups"]
         self.assertEqual((mine["key"], mine["label"], [p["name"] for p in mine["prs"]], mine["hidden"]),
                          ("mine", "Involving me", ["acme/app#7"], []))
+        self.assertEqual((author["key"], author["label"], author["prs"]), ("author", "Opened by me", []))
         self.assertEqual((review["key"], review["label"], review["prs"]), ("review", "Awaiting my review", []))
         self.assertIn(
             "q=org:acme is:pr is:open involves:ann sort:updated-desc", fake.calls[1]
@@ -376,6 +378,7 @@ class ListTest(unittest.TestCase):
             [
                 ("api user", (0, "bob")),
                 ("involves:bob", (1, "rate limited")),
+                ("author:bob", (0, search_json([]))),
                 ("review-requested:bob", (0, search_json([]))),
             ]
         )
@@ -395,6 +398,7 @@ class ListTest(unittest.TestCase):
             [
                 ("api user", (0, "ann")),
                 ("involves:ann", (0, search_json([pr(), other]))),
+                ("author:ann", (0, search_json([]))),
                 ("review-requested:ann", (0, search_json([pr()]))),
             ]
         )
@@ -403,7 +407,7 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "USER", ""),
             mock.patch.object(github, "setting", return_value=["acme/app#7"]),
         ):
-            mine, review = github.prs_data()["groups"]
+            mine, _, review = github.prs_data()["groups"]
         self.assertEqual([p["name"] for p in mine["prs"]], ["acme/app#8"])
         self.assertEqual(mine["hidden"], [{"name": "acme/app#7", "title": "Fix ABC-1 <bug>"}])
         # "Awaiting my review" keeps the PR

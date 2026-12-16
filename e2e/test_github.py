@@ -32,6 +32,8 @@ elif a[:2] == ["api", "graphql"]:
         out("one-%s-%s-%s.json" % (f["o"], f["r"], f["n"]))
     elif "involves:" in f["q"]:
         out("mine.json")
+    elif "author:" in f["q"]:
+        out("author.json")
     elif "review-requested:" in f["q"]:
         out("review.json")
     else:
@@ -156,6 +158,7 @@ class FakeGh:
         self.dir.mkdir()
         self.set("user", user)
         self.set("mine.json", search())
+        self.set("author.json", search())
         self.set("review.json", search())
         self.script = FAKE_GH.format(py=sys.executable, dir=str(self.dir))
 
@@ -212,7 +215,8 @@ class PrViewTest(GhTest):
         self.refresh()
         h = self.page.locator("#view h3")
         expect(h.first).to_have_text("Involving me 3")
-        expect(h.nth(1)).to_have_text("Awaiting my review 0")
+        expect(h.nth(1)).to_have_text("Opened by me 0")
+        expect(h.nth(2)).to_have_text("Awaiting my review 0")
         a = self.row(f"acme/app#{n}")
         expect(a.locator("a.name")).to_have_text("Fix <b>ABC</b>")  # escaped
         for t in ("✓ approved", "✓ checks", "⚠ conflict", "+10 −2 · 3 files"):

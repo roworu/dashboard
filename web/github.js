@@ -61,10 +61,17 @@ VIEWS.push({id: 'prs', label: 'PRs', icon: 'prs', order: 20, src: 'github.prs', 
     + (d.gh_error !== undefined ? `<p class=err>gh: ${esc(d.gh_error)}</p>`
     : (d.want ? `<p class=err>gh is logged in as ${esc(d.user)}, not ${esc(d.want)}: org PRs will be missing.</p>` : '') + d.groups.map(g => g.error !== undefined
       ? `<p class=err>${esc(g.error)}</p>`
-      : `<h3>${esc(g.label)} <span class=count>${g.prs.length}</span></h3>` + (g.prs.map(p => prRow(p, d, g.key === 'mine')).join('') || '<p class=dim>none</p>')
+      : `<h3 class="gh${PRFOLD.has(g.key) ? ' fold' : ''}" data-prfold="${esc(g.key)}">${ic('chev')}${esc(g.label)} <span class=count>${g.prs.length}</span></h3>`
+        + (PRFOLD.has(g.key) ? '' : (g.prs.map(p => prRow(p, d, g.key === 'mine')).join('') || '<p class=dim>none</p>')
         + (g.hidden.length ? `<details data-k=prhid><summary class=dim>${g.hidden.length} hidden</summary>` + g.hidden.map(h => `<div class=row><div class=main>`
-          + `<b>${esc(h.name)}</b> <span class=dim>${esc(h.title)}</span></div><div class=acts>${btn('/prhide', {pr: h.name}, 'show')}</div></div>`).join('') + '</details>' : '')).join(''));
+          + `<b>${esc(h.name)}</b> <span class=dim>${esc(h.title)}</span></div><div class=acts>${btn('/prhide', {pr: h.name}, 'show')}</div></div>`).join('') + '</details>' : ''))).join(''));
 }});
+const PRFOLD = new Set(JSON.parse(localStorage.getItem('litePrFold') || '[]'));  // folded sections in PRs
+$('#view').addEventListener('click', e => {
+  const h = e.target.closest('[data-prfold]'); if (!h) return;
+  const k = h.dataset.prfold; PRFOLD.has(k) ? PRFOLD.delete(k) : PRFOLD.add(k);
+  localStorage.setItem('litePrFold', JSON.stringify([...PRFOLD])); draw();
+});
 let prTimer, prN = 0;
 $('#view').addEventListener('input', e => {
   if (!e.target.matches('[data-prq]')) return;

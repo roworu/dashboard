@@ -148,13 +148,14 @@ def pr_query(q: str, n: int) -> list[dict]:
 
 
 def prs_data() -> dict:
-    """Open PRs in the org that involve the gh user, and ones awaiting my review; `want` is the expected login when gh uses another."""
+    """Open PRs in the org that involve the gh user, ones I opened, and ones awaiting my review; `want` is the expected login when gh uses another."""
     code, user = run(["gh", "api", "user", "--jq", ".login"], timeout=20)
     if code:
         return {"gh_error": user}
     out = {"user": user, "want": USER if USER and user != USER else "", "groups": [], **buttons()}
     hidden = set(setting(HIDDEN, []))
-    for key, label, qual in (("mine", "Involving me", "involves"), ("review", "Awaiting my review", "review-requested")):
+    for key, label, qual in (("mine", "Involving me", "involves"), ("author", "Opened by me", "author"),
+                             ("review", "Awaiting my review", "review-requested")):
         try:
             prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr is:open {qual}:{user} sort:updated-desc", 50)
         except RuntimeError as e:
