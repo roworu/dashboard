@@ -154,7 +154,7 @@ def prs_data() -> dict:
         return {"gh_error": user}
     out = {"user": user, "want": USER if USER and user != USER else "", "groups": [], **buttons()}
     hidden = set(setting(HIDDEN, []))
-    for key, label, qual in (("mine", "Involving me", "involves"), ("author", "Opened by me", "author"),
+    for key, label, qual in (("author", "Opened by me", "author"), ("mine", "Involving me", "involves"),
                              ("review", "Awaiting my review", "review-requested")):
         try:
             prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr is:open {qual}:{user} sort:updated-desc", 50)

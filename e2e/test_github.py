@@ -214,8 +214,8 @@ class PrViewTest(GhTest):
                reviews=[{"author": None, "bodyText": "", "submittedAt": iso(2), "state": "COMMENTED", "url": "https://github.com/r"}])))
         self.refresh()
         h = self.page.locator("#view h3")
-        expect(h.first).to_have_text("Involving me 3")
-        expect(h.nth(1)).to_have_text("Opened by me 0")
+        expect(h.first).to_have_text("Opened by me 0")
+        expect(h.nth(1)).to_have_text("Involving me 3")
         expect(h.nth(2)).to_have_text("Awaiting my review 0")
         a = self.row(f"acme/app#{n}")
         expect(a.locator("a.name")).to_have_text("Fix <b>ABC</b>")  # escaped
@@ -300,7 +300,7 @@ class ChangeMarkTest(GhTest):
         expect(self.page.locator(f"#view .row[data-pr='{self.k}'] button[data-post='/prhide']")).to_have_count(1)  # only in "Involving me"
         self.row(self.k).locator("button[data-post='/prhide']").click()
         expect(self.row(self.k)).to_have_count(1)  # still awaiting review
-        expect(self.page.locator("#view h3").first).to_have_text("Involving me 1")
+        expect(self.page.locator("#view h3").nth(1)).to_have_text("Involving me 1")
         hid = self.page.locator("#view details[data-k=prhid]")
         expect(hid.locator("summary")).to_have_text("1 hidden")
         hid.locator("summary").click()

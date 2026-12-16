@@ -364,13 +364,13 @@ class ListTest(unittest.TestCase):
         ):
             d = github.prs_data()
         self.assertEqual((d["user"], d["want"], d["agent"], d["code"]), ("ann", "", True, True))
-        mine, author, review = d["groups"]
+        author, mine, review = d["groups"]
         self.assertEqual((mine["key"], mine["label"], [p["name"] for p in mine["prs"]], mine["hidden"]),
                          ("mine", "Involving me", ["acme/app#7"], []))
         self.assertEqual((author["key"], author["label"], author["prs"]), ("author", "Opened by me", []))
         self.assertEqual((review["key"], review["label"], review["prs"]), ("review", "Awaiting my review", []))
         self.assertIn(
-            "q=org:acme is:pr is:open involves:ann sort:updated-desc", fake.calls[1]
+            "q=org:acme is:pr is:open involves:ann sort:updated-desc", fake.calls[2]
         )
 
     def test_data_wrong_user_and_error(self) -> None:
@@ -389,8 +389,8 @@ class ListTest(unittest.TestCase):
         ):
             d = github.prs_data()
         self.assertEqual((d["user"], d["want"]), ("bob", "ann"))
-        self.assertEqual(d["groups"][0], {"key": "mine", "error": "rate limited"})
-        self.assertIn("q=is:pr is:open involves:bob", " ".join(fake.calls[1]))
+        self.assertEqual(d["groups"][1], {"key": "mine", "error": "rate limited"})
+        self.assertIn("q=is:pr is:open involves:bob", " ".join(fake.calls[2]))
 
     def test_data_hidden(self) -> None:
         other = pr(number=8, title="Other <x>")
@@ -407,7 +407,7 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "USER", ""),
             mock.patch.object(github, "setting", return_value=["acme/app#7"]),
         ):
-            mine, _, review = github.prs_data()["groups"]
+            _, mine, review = github.prs_data()["groups"]
         self.assertEqual([p["name"] for p in mine["prs"]], ["acme/app#8"])
         self.assertEqual(mine["hidden"], [{"name": "acme/app#7", "title": "Fix ABC-1 <bug>"}])
         # "Awaiting my review" keeps the PR
