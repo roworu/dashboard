@@ -2,6 +2,7 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from dash.core import (
@@ -26,6 +27,7 @@ CONF = conf(__name__)
 ORG = CONF.get("org", "")  # limits the PR block to one org, and is the owner of PRs named just <repo>#<n>
 PR_RE = re.compile(r"(?:([\w.-]+)/)?([\w.-]+)#(\d+)")  # [owner/]repo#n
 USER = CONF.get("user", "")  # expected gh login; warn when gh uses another account
+_login = ""  # gh's login, asked once per server run
 HIDDEN = "pr_hidden"  # state.json key: PRs hidden from "Involving me" (an old approval keeps a PR there for good)
 
 
@@ -149,17 +151,29 @@ def pr_query(q: str, n: int) -> list[dict]:
 
 def prs_data() -> dict:
     """Open PRs in the org that involve the gh user, ones I opened, and ones awaiting my review; `want` is the expected login when gh uses another."""
-    code, user = run(["gh", "api", "user", "--jq", ".login"], timeout=20)
-    if code:
-        return {"gh_error": user}
+    global _login
+    if not _login:
+        code, user = run(["gh", "api", "user", "--jq", ".login"], timeout=20)
+        if code:
+            return {"gh_error": user}
+        _login = user
+    user = _login
     out = {"user": user, "want": USER if USER and user != USER else "", "groups": [], **buttons()}
     hidden = set(setting(HIDDEN, []))
-    for key, label, qual in (("author", "Opened by me", "author"), ("mine", "Involving me", "involves"),
-                             ("review", "Awaiting my review", "review-requested")):
+    groups = (("author", "Opened by me", "author"), ("mine", "Involving me", "involves"),
+              ("review", "Awaiting my review", "review-requested"))
+
+    def query(qual: str) -> list[dict] | RuntimeError:
         try:
-            prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr is:open {qual}:{user} sort:updated-desc", 50)
+            return pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr is:open {qual}:{user} sort:updated-desc", 50)
         except RuntimeError as e:
-            out["groups"].append({"key": key, "error": str(e)})
+            return e
+
+    with ThreadPoolExecutor(len(groups)) as pool:  # the searches run at once: a load takes the slowest one, not their sum
+        found = list(pool.map(query, [g[2] for g in groups]))
+    for (key, label, _), prs in zip(groups, found):
+        if isinstance(prs, RuntimeError):
+            out["groups"].append({"key": key, "error": str(prs)})
             continue
         hid = [p for p in prs if key == "mine" and pr_name(p) in hidden]
         out["groups"].append({"key": key, "label": label, "prs": [pr_item(p) for p in prs if p not in hid],

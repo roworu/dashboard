@@ -328,6 +328,9 @@ class RowTest(unittest.TestCase):
 class ListTest(unittest.TestCase):
     """The PR block."""
 
+    def setUp(self) -> None:
+        github._login = ""  # each test has its own gh user
+
     def test_query(self) -> None:
         with mock.patch.object(
             github, "run", return_value=(0, search_json([pr(), {}, None]))
@@ -370,7 +373,7 @@ class ListTest(unittest.TestCase):
         self.assertEqual((author["key"], author["label"], author["prs"]), ("author", "Opened by me", []))
         self.assertEqual((review["key"], review["label"], review["prs"]), ("review", "Awaiting my review", []))
         self.assertIn(
-            "q=org:acme is:pr is:open involves:ann sort:updated-desc", fake.calls[2]
+            "q=org:acme is:pr is:open involves:ann sort:updated-desc", [a for c in fake.calls for a in c]
         )
 
     def test_data_wrong_user_and_error(self) -> None:
@@ -390,7 +393,7 @@ class ListTest(unittest.TestCase):
             d = github.prs_data()
         self.assertEqual((d["user"], d["want"]), ("bob", "ann"))
         self.assertEqual(d["groups"][1], {"key": "mine", "error": "rate limited"})
-        self.assertIn("q=is:pr is:open involves:bob", " ".join(fake.calls[2]))
+        self.assertIn("q=is:pr is:open involves:bob", " ".join(a for c in fake.calls for a in c))
 
     def test_data_hidden(self) -> None:
         other = pr(number=8, title="Other <x>")
