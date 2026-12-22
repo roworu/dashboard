@@ -113,7 +113,7 @@ function addTerm(m) {
     },
     bar() {
       const st = this.done ? 'done' : this.needs() ? 'ask' : this.busy() ? 'busy' : '';
-      return `<span class="tdot ${st}"></span>` + ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)
+      return `<span class="tdot ${st}">${ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)}</span>`
         + `<span class=tname><span>${esc(this.name)}</span>${this.desc ? `<small class=tdesc>${esc(this.desc)}</small>` : ''}</span>`;
     },
     rename: n => post('/term/rename', {id: +m.id, name: n}).then(handle),

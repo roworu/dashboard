@@ -47,7 +47,7 @@ body.notabs #tabs .ph{padding:0;justify-content:center}
 body.notabs #tabs .proj.fold .pi{opacity:.6}
 body.notabs #tabs a.tab,body.notabs #tabs a.tab.sub{position:relative;justify-content:center;padding:0;height:30px}
 body.notabs #tabs a.tab .ic{margin:0;width:16px;height:16px}
-body.notabs #tabs a.tab .tdot{position:absolute;top:4px;right:6px;margin:0;width:7px;height:7px}
+body.notabs #tabs a.tab .tdot{margin:0}
 body.notabs #tabs a.tab.pin::after{content:"";position:absolute;left:3px;top:8px;bottom:8px;width:2px;border-radius:1px;background:var(--muted)}
 body.notabs #tabs button.padd,body.notabs #tabs .tacts button{justify-content:center;padding:0;font-size:0}
 body.notabs #tabs button.padd .ic{margin:0;width:16px;height:16px}
@@ -57,7 +57,7 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs a.tab{min-width:0;padding:0 6px}
 #tabs a.tab.pin{font-weight:600}
 #tabs a.tab.sub{padding-left:calc(6px + var(--d) * 14px)}
-#tabs .tdot.tf{cursor:pointer;outline:1.5px solid var(--muted);outline-offset:1.5px}#tabs .tdot.tf.fold{outline-style:dashed}  /* a parent: its dot folds the tabs under it */
+#tabs .tdot.tf{cursor:pointer;border-radius:4px;outline:1.5px solid var(--muted);outline-offset:1.5px}#tabs .tdot.tf.fold{outline-style:dashed}  /* a parent: its dot folds the tabs under it */
 #tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -91,8 +91,9 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabsize{position:fixed;top:44px;bottom:0;left:calc(var(--tabw,200px) - 3px);width:6px;z-index:3;cursor:col-resize}
 #tabsize:hover,body.sizing #tabsize{background:var(--accent);opacity:.4}body.notabs #tabsize{display:none}
 body.sizing{cursor:col-resize;user-select:none}body.sizing iframe,body.sizing .xterm{pointer-events:none}
-.tdot{flex:none;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--muted);opacity:.5}
-.tdot.off{visibility:hidden}.tdot.busy{background:var(--warn);opacity:1}.tdot.ask{background:var(--accent);opacity:1}.tdot.done{background:transparent;border:1px solid var(--muted)}
+.tdot{flex:none;display:flex;margin-right:6px}.tdot .ic{margin:0}  /* a tab's icon; its animation is the status */
+.tdot.busy .ic{animation:tspin 1.2s linear infinite}.tdot.ask .ic{animation:tpulse 1s ease-in-out infinite}.tdot.done{opacity:.4}
+@keyframes tspin{to{transform:rotate(360deg)}}@keyframes tpulse{50%{transform:scale(.7);opacity:.5}}
 
 /* controls: one size; .primary is the accent; buttons with only an icon are square */
 button,select,input,.upload{font:inherit;font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--border);
