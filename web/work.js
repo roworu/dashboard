@@ -152,8 +152,11 @@ async function sideRender() {
   if (!t) return;
   sideBtns(t, id);
   let p = t.el.querySelector('.side');
-  if (!v || repo === undefined) { if (p) { p.remove(); t.el.classList.remove('hasside'); t.fit.fit(); } return; }
-  if (!p) { p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.insertBefore(p, t.el.querySelector('.sbtns')); }
+  if (!v || repo === undefined) { if (p) { p.previousElementSibling.remove(); p.remove(); t.el.classList.remove('hasside'); t.fit.fit(); } return; }
+  if (!p) {
+    p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.insertBefore(p, t.el.querySelector('.sbtns'));
+    p.before(Object.assign(document.createElement('div'), {className: 'sidesize', title: 'drag to resize the panel; double-click: default width'}));
+  }
   t.el.classList.add('hasside'); t.fit.fit();
   await loadWork();
   const sd = p.dataset.sideDoc && docs.find(d => d.path === p.dataset.sideDoc);
@@ -179,6 +182,18 @@ $('#terms').addEventListener('change', e => {
   if (el.matches('select[data-work-path]')) post('/item/status', {path: el.dataset.workPath, state: el.value}).then(handle);
   else if (card && el.matches('input[type=checkbox][data-md-line]')) post('/item/check', {path: card.dataset.workPath, line: +el.dataset.mdLine, checked: el.checked}).then(handle);
 });
+// ---- drag the panel's left edge to make it wider or narrower (localStorage 'liteSideW') ----
+const sideW = w => { w = Math.max(240, Math.min(800, Math.round(w))); document.body.style.setProperty('--sidew', w + 'px'); return w; };
+sideW(+localStorage.getItem('liteSideW') || 340);
+$('#terms').addEventListener('pointerdown', e => {
+  const h = e.target.closest('.sidesize'); if (!h) return;
+  e.preventDefault(); h.setPointerCapture(e.pointerId); document.body.classList.add('sizing');
+  const right = h.nextElementSibling.getBoundingClientRect().right;
+  const move = ev => sideW(right - ev.clientX), up = ev => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up);
+    document.body.classList.remove('sizing'); localStorage.setItem('liteSideW', sideW(right - ev.clientX)); dispatchEvent(new Event('resize')); };
+  h.addEventListener('pointermove', move); h.addEventListener('pointerup', up);
+});
+$('#terms').addEventListener('dblclick', e => { if (e.target.closest('.sidesize')) { localStorage.setItem('liteSideW', sideW(340)); dispatchEvent(new Event('resize')); } });
 TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
 loadSide();
