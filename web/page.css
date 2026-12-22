@@ -41,7 +41,7 @@ a:hover{text-decoration:underline}
 #bar .pop .dim{margin-top:2px;overflow-wrap:anywhere}
 /* folded column: a rail of tab icons with their status dots; a project shows its initials (click: fold it) */
 body.notabs #tabs{width:52px;padding:8px 6px;overflow-x:hidden}body.notabs #main{margin-left:52px}
-body.notabs #tabs :is(.pn,.pb,.count,.pe,.tname,.tclose,.tpin,.pf,.tf){display:none}
+body.notabs #tabs :is(.pn,.pb,.count,.pe,.tname,.tclose,.tpin,.pf){display:none}
 #tabs .pi{display:none}body.notabs #tabs .pi{display:block;flex:1;text-align:center;font-weight:700;font-size:11px}
 body.notabs #tabs .ph{padding:0;justify-content:center}
 body.notabs #tabs .proj.fold .pi{opacity:.6}
@@ -56,10 +56,9 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
   background:var(--bg);border-right:1px solid var(--border)}
 #tabs a.tab{min-width:0;padding:0 6px}
 #tabs a.tab.pin{font-weight:600}
-#tabs a.tab.sub{padding-left:calc(23px + var(--d) * 14px)}
-#tabs a.tab:not(.sub) .tf{margin-left:0}  /* a top tab has no gutter: its chevron takes room in the row */
-#tabs .tf{display:flex;flex:none;justify-content:center;margin-left:-17px;width:17px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
-#tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
+#tabs a.tab.sub{padding-left:calc(6px + var(--d) * 14px)}
+#tabs .tdot.tf{cursor:pointer;outline:1.5px solid var(--muted);outline-offset:1.5px}#tabs .tdot.tf.fold{outline-style:dashed}  /* a parent: its dot folds the tabs under it */
+#tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
 #tabs .tname>*{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.25}

@@ -194,16 +194,20 @@ const tabProject = k => openProjects().some(p => p.slug === TABS[k].project) ? T
 const TFOLD = new Set(JSON.parse(localStorage.getItem('liteTabFold') || '[]'));
 const tabParent = k => { const t = TABS[k]; return t.parent ? Object.keys(TABS).find(x => x !== k && TABS[x].project === t.project && TABS[x].session === t.parent) : undefined; };
 const tabKids = k => Object.keys(TABS).filter(c => tabParent(c) === k);
+const tabDown = (k, d = 0) => d < 9 ? tabKids(k).flatMap(c => [c, ...tabDown(c, d + 1)]) : [];  // its children, grandchildren, ...
 const tabUp = k => { const up = []; for (let x = tabParent(k); x && up.length < 9; x = tabParent(x)) up.push(x); return up; };  // its parent, grandparent, ...
 const tabOrder = () => { const keys = Object.keys(TABS), tree = (k, d = 0) => [k, ...(d < 9 ? tabKids(k).flatMap(c => tree(c, d + 1)) : [])];
   return openProjects().flatMap(p => { const ks = keys.filter(k => tabProject(k) === p.slug && !tabParent(k));
     return [...ks.filter(k => TS.pin.includes(k)), ...ks.filter(k => !TS.pin.includes(k))].flatMap(k => tree(k)); }); };
 const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
+const parentDot = (k, fold) => {  // a parent's dot: the busiest status of it and the tabs under it; a click folds them
+  const all = [k, ...tabDown(k)].map(x => TABS[x]), st = all.some(x => x.needs?.()) ? 'ask' : all.some(x => x.busy?.()) ? 'busy' : null;
+  return TABS[k].bar().replace(/class="tdot([^"]*)"/, (_, c) => `class="tdot ${st || c.trim()} tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started"`);
+};
 const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKids(k), fold = TFOLD.has(k) && kids.length;
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() || fold && kids.some(c => TABS[c].needs?.()) ? ' needs' : ''}${d ? ' sub' : ''}"`
     + `${d ? ` style="--d:${d}"` : ''} title="${esc(t.name + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
-    + (kids.length ? `<span class="tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started">${ic('chev')}</span>` : '')
-    + t.bar()
+    + (kids.length ? parentDot(k, fold) : t.bar())
     + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();

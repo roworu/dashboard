@@ -1,6 +1,8 @@
 """Placement checks: measure where parts of the page sit (boxes from getBoundingClientRect), so a mispositioned icon,
 dot or control fails a test instead of passing because its text is right."""
 
+import re
+
 from e2e import PageTest, expect
 
 # Every shown element under a root, outside its parent's box by more than 1px; `skip` matches elements (and their
@@ -51,23 +53,21 @@ class LayoutTest(PageTest):
         p.locator("#bar a[data-v=settings]").click()  # no tab is on: plain tab boxes
         tabs = [self.box(tab(k)) for k in keys]
         dots = [self.box(tab(k).locator(".tdot")) for k in keys]
-        for i in (0, 1):  # parent and child have a chevron
-            chev = self.box(tab(keys[i]).locator(".tf"))
-            self.assertGreaterEqual(chev["l"], tabs[i]["l"], f"chevron {i} sticks out of its tab on the left")
-            self.assertLessEqual(chev["r"], dots[i]["l"], f"chevron {i} overlaps its dot")
-            self.assertAlmostEqual(chev["y"], dots[i]["y"], delta=1.5, msg=f"chevron {i} is not level with its dot")
+        for i in (0, 1):  # parent and child: the dot is the fold button
+            expect(tab(keys[i]).locator(".tdot.tf")).to_have_count(1)
+            self.assertGreaterEqual(dots[i]["l"], tabs[i]["l"] + 2, f"dot {i} sticks out of its tab on the left")
+        expect(tab(keys[2]).locator(".tf")).to_have_count(0)
         self.assertAlmostEqual(dots[1]["l"] - dots[0]["l"], 14, delta=0.5, msg="child indent")
         self.assertAlmostEqual(dots[2]["l"] - dots[1]["l"], 14, delta=0.5, msg="grandchild indent")
         first = self.box(p.locator("#tabs a.tab").first.locator(".tdot"))
-        chev = self.box(tab(keys[0]).locator(".tf"))
-        self.assertAlmostEqual(chev["l"], first["l"], delta=0.5, msg="a parent's chevron is not in line with other tabs' dots (no gutter)")
-        tf = self.box(tab(keys[0]).locator(".tf .ic"))
-        tab(keys[0]).locator(".tf").click()  # fold: the chevron turns in place
+        self.assertAlmostEqual(dots[0]["l"], first["l"], delta=0.5, msg="a parent's dot is not in line with other tabs' dots")
+        tab(keys[0]).locator(".tf").click()  # fold: the dot stays in place, the tabs under it hide
         expect(tab(keys[0]).locator(".tf.fold")).to_have_count(1)
-        p.wait_for_timeout(150)  # the turn's transition
-        folded = self.box(tab(keys[0]).locator(".tf .ic"))
-        self.assertAlmostEqual(folded["x"], tf["x"], delta=1, msg="the folded chevron moved sideways")
-        self.assertAlmostEqual(folded["y"], tf["y"], delta=1, msg="the folded chevron moved up or down")
+        expect(p.locator("#tabs a.tab.sub")).to_have_count(0)
+        folded = self.box(tab(keys[0]).locator(".tdot"))
+        self.assertAlmostEqual(folded["x"], dots[0]["x"], delta=1, msg="the folded dot moved sideways")
+        p.evaluate("ks => { TABS[ks[2]].busy = () => true; bar(); }", keys)  # a hidden grandchild works: the parent's dot shows it
+        expect(tab(keys[0]).locator(".tdot")).to_have_class(re.compile(r"\bbusy\b"))
         self.assertEqual(self.outside("#tabs", "#tabs .proj .pb"), [])
 
     def test_bar(self) -> None:
