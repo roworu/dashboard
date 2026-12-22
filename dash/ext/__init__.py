@@ -12,7 +12,7 @@ Python (server):
   agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: its command line from Settings)
   agent_mcp(agent) -> servers  MCP servers {name: mcp.json entry} to add to a new agent tab (ai: the MCP view)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
-  save_state() / restore_state(d)  keep state over a self-reload (called with core.COND held / at start)
+  stop()                    before a self-reload, with core.COND held: end what it runs for this process
   start()                   once at start, after restore and after the open projects were opened
   project_open(slug)        a project opened (at start or in the page): link its folders, attach its tabs, ...
   project_close(slug)       a project is closed (its menu in the page): end what it started for it

@@ -449,53 +449,26 @@ class ReloadTest(unittest.TestCase):
         self.assertEqual(checks, [1])
 
     def test_exec_and_restore(self) -> None:
-        saved = []
-        mod = ext("fake", save_state=lambda: {"a": 1}, restore_state=saved.append)
+        stopped = []
         token = core.TOKEN
         self.addCleanup(setattr, core, "TOKEN", token)
         with (
-            mock.patch.object(core, "EXTS", [mod, ext("plain")]),
+            mock.patch.object(core, "EXTS", [ext("fake", stop=lambda: stopped.append(1)), ext("plain")]),
             mock.patch.object(core.os, "execv") as execv,
+            mock.patch.dict(os.environ),
         ):
             core.exec_self()
-            path = os.environ[core.STATE_ENV]
-            self.assertEqual(
-                json.loads(Path(path).read_text()),
-                {"token": token, "ext": {"fake": {"a": 1}}},
-            )
-            self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+            self.assertEqual((stopped, os.environ[core.TOKEN_ENV]), ([1], token))
             execv.assert_called_once()
             core.TOKEN = "other"
             core.restore()
+            self.assertNotIn(core.TOKEN_ENV, os.environ)
         self.assertEqual(core.TOKEN, token)
-        self.assertEqual(saved, [{"a": 1}])
-        self.assertFalse(Path(path).exists())
-        self.assertNotIn(core.STATE_ENV, os.environ)
 
     def test_restore_none(self) -> None:
         token = core.TOKEN
         core.restore()
         self.assertEqual(core.TOKEN, token)
-
-    def test_restore_bad(self) -> None:
-        token = core.TOKEN
-        fd, path = tempfile.mkstemp()
-        os.write(fd, b"{}")
-        os.close(fd)
-        out = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, {core.STATE_ENV: path}),
-            contextlib.redirect_stdout(out),
-        ):
-            core.restore()
-        self.assertIn("could not restore state", out.getvalue())
-        self.assertEqual(core.TOKEN, token)
-        with (
-            mock.patch.dict(os.environ, {core.STATE_ENV: "/nonexistent/x"}),
-            contextlib.redirect_stdout(out),
-        ):
-            core.restore()
-        self.assertEqual(out.getvalue().count("could not restore"), 2)
 
     def test_reload_server(self) -> None:
         with mock.patch.object(core, "check_code", return_value="boom"):

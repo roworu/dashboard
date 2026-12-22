@@ -1,5 +1,4 @@
 import base64
-import os
 import shutil
 import tempfile
 import threading
@@ -238,7 +237,7 @@ class Docs(Base):
         )
         self.assertEqual(work.doc_file(f"{D}/../../x"), (b"not found", "text/plain"))
         self.assertEqual(work.doc_file(f"{D}/missing"), (b"not found", "text/plain"))
-        for name in ("a.htm", "a.xhtml"):  # a page that runs here could read the token
+        for name in ("a.htm", "a.xhtml", "a.svg", "a.xml"):  # a file that runs scripts here could read the token
             self.write(f"{D}/{name}", "<script>")
             self.assertEqual(work.doc_file(f"{D}/{name}")[1], "text/plain")
 
@@ -463,6 +462,15 @@ class Items(Base):
             self.assertIn(new, f.read_text())
         self.assertIn(old, skip.read_text())
         self.assertEqual(work.item_move(new)["toast"]["title"], "Moved to open: a.md")
+
+    def test_move_keeps_repo_links(self) -> None:
+        """A repo's task with the same file name ends with the moved path: links to it stay."""
+        with mock.patch.object(work, "TASKS", "tasks"), mock.patch.object(work, "REPO_DIR", "repos"):
+            self.write("tasks/open/a.md", "# A")
+            self.write("repos/r/tasks/open/a.md", "# A in r")
+            doc = self.write(f"{D}/p.md", "tasks/open/a.md and repos/r/tasks/open/a.md")
+            work.item_move("tasks/open/a.md")
+        self.assertEqual(doc.read_text(), "tasks/done/a.md and repos/r/tasks/open/a.md")
 
     def test_move_errors(self) -> None:
         self.write(f"{T}/open/a.md", "1")
@@ -715,7 +723,7 @@ class Rules(Base):
 
 
 class Store(Base):
-    """store_home finds a project's store folder; take_old moves an old .dashboard folder there; save_store moves it."""
+    """store_home finds a project's store folder; save_store moves it."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -787,51 +795,11 @@ class Store(Base):
         self.assertTrue(core.path(f"{T}/open/b.md").is_file())
         self.assertEqual((self.home / T / "open/a.md").read_text(), "here")
 
-    def test_take_old_links(self) -> None:
-        (self.home / T / "open").mkdir(parents=True)
-        (self.root / ".dashboard").mkdir()
-        os.symlink(self.home / T, self.root / ".dashboard/tasks")
-        os.symlink(self.root / "gone", self.root / ".dashboard/docs")
-        work.take_old("")
-        self.assertFalse((self.root / ".dashboard").exists())
-        self.assertTrue((self.home / T / "open").is_dir())
-
-    def test_take_old_link_other_store(self) -> None:
-        other = self.root / "old" / "x" / "docs"
-        other.mkdir(parents=True)
-        (other / "p.md").write_text("p")
-        (self.root / ".dashboard").mkdir()
-        os.symlink(other, self.root / ".dashboard/docs")
-        work.take_old("")
-        self.assertEqual((self.home / D / "p.md").read_text(), "p")
-        self.assertFalse(other.exists())
-
-    def test_take_old_folders(self) -> None:
-        self.write(".dashboard/tasks/open/a.md", "a")
-        self.write(".dashboard/AGENTS.md", "rules")
-        self.write(".dashboard/boards.json", "{}")
-        work.take_old("")
-        self.assertEqual((self.home / T / "open/a.md").read_text(), "a")
-        self.assertEqual((self.home / "AGENTS.md").read_text(), "rules")
-        self.assertEqual((self.home / "boards.json").read_text(), "{}")  # the rest goes too
-        self.assertFalse((self.root / ".dashboard").exists())
-
-    def test_take_old_target_exists(self) -> None:
-        self.write(".dashboard/AGENTS.md", "old")
-        self.home.mkdir(parents=True)
-        (self.home / "AGENTS.md").write_text("new")
-        with mock.patch("builtins.print"):
-            work.take_old("")
-        self.assertEqual((self.home / "AGENTS.md").read_text(), "new")
-        self.assertTrue((self.root / ".dashboard/AGENTS.md").exists())
-
     def test_start(self) -> None:
         self.addCleanup(work._files.update, dict(work._files))
-        self.write(".dashboard/docs/p.md", "x")
-        work.project_open("")
+        core.path(D).mkdir(parents=True)
+        (core.path(D) / "p.md").write_text("x")
         work.start()
-        self.assertFalse((self.root / ".dashboard").exists())
-        self.assertTrue((self.home / D / "p.md").is_file())
         self.assertEqual(work._files["sig"], work.files_sig())  # the first look: no change event at start
         self.assertTrue(work._files["sig"])
 

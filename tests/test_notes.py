@@ -61,6 +61,13 @@ class Notes(Base):
         with self.assertRaisesRegex(notes.Fail, "empty query"):
             notes.search(" ")
 
+    def test_check_home_link_any_spelling(self) -> None:
+        """A home link in other words ([[Release Process]]) counts: fix adds no second one."""
+        meta = "---\ntags: []\ncreated: 2020-01-01 00:00\nedited: 2020-01-01 00:00\n---\n"
+        self.write(f"{D}/home.md", meta + "# Home\n\nIndex.\n\n- [[Release Process]]: how we ship\n")
+        self.write(f"{D}/release-process.md", meta + "# Release process\n\nHow we ship.\n")
+        self.assertNotIn("not linked from home", notes.check())
+
     def test_check(self) -> None:
         self.write(f"{T}/open/old.md", "# Old\n\n- [ ] x\n")
         self.write(f"{T}/open/2026-01-01_t.md", "---\nid: 4\nstatus: weird\n---\n# T\n\nno steps\n")

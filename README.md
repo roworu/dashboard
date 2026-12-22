@@ -14,7 +14,7 @@ git clone <this repository> dashboard && cd dashboard
 Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. Update with `git pull`, or click Update under Settings → Dashboard version; a running
 dashboard restarts itself on the new code.
 
-Needs python 3.11+. Optional: tmux (tabs survive restarts), claude / pi (agent tabs), gh (PRs view), git
+Needs python 3.11+ and tmux (every tab runs in it, so tabs survive restarts). Optional: claude / pi (agent tabs), gh (PRs view), git
 (Repos view), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
 Hack Nerd Font Mono) into `assets/fonts/` with curl.
 
@@ -38,11 +38,10 @@ Storage, Prompts, About with the dashboard version, Update, Restart and the keys
 rounded groups. Page settings, and the picked section, are kept in the browser.
 
 One server on port 8765 (`DASHBOARD_PORT` moves it) serves every project. The list of projects is
-`~/.config/dashboard/projects.json` (path, slug, open); the first start takes over the old `workspaces.json` list. A
+`~/.config/dashboard/projects.json` (path, slug, open). A
 project's slug is its folder name (`-2`, `-3` when taken); paths of its tasks and pages in the page and the API start
 with it (`myproject/tasks/...`, a path in its store folder). Each project's tabs run on their own tmux socket, `dashboard-<slug>`, so
-closing one ends only its tabs. Ctrl+C or SIGTERM stops the server and keeps every tab. Logs of earlier versions were
-in `~/.local/state/dashboard/`.
+closing one ends only its tabs. Ctrl+C or SIGTERM stops the server and keeps every tab.
 
 `run.sh` checks python, tmux, the agents (claude, pi), gh login, git, a running docker/podman, the fonts,
 the config and the port, then starts `dashboard.py`. `--check` only checks. The page restarts itself when
@@ -57,7 +56,7 @@ Later wins; tables merge, lists are replaced. Every project shares it:
 
 Nothing of the dashboard goes into a project's folder. Its data lives in its store folder, `<store>/<project folder name>/`
 (`[work] store` or Settings → Storage, default `~/Notes/dashboard`; `""` = `~/.config/dashboard/store`): `tasks/` and `docs/` (Tasks board and Knowledge base items; tasks have `open/` and `done/`, docs are wiki pages and any files; an open task's `status:` line is its board column; each repo has
-its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload) and the project's optional notes for agents, `agent-notes.md` (below). A changed store moves the open projects' folders along. Put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number. A project an older version set up has `<project>/.dashboard/` (folders or links into the store): on open its tasks, docs, repos and `AGENTS.md` move into the store folder, and the folder goes when nothing else is in it. The store also holds the prompts edited in Settings (`prompts/`) and the links added in the page (`links.json`). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
+its own in `repos/<repo>/`, shown apart on the board; the board and the Knowledge base show file changes within seconds, without a reload) and the project's optional notes for agents, `agent-notes.md` (below). A changed store moves the open projects' folders along. Put the store in a synced folder (Syncthing, Nextcloud, git) and a project with the same folder name shares its tasks and pages between machines; two machines that add a task before they sync can give it the same number. The store also holds the prompts edited in Settings (`prompts/`) and the links added in the page (`links.json`). Task numbers are unique in a project. Project specifics belong there, never in this repository. Choices made in the page (the agent, hidden PRs, side panels) are kept in `~/.local/state/dashboard/state.json`.
 
 Every agent tab gets the main prompt (the `AGENTS.md` prompt: what the dashboard is and how to use it, for any model or
 harness: scope, minimal changes, read-only repos, tasks and the knowledge base, the dashboard config). A project can add

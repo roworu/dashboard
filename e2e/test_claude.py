@@ -7,24 +7,16 @@ import subprocess
 import sys
 import termios
 import time
-import unittest
-import urllib.request
 import uuid
-from pathlib import Path
 from urllib.parse import unquote
 
 import e2e
 from e2e import (
-    BIN,
     CODE,
     HOME,
-    TMP,
     WS,
     PageTest,
-    browser,
     expect,
-    python,
-    track,
     write,
 )
 from e2e.test_terminals import WAIT, TermTest, server_starts
@@ -33,8 +25,8 @@ MCP_AUTH = 'case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac'
 # The harness fake agent plus screens for the tab status: "sub" lists two running subagents under the prompt
 # (and the main one, which does not count), "shell" starts a tool command like Claude's Bash tool, "noshell" ends it.
 FAKE_SCREENS = e2e.FAKE_AGENT.replace(
-    '    ask) echo "Do you want to proceed?";;',
-    """    ask) echo "Do you want to proceed?";;
+    '    ask) st waiting; echo "Do you want to proceed?";;',
+    """    ask) st waiting; echo "Do you want to proceed?";;
     sub) printf '  ● main  this session\\n  ◯ general-purpose  Sleep test agent\\n❯ ◯ Explore  Find files\\n';;
     shell) bash -c 'sleep 120; : /.claude/shell-snapshots/snap-e2e' & kid=$!;;
     noshell) kill "$kid" 2>/dev/null; echo "shell ended";;""",
@@ -454,198 +446,3 @@ class UpdatedTest(TermTest):
         self.assertIsNone(self.page.evaluate("window.__mark"))
         self.assertNotEqual(self.page.evaluate("BUILD"), build)
         expect(self.page.locator("#tabs .proj[data-proj=ws]")).to_be_visible()
-
-
-def plain_dashboard(name: str) -> tuple[subprocess.Popen, str, Path]:
-    """A dashboard whose PATH has no tmux, so its tabs are plain PTYs; returns the process, its URL and its log."""
-    root = TMP / name
-    home, ws, pbin = root / "home", root / "ws", root / "bin"
-    for d in (home, ws, pbin):
-        d.mkdir(parents=True, exist_ok=True)
-    for tool in (
-        "bash",
-        "sh",
-        "env",
-        "ps",
-        "sleep",
-        "cat",
-        "echo",
-        "ls",
-        "basename",
-        "readlink",
-        "uname",
-        "id",
-        "kill",
-        "head",
-        "tr",
-        "fold",
-    ):
-        if (src := shutil.which(tool)) and not (pbin / tool).exists():
-            (pbin / tool).symlink_to(src)
-    for tool in ("claude", "pi", "gh", "docker", "podman"):
-        if not (pbin / tool).exists():
-            (pbin / tool).symlink_to(BIN / tool)
-    port = e2e.free_port()
-    env = {
-        **os.environ,
-        "HOME": str(home),
-        "XDG_CONFIG_HOME": str(home / ".config"),
-        "XDG_STATE_HOME": str(home / ".local" / "state"),
-        "PATH": str(pbin),
-        "SHELL": shutil.which("bash"),
-    }
-    env.pop("DASHBOARD_STATE", None)
-    env.pop("TMUX", None)
-    log = root / "server.log"
-    proc = subprocess.Popen(
-        [*python(), str(CODE / "dashboard.py"), str(ws), str(port)],
-        cwd=ws,
-        env=env,
-        stdout=log.open("a"),
-        stderr=subprocess.STDOUT,
-    )
-    url = f"http://127.0.0.1:{port}"
-    end = time.time() + 20
-    while time.time() < end:
-        try:
-            urllib.request.urlopen(url + "/whoami", timeout=1).close()
-            return proc, url, log
-        except OSError:
-            time.sleep(0.1)
-    proc.kill()
-    raise RuntimeError("dashboard did not start:\n" + log.read_text())
-
-
-def alive(pid: int) -> bool:
-    """True while a process runs."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-class PlainTest(TermTest):
-    """Without tmux, tabs are plain PTYs: type, rename, exit, close, big output, and a server restart keeps them."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.proc, cls.url, cls.log = plain_dashboard("plain")
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.proc.terminate()
-        cls.proc.wait(15)
-
-    def setUp(self) -> None:
-        self.srv = type("Srv", (), {"url": self.url})()
-        self.ctx = browser().new_context(viewport={"width": 1400, "height": 900})
-        self.page = self.ctx.new_page()
-        track(self.page)
-        self.errors: list[str] = []
-        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        self.page.goto(self.url + "/")
-        self.addCleanup(self.ctx.close)
-        expect(self.page.locator("[data-term-new=shell]")).to_be_visible()
-
-    def pid(self, tid: str) -> int:
-        mark = uuid.uuid4().hex[:6]
-        self.type_line(tid, f"echo pid-$$-{mark}")
-        self.wait_screen(tid, f"-{mark}")
-        return int(re.findall(rf"pid-(\d+)-{mark}", self.screen(tid))[-1])
-
-    def test_type_rename_exit(self) -> None:
-        tid = self.open_new()
-        self.type_line(tid, "echo plain-$((40+2))")
-        self.wait_screen(tid, "plain-42")
-        self.page.once("dialog", lambda d: d.accept("plainy"))
-        self.menu(tid, "Rename")
-        expect(self.tab(tid)).to_contain_text("plainy")
-        self.type_line(tid, "exit 3")
-        expect(self.tab(tid).locator(".tdot")).to_have_class(
-            re.compile(r"\bdone\b"), timeout=WAIT
-        )
-        self.wait_screen(tid, "[exited with code 3]")
-        self.tab(tid).locator(".tclose").click()  # done: closes without asking
-        expect(self.tab(tid)).to_have_count(0)
-
-    def test_close_running(self) -> None:
-        tid = self.open_new()
-        pid = self.pid(tid)
-        self.page.once("dialog", lambda d: d.accept())
-        self.tab(tid).locator(".tclose").click()
-        expect(self.tab(tid)).to_have_count(0)
-        end = time.time() + 10
-        while alive(pid) and time.time() < end:
-            time.sleep(0.1)  # HUP, then KILL after 3 s
-        self.assertFalse(alive(pid))
-
-    def test_big_output(self) -> None:
-        tid = self.open_new()
-        self.type_line(
-            tid,
-            "head -c 2200000 /dev/zero | tr '\\0' y | fold -w 100; echo big-$((3*3))",
-        )  # past the 2 MB buffer
-        self.wait_screen(tid, "big-9", timeout=60_000)
-
-    def test_survives_restart(self) -> None:
-        tid = self.open_new()
-        pid = self.pid(tid)
-        gone = self.open_new()
-        self.type_line(gone, "exit 4")
-        expect(self.tab(gone).locator(".tdot")).to_have_class(
-            re.compile(r"\bdone\b"), timeout=WAIT
-        )
-        starts = self.log.read_text().count("http://127.0.0.1:")
-        self.page.evaluate(
-            "window.__hello = 0; es.addEventListener('hello', () => __hello++)"
-        )
-        self.assertEqual(
-            self.post("/reload")["toast"]["title"], "Restarting dashboard…"
-        )
-        end = time.time() + 30
-        while (
-            self.log.read_text().count("http://127.0.0.1:") == starts
-            and time.time() < end
-        ):
-            time.sleep(0.2)  # the new process prints its address once it serves
-        self.page.wait_for_function("__hello > 0", timeout=WAIT)
-        self.tab(tid).click()
-        self.assertEqual(
-            self.pid(tid), pid
-        )  # the same shell, handed over to the new process
-        expect(self.tab(gone).locator(".tdot")).to_have_class(
-            re.compile(r"\bdone\b"), timeout=WAIT
-        )  # an exited tab stays exited
-
-
-class PlainStopTest(unittest.TestCase):
-    """Closing a project (its menu in the page) ends its plain-PTY tabs; the server keeps running."""
-
-    def test_close_ends_tabs(self) -> None:
-        proc, url, _ = plain_dashboard("plainstop")
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        req = urllib.request.Request(url + "/", headers={"Host": "127.0.0.1"})
-        token = re.search(
-            r'let TOKEN = "([^"]+)"', urllib.request.urlopen(req).read().decode()
-        )[1]
-        post = lambda path, body: json.load(urllib.request.urlopen(urllib.request.Request(
-            url + path, data=json.dumps(body).encode(), headers={"X-Token": token, "Content-Type": "application/json"})))
-        res = post("/shell", {"project": "ws"})
-        self.assertIn("term", res)
-        shells = [
-            int(l.split()[0])
-            for l in subprocess.run(
-                ["pgrep", "-P", str(proc.pid)],  # its children (ps --ppid is Linux only)
-                capture_output=True,
-                text=True,
-                check=False,
-            ).stdout.splitlines()
-        ]
-        self.assertTrue(shells)
-        self.assertEqual(post("/projects/close", {"slug": "ws"})["toast"]["title"], "Closed ws")
-        end = time.time() + 5
-        while any(alive(p) for p in shells) and time.time() < end:
-            time.sleep(0.1)
-        self.assertFalse([p for p in shells if alive(p)])
-        self.assertIsNone(proc.poll())

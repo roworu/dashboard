@@ -102,9 +102,10 @@ def agent_sock(rt: str) -> str:
     return s if s and Path(s).exists() else ""
 
 
-def host_args(rt: str, su: dict) -> list[str]:
-    """Run args that bring the host's ssh agent, known_hosts, git config and gh token in, as the setup allows."""
-    args, home = [], Path.home()
+def host_args(rt: str, su: dict) -> tuple[list[str], dict[str, str]]:
+    """Run args that bring the host's ssh agent, known_hosts, git config and gh token in, as the setup allows, and the
+    env the run command needs (the token: in args it would show in ps and docker inspect args)."""
+    args, env, home = [], {}, Path.home()
     sock = agent_sock(rt) if su["ssh_agent"] else ""
     if sock:
         args += ["-v", f"{sock}:/ssh-agent", "-e", "SSH_AUTH_SOCK=/ssh-agent"]
@@ -115,8 +116,9 @@ def host_args(rt: str, su: dict) -> list[str]:
     if su["gh_token"] and shutil.which("gh"):
         code, tok = run(["gh", "auth", "token"], timeout=10)
         if not code and tok and "\n" not in tok:
-            args += ["-e", f"GH_TOKEN={tok}"]
-    return args
+            args += ["-e", "GH_TOKEN"]  # docker and podman take the value from their own env
+            env["GH_TOKEN"] = tok
+    return args, env
 
 
 def start_code(kind: str, name: str) -> dict:
@@ -190,6 +192,7 @@ def run_code(cname: str, title: str, folder: Path, project: str) -> None:
     genv = [x for k, v in ident.items() if v and "\n" not in v
             for x in ("-e", f"GIT_AUTHOR_{k.upper()}={v}", "-e", f"GIT_COMMITTER_{k.upper()}={v}")]
     run([rt, "rm", "-f", cname], timeout=30)  # a stopped leftover would block the name
+    hargs, henv = host_args(rt, su)
     code, out = run([
         rt, "run", "-d", "--rm", "--init", "--name", cname, "-p", f"127.0.0.1:{port}:3000",
         "--label", f"{label(project)}=1", "--label", f"dash.title={title}", "--label", f"dash.folder={folder}", "--label", f"dash.url={url}",
@@ -197,11 +200,11 @@ def run_code(cname: str, title: str, folder: Path, project: str) -> None:
         "-v", f"{VOLUME}:/home/workspace", "-v", f"{folder}:{ws}",
         # SELinux hides an unlabeled bind mount; rootless podman maps your uid to root inside: map it to the image user (1000)
         "--security-opt", "label=disable", *(["--userns=keep-id:uid=1000,gid=1000"] if rt == "podman" else []),
-        *genv, *host_args(rt, su),
+        *genv, *hargs,
         # the image's entrypoint adds --without-connection-token; call the server directly to use a token
         "--entrypoint", "/home/.openvscode-server/bin/openvscode-server",
         img, "--host", "0.0.0.0", "--connection-token", tkn, "--disable-workspace-trust",
-    ], timeout=120)
+    ], timeout=120, env=henv)
     if code:
         return code_fail(cname, f"VS Code failed: {title}", out[-600:])
     if not code_step(cname, "Checking the folder mount"):

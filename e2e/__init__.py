@@ -38,19 +38,21 @@ if (SRC / "assets").exists():
 SOCKET = f"dash-e2e-{os.getpid()}"  # [terminals] tmux_socket: the project's tabs run on <SOCKET>-ws
 # Fake agent. It re-execs as `claude` / `pi` (tmux reads argv[0], so the tab gets an agent status) and redraws the
 # screen like a TUI: prints its args, then echoes each line; "busy" shows Claude's working line for 3 s without a
-# child process, "ask" its question.
+# child process, "ask" its question. Like Claude Code it writes its status to ~/.claude/sessions/<pid>.json.
 AS = TMP / "as"  # bash copies named like the agents: tmux shows a process's own name (macOS ignores exec -a)
 FAKE_AGENT = r"""#!/bin/bash
 [ -z "$FAKE_AS" ] && FAKE_AS=1 exec "@AS@/$(basename "$0")" "$0" "$@"
 case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac
+st() { mkdir -p "$HOME/.claude/sessions"; printf '{"pid": %d, "status": "%s"}' $$ "$1" > "$HOME/.claude/sessions/$$.json"; }
+st idle
 echo "fake-agent $*"
 while IFS= read -r l; do
   printf '\033[2J\033[H'
   case "$l" in
-    busy) printf '✻ Thinking… (1s · esc to interrupt)'; end=$((SECONDS + 3)); while ((SECONDS < end)); do :; done
-          printf '\r\033[2Kdone\n';;
-    ask) echo "Do you want to proceed?";;
-    *) echo "got: $l";;
+    busy) st busy; printf '✻ Thinking… (1s · esc to interrupt)'; end=$((SECONDS + 3)); while ((SECONDS < end)); do :; done
+          printf '\r\033[2Kdone\n'; st idle;;
+    ask) st waiting; echo "Do you want to proceed?";;
+    *) st idle; echo "got: $l";;
   esac
 done
 """.replace("@AS@", str(AS))
@@ -149,7 +151,7 @@ class Server:
         self.url = f"http://127.0.0.1:{self.port}"
         env = {**os.environ, "HOME": str(HOME), "XDG_CONFIG_HOME": str(HOME / ".config"),
                "XDG_STATE_HOME": str(HOME / ".local" / "state"), "PATH": f"{BIN}:{os.environ['PATH']}"}
-        env.pop("DASHBOARD_STATE", None)
+        env.pop("DASHBOARD_TOKEN", None)
         env.pop("TMUX", None)
         self.log = open(TMP / "server.log", "w")  # noqa: SIM115 (open for the whole run)
         self.proc = subprocess.Popen([*python(), str(CODE / "dashboard.py"), str(WS), str(self.port)],

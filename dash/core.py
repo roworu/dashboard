@@ -15,7 +15,6 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -248,13 +247,13 @@ TOKEN = secrets.token_urlsafe(16)
 # No prompts from git or ssh: a fetch must fail, not hang.
 GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never"}
 _cache: dict[str, tuple[float, object]] = {}
-def run(cmd: list[str], cwd: Path | None = None, timeout: int = 60) -> tuple[int, str]:
-    """Run a command without a tty, return (exit code, stdout+stderr)."""
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 60, env: dict[str, str] | None = None) -> tuple[int, str]:
+    """Run a command without a tty, return (exit code, stdout+stderr); env adds variables."""
     try:
         p = subprocess.run(
             cmd,
             cwd=cwd,
-            env=GIT_ENV,
+            env=GIT_ENV | (env or {}),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -433,6 +432,7 @@ class Agent:
     mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
     tools: Callable[[dict], list[str]] | None = None  # args that add MCP servers {name: mcp.json entry} for one run (mcp_server())
     title: Callable[[str], str] | None = None  # (its pid) -> the short title it gave its session, "" if none yet
+    state: Callable[[str], str] | None = None  # (its pid) -> busy, ask, idle ("" = unknown) as it writes them; used over busy / ask
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order
@@ -481,6 +481,7 @@ def agent() -> Agent | None:
 
 # ---- settings changed in the page; kept in a file that is not code, so a change does not restart the server ----
 STATE_FILE = STATE_DIR / "state.json"
+_setting_lock = threading.Lock()  # requests run on many threads: a read-modify-write must not lose another's change
 
 
 def setting(key: str, default=None):
@@ -493,13 +494,16 @@ def setting(key: str, default=None):
 
 def set_setting(key: str, value) -> None:
     """Save a page setting."""
-    try:
-        d = json.loads(STATE_FILE.read_text())
-    except (OSError, ValueError):
-        d = {}
-    d[key] = value
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(d, indent=2) + "\n")
+    with _setting_lock:
+        try:
+            d = json.loads(STATE_FILE.read_text())
+        except (OSError, ValueError):
+            d = {}
+        d[key] = value
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=2) + "\n")
+        tmp.replace(STATE_FILE)  # setting() never reads a half-written file
 
 
 # ---- events to the page: one condition wakes every open event stream ----
@@ -567,7 +571,7 @@ def load() -> None:
 # ---- self reload: exec the new code, keep the terminals ----
 
 SELF = TOOLS / "dashboard.py"
-STATE_ENV = "DASHBOARD_STATE"
+TOKEN_ENV = "DASHBOARD_TOKEN"  # the token over a self-reload, so open pages keep working
 SERVER_FILE = STATE_DIR / "server.json"  # port and token of the running server, for the MCP server's tab_new (mode 600)
 
 
@@ -616,37 +620,20 @@ def selfcheck() -> None:
 
 
 def exec_self() -> None:
-    """Save extension state (terminals) to a temp file and replace this process with a fresh copy of the code.
-
-    exec keeps the PID, so child processes stay our children, and fds marked inheritable survive.
-    The new process reads the file in restore()."""
+    """Stop what the extensions run for this process (terminals: tmux attach clients) and replace it with a fresh copy
+    of the code; the tabs live on in tmux. The new process takes over the token in restore()."""
     with COND:
-        state = {"token": TOKEN, "ext": {short(m): m.save_state() for m in EXTS if hasattr(m, "save_state")}}
-        fd, path = tempfile.mkstemp(prefix="dashboard-state-", suffix=".json")  # mode 600
-        with os.fdopen(fd, "w") as f:
-            json.dump(state, f)
-        os.environ[STATE_ENV] = path
+        for f in hook("stop"):
+            f()
+        os.environ[TOKEN_ENV] = TOKEN
         sys.stdout.flush()
         os.execv(sys.executable, sys.orig_argv)  # same interpreter flags and args
 
 
 def restore() -> None:
-    """Take over the token and the extension state saved by exec_self() in the previous process."""
+    """Take over the token of the process before a self-reload."""
     global TOKEN
-    path = os.environ.pop(STATE_ENV, None)
-    if not path:
-        return
-    try:
-        with open(path) as f:
-            state = json.load(f)
-        os.unlink(path)
-        TOKEN = state["token"]  # open pages keep working
-        saved = state.get("ext", {})
-        for m in EXTS:
-            if short(m) in saved and hasattr(m, "restore_state"):
-                m.restore_state(saved[short(m)])
-    except (OSError, ValueError, KeyError) as e:
-        print(f"could not restore state: {e}")
+    TOKEN = os.environ.pop(TOKEN_ENV, "") or TOKEN
 
 
 def reload_server() -> dict:
@@ -802,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    """Restore state, open the projects, start the extensions' background work and serve. SIGTERM, like Ctrl+C,
+    """Take over the token, open the projects, start the extensions' background work and serve. SIGTERM, like Ctrl+C,
     keeps the tabs: closing a project in the page ends them."""
     from dash import projects
 

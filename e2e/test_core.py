@@ -112,10 +112,7 @@ class Dash:
             "PATH": f"{BIN}:{os.environ['PATH']}",
             **(env or {}),
         }
-        for k in (
-            "TMUX",
-            *(() if env and "DASHBOARD_STATE" in env else ("DASHBOARD_STATE",)),
-        ):
+        for k in ("TMUX", "DASHBOARD_TOKEN"):
             self.env.pop(k, None)
         self.logf = ws.parent / f"server-{Dash.n}.log"
         self.start()
@@ -426,10 +423,6 @@ class ProcessTest(OwnDashTest):
                 type_line(agent, f"after {sig.name}")
                 wait_screen(agent, f"got: after {sig.name}")
                 want = page.evaluate(info)  # typing moved the last message time
-
-    def test_bad_saved_state(self) -> None:
-        d = self.dash(env={"DASHBOARD_STATE": str(TMP / "no-such-state.json")})
-        self.assertIn("could not restore state", d.log())
 
     def test_without_terminals(self) -> None:
         d = self.dash(config='extensions = ["work"]\n')

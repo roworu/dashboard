@@ -1,8 +1,8 @@
 """Projects: the folders the dashboard shows, each with its tabs, tasks, pages, repos and editors.
 
 The list is ~/.config/dashboard/projects.json: {"projects": [{"path", "slug", "open"}]}. The open ones are
-core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (move old data to the store, attach its tabs,
-find its editors); closing one runs project_close(slug), which ends its tabs and editors; removing one also drops it
+core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (attach its tabs, find its
+editors); closing one runs project_close(slug), which ends its tabs and editors; removing one also drops it
 from the list. The slug is fixed when a folder is added, so its tmux socket and store folder stay the same."""
 
 import json
@@ -18,8 +18,6 @@ from pathlib import Path
 from dash import core
 
 LIST = core.CONFIG_DIR / "projects.json"
-OLD = core.CONFIG_DIR / "workspaces.json"  # the hub's list before projects: every entry becomes an open project
-OLD_STATE = (".dashboard", "state.json")  # page settings were kept per workspace: the first one found is taken over
 _ver = {"n": 0}  # changes of the list; event streams send it again on a change
 
 
@@ -45,30 +43,6 @@ def new_slug(folder: Path, ps: list[dict]) -> str:
         n += 1
         slug = f"{base}-{n}"
     return slug
-
-
-def migrate() -> None:
-    """Take over the hub's workspace list and the first workspace's page settings, once."""
-    if LIST.exists() or not OLD.exists():
-        return
-    try:
-        old = [w["path"] for w in json.loads(OLD.read_text())["workspaces"]]
-    except (OSError, ValueError, KeyError, TypeError):
-        old = []
-    ps: list[dict] = []
-    for path in old:
-        ps.append({"path": path, "slug": new_slug(Path(path), ps), "open": True})
-        st = Path(path).joinpath(*OLD_STATE)
-        if core.STATE_FILE.exists() or not st.is_file():
-            continue
-        try:
-            d = json.loads(st.read_text())
-        except (OSError, ValueError):
-            continue
-        for k in ("agent", "mcp_off", "pr_hidden"):  # tab ids ("side") were per workspace
-            if k in d:
-                core.set_setting(k, d[k])
-    save(ps)
 
 
 def listing(_q: dict | None = None) -> list[dict]:
@@ -135,8 +109,7 @@ def close_project(q: dict, keep: bool = True) -> dict:
 
 
 def start(folder: str = "") -> None:
-    """At server start: take over the old list, add the folder given, open every open project."""
-    migrate()
+    """At server start: add the folder given, open every open project."""
     if folder:
         res = open_project({"path": folder})
         if "toast" in res:

@@ -12,7 +12,6 @@ import csv
 import fcntl
 import json
 import mimetypes
-import os
 import re
 import shutil
 import threading
@@ -54,7 +53,6 @@ CONF = conf(__name__)
 TASKS = CONF.get("task_dir", "tasks")  # folders in the project's store folder
 DOCS = CONF.get("doc_dir", "docs")
 REPO_DIR = CONF.get("repo_dir", "repos")
-OLD_DIR = ".dashboard"  # where projects kept tasks, docs, repos and AGENTS.md (or links to the store) before
 ITEM = re.compile(r"(.+)/(open|done)/[\w.-]+\.md")
 WIKI = re.compile(
     r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]"
@@ -77,6 +75,7 @@ TEXT = {
     ".html",
 }
 MAX_UPLOAD = 50 * 2**20
+SAFE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "application/octet-stream"}  # doc_file sends these as they are
 STATES = (
     "backlog",
     "todo",
@@ -279,8 +278,9 @@ def doc_file(rel: str) -> tuple[bytes, str]:
     if doc_scope(rel) is None or not (p := path(rel)).is_file():
         return b"not found", "text/plain"
     ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
-    # A page that runs here shares the dashboard's origin and could read its token: show it as text.
-    return p.read_bytes(), "text/plain" if ctype in ("text/html", "application/xhtml+xml", "text/xml") else ctype
+    # A file that runs scripts here (HTML, SVG, XML, ...) shares the dashboard's origin and could read its token: only
+    # types that cannot run scripts keep their type, the rest is shown as text.
+    return p.read_bytes(), ctype if ctype in SAFE_TYPES else "text/plain"
 
 
 def doc_upload(scope: str, name: str, b64: str) -> dict:
@@ -463,10 +463,13 @@ def item_move(rel: str) -> dict:
     p.rename(path(new))
     fixed = 0
     slug, old_in, new_in = split(rel)[0], split(rel)[1], split(new)[1]  # links in files are paths in the store folder
+    # A repo's task with the same file name (repos/<repo>/tasks/open/x.md) ends with old_in too: its links stay.
+    link = re.compile(rf"({re.escape(REPO_DIR)}/[^/\s]+/)?{re.escape(old_in)}")
     for f in home(slug).rglob("*.md"):
         text = f.read_text(errors="replace")
-        if old_in in text:
-            f.write_text(text.replace(old_in, new_in))
+        new_text = link.sub(lambda m: m[0] if m[1] else new_in, text)
+        if new_text != text:
+            f.write_text(new_text)
             fixed += 1
     where = "done" if "/done/" in new else "open"
     return toast(
@@ -645,34 +648,6 @@ def move_home(old: Path, new: Path) -> None:
         shutil.move(f, new / f.name)
 
 
-def take_old(project: str) -> None:
-    """Move what an older dashboard kept in <project>/.dashboard (tasks, docs, repos, AGENTS.md, links to the store,
-    and any other file) into the project's store folder, then drop the folder."""
-    old, to = PROJECTS[project] / OLD_DIR, home(project)
-    for name, new in (("tasks", TASKS), ("docs", DOCS), ("repos", REPO_DIR), ("AGENTS.md", "AGENTS.md")):
-        p, new = old / name, to / new
-        new.parent.mkdir(parents=True, exist_ok=True)
-        if p.is_symlink():
-            target = Path(os.readlink(p))
-            target = target if target.is_absolute() else p.parent / target
-            p.unlink()
-            if target.exists() and not new.exists() and target.resolve() != new.resolve():
-                shutil.move(target, new)
-        elif p.exists() and not new.exists():
-            shutil.move(p, new)
-        elif p.exists():
-            print(f"store: {new} exists, {p} left as it is")
-    for p in list(old.iterdir()) if old.is_dir() else ():  # the rest (boards.json, state.json, ...) as it is
-        if (to / p.name).exists() or (to / p.name).is_symlink():
-            print(f"store: {to / p.name} exists, {p} left as it is")
-        else:
-            shutil.move(p, to / p.name)
-    try:
-        old.rmdir()
-    except OSError:
-        pass
-
-
 def store_info() -> dict:
     """The store saved in Settings ("" = none), the one in the config, and each open project's folder in the store."""
     return {"store": saved_store(), "conf": core.STORE, "homes": {project: str(home(project)) for project in list(PROJECTS)}}
@@ -696,11 +671,6 @@ def save_store(q: dict) -> dict:
     except OSError as e:
         return toast("err", "Storage saved, folders not moved", str(e))
     return toast("ok", "Storage saved", "The open projects use it now; closed ones when they open next.")
-
-
-def project_open(project: str) -> None:
-    """Take over the project's old .dashboard folder."""
-    take_old(project)
 
 
 def start() -> None:

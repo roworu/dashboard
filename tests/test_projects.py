@@ -1,4 +1,3 @@
-import json
 import shutil
 import unittest
 from pathlib import Path
@@ -24,7 +23,6 @@ class Base(unittest.TestCase):
         mod = ext("x", project_open=lambda s: self.calls.append(("open", s)), project_close=lambda s: self.calls.append(("close", s)))
         for p in (
             mock.patch.object(projects, "LIST", self.dir / "projects.json"),
-            mock.patch.object(projects, "OLD", self.dir / "workspaces.json"),
             mock.patch.object(core, "STATE_FILE", self.dir / "state.json"),
             mock.patch.dict(core.PROJECTS, clear=True),
             mock.patch.object(core, "EXTS", [mod]),
@@ -44,29 +42,6 @@ class Slugs(Base):
         self.assertEqual(projects.new_slug(Path("/x/App"), []), "app")
         self.assertEqual(projects.new_slug(Path("/x/app"), ps), "app-3")
         self.assertEqual(projects.new_slug(Path("/x/My Proj"), ps), "my-proj")
-
-
-class Migrate(Base):
-    """migrate() takes over the hub's workspace list and page settings once."""
-
-    def test_from_workspaces(self) -> None:
-        projects.OLD.write_text(json.dumps({"workspaces": [{"path": self.path("a"), "port": 1}, {"path": self.path("b"), "port": 2}]}))
-        st = self.dir / "a" / ".dashboard" / "state.json"
-        st.parent.mkdir()
-        st.write_text(json.dumps({"agent": "pi", "mcp_off": ["claude"], "pr_hidden": ["o/r#1"], "side": {"3": "tasks"}}))
-        projects.migrate()
-        self.assertEqual(projects.load(), [{"path": self.path("a"), "slug": "a", "open": True}, {"path": self.path("b"), "slug": "b", "open": True}])
-        self.assertEqual(json.loads(core.STATE_FILE.read_text()), {"agent": "pi", "mcp_off": ["claude"], "pr_hidden": ["o/r#1"]})
-        projects.OLD.write_text(json.dumps({"workspaces": []}))
-        projects.migrate()  # once: the list exists now
-        self.assertEqual(len(projects.load()), 2)
-
-    def test_nothing_or_broken(self) -> None:
-        projects.migrate()
-        self.assertFalse(projects.LIST.exists())
-        projects.OLD.write_text("{")
-        projects.migrate()
-        self.assertEqual(projects.load(), [])
 
 
 class OpenClose(Base):

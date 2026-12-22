@@ -1,12 +1,11 @@
-"""Terminals: coding agent and shell tabs. Each runs in tmux (a plain PTY if tmux is missing), is shown with xterm.js,
-keeps working over restarts, and shows the agent's state (working, asks you, idle) in its tab.
+"""Terminals: coding agent and shell tabs. Each runs in tmux, is shown with xterm.js, keeps working over restarts, and
+shows the agent's state (working, asks you, idle) in its tab.
 The agents themselves (claude, pi) are extensions that define core.Agent; buttons start core.agent()."""
 
 import base64
 import fcntl
 import os
 import re
-import shutil
 import signal
 import struct
 import subprocess
@@ -36,7 +35,7 @@ from dash.core import (
 )
 
 CONF = conf(__name__)
-TERM_BUFFER = 2_000_000  # bytes of output kept per terminal (plain-PTY tabs from before tmux)
+TERM_BUFFER = 2_000_000  # bytes of output kept per tab for the pages to read
 # Tabs run inside tmux, one socket per project, so they survive any restart or crash of this server,
 # and tmux can repaint the screen when a page attaches (raw replay of a TUI stream garbles it).
 SOCKET = CONF.get("tmux_socket") or "dashboard"  # a project's socket: <SOCKET>-<project>
@@ -59,9 +58,9 @@ class Term:
     buf: bytearray = field(default_factory=bytearray)
     start: int = 0  # stream offset of buf[0]; older output was dropped
     code: int | None = None
-    # Kept only so Popen.__del__ never reaps the child behind our back; None after a reload.
+    # Kept only so Popen.__del__ never reaps the child behind our back.
     proc: subprocess.Popen | None = None
-    session: str = ""  # tmux session; empty for a plain PTY
+    session: str = ""  # tmux session
     tty: str = ""  # PTY slave path = tmux client name
     status: str = ""  # agent state read from the tmux screen: busy, ask, idle
     shells: int = 0  # tool commands the agent runs (Agent.shells); idle with shells > 0 is shown as waiting, not idle
@@ -92,6 +91,7 @@ TERMS: dict[int, Term] = {}
 IDLE_HOLD = 3.0
 STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between checks of a quiet tab
 _state = {"seq": 0}
+_kids: dict = {"at": 0.0, "map": {}}  # the last ps (status_loop): its time, and ppid -> args of its child processes
 
 
 def set_size(fd: int, rows: int, cols: int) -> None:
@@ -144,16 +144,13 @@ def tmux(project: str, *args: str) -> tuple[int, str]:
 
 def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = "", tag: str = "", project: str | None = None,
           parent: str = "", desc: str = "") -> int:
-    """Start cmd in a new tmux session of a project (default: the one cwd is in; a plain PTY if tmux is missing);
-    return the terminal id. Ids are unique over all projects. parent: the tmux session of the tab that started it."""
+    """Start cmd in a new tmux session of a project (default: the one cwd is in); return the terminal id. Ids are unique over all projects. parent: the tmux session of the tab that started it."""
     project = project if project is not None else project_of(cwd)
     if project not in PROJECTS:
         raise ValueError(f"no open project for {cwd}")
     with COND:
         _state["seq"] += 1
         tid = _state["seq"]
-    if not shutil.which("tmux"):
-        return open_pty(tid, title, cwd, cmd, agent=agent, name=name, tag=tag, project=project, born=int(time.time()), desc=desc)
     session = f"{PREFIX}{tid}"
     # The MCP server (dash/mcp.py) reads these: tab_new records this tab as the parent, report_back writes to the parent.
     env = ["-e", f"DASHBOARD_TAB={session}", "-e", f"DASHBOARD_PARENT={parent}"]
@@ -171,8 +168,6 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
 def adopt(project: str) -> None:
     """Attach to a project's tmux sessions of earlier runs (after a restart, crash or Ctrl+C). A tab keeps its session
     number as id unless a tab of another project has it."""
-    if not shutil.which("tmux"):
-        return
     code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@tag}\t#{@parent}"
                      "\t#{session_created}\t#{@active}\t#{@desc}")
     if code:
@@ -192,7 +187,7 @@ def adopt(project: str) -> None:
 
 def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", agent: str = "", name: str = "", tag: str = "",
              project: str = "", parent: str = "", born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
-    """Run cmd in a new PTY under id tid and stream its output."""
+    """Run cmd (a tmux attach client) in a new PTY under id tid and stream its output."""
     master, slave = os.openpty()
     tty = os.ttyname(slave)
     set_size(master, 40, 120)
@@ -266,6 +261,8 @@ def report(project: str, frm: str, to: str, message: str) -> dict:
     c = next((t for t in TERMS.values() if t.project == project and t.session == frm), None)
     if not p:
         return toast("err", "The tab that started this one is closed")
+    if p.status == "ask":  # the Enter below would answer its permission prompt
+        return toast("err", "The tab that started this one waits for the user's answer; report again later")
     who = f"{c.name or c.title} (tab {c.id})" if c else frm
     buf = f"dash-report-{frm}"
     # A bracketed paste keeps the lines of the report in one message; Enter then sends it (or queues it while the agent works).
@@ -292,9 +289,9 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
         if t.owner != cid:
             return {}
     if t and t.code is None:
-        if t.session and MOUSE_RE.fullmatch(data):
+        if MOUSE_RE.fullmatch(data):
             t.mouse = True
-        elif t.session and t.mouse and not REPLY_RE.fullmatch(data):
+        elif t.mouse and not REPLY_RE.fullmatch(data):
             t.mouse = False  # typing after a selection (kept on screen, see tmux.conf) leaves copy mode, so the keys reach the program
             tmux(t.project, "send-keys", "-t", t.session, "-X", "cancel")
         try:
@@ -309,8 +306,7 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
 def mark_active(t: Term) -> None:
     """Note the time of a message in or out of the tab; kept in tmux, so it survives restarts."""
     t.active = int(time.time())  # whole seconds, as tmux keeps them (session_created, @active)
-    if t.session:
-        tmux(t.project, "set-option", "-t", t.session, "@active", str(t.active))
+    tmux(t.project, "set-option", "-t", t.session, "@active", str(t.active))
     with COND:
         bump()
 
@@ -332,18 +328,8 @@ def term_resize(tid: int, cols: int, rows: int, cid: str = "") -> dict:
 def term_redraw(tid: int) -> dict:
     """Repaint a terminal for a page that just attached or showed it."""
     t = TERMS.get(tid)
-    if not t or t.code is not None:
-        return {}
-    if t.session:
+    if t and t.code is None:
         tmux(t.project, "refresh-client", "-t", t.tty)
-        return {}
-    try:  # plain PTY: a real size change makes claude redraw
-        rows, cols = struct.unpack("HHHH", fcntl.ioctl(t.master, termios.TIOCGWINSZ, bytes(8)))[:2]
-        set_size(t.master, rows, cols - 1)
-        time.sleep(0.15)
-        set_size(t.master, rows, cols)
-    except OSError:
-        pass
     return {}
 
 
@@ -352,8 +338,7 @@ def term_rename(tid: int, name: str) -> dict:
     t = TERMS.get(tid)
     if t:
         t.name = name.strip()[:80]
-        if t.session:
-            tmux(t.project, "set-option", "-t", t.session, "@name", t.name)
+        tmux(t.project, "set-option", "-t", t.session, "@name", t.name)
         with COND:
             bump()
     return {}
@@ -364,31 +349,19 @@ def term_describe(tid: int, desc: str) -> dict:
     t = TERMS.get(tid)
     if t:
         t.desc = " ".join(desc.split())[:120]
-        if t.session:
-            tmux(t.project, "set-option", "-t", t.session, "@desc", t.desc)
+        tmux(t.project, "set-option", "-t", t.session, "@desc", t.desc)
         with COND:
             bump()
     return {}
 
 
 def term_close(tid: int) -> dict:
-    """Stop a terminal's process (HUP, then KILL after 3 s) and drop its tab."""
+    """End a tab's tmux session and drop the tab."""
     with COND:
         t = TERMS.pop(tid, None)
         bump()
-    if t and t.session:
+    if t:
         tmux(t.project, "kill-session", "-t", t.session)  # the attach client then exits by itself
-    elif t and t.code is None:
-
-        def kill(sig: int) -> None:
-            if t.code is None:
-                try:
-                    os.killpg(t.pid, sig)
-                except ProcessLookupError:
-                    pass
-
-        kill(signal.SIGHUP)
-        threading.Timer(3, kill, (signal.SIGKILL,)).start()
     return {}
 
 
@@ -399,27 +372,33 @@ def status_loop() -> None:
     home = str(Path.home())
     while True:
         now = time.time()
-        due = [t for t in list(TERMS.values()) if t.session and t.code is None
+        due = [t for t in list(TERMS.values()) if t.code is None
                and (t.last_out > t.checked or now - t.checked > STATUS_EVERY)]
         if due:
-            panes, kids = {}, {}
+            panes = {}
             for project in {t.project for t in due}:
                 for line in tmux(project, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}")[1].splitlines():
                     name, cmd, path, pid = (line.split("\t") + ["", "", ""])[:4]
                     panes[(project, name)] = (cmd, "~" + path[len(home):] if path.startswith(home) else path, pid)
-            if any(AGENTS.get(t.agent) and AGENTS[t.agent].shells for t in due):  # agent tabs: pane pid = agent pid
+            # ps takes ~40 ms: once per STATUS_EVERY, not on every pass while a tab prints
+            if any(AGENTS.get(t.agent) and AGENTS[t.agent].shells for t in due) and now - _kids["at"] > STATUS_EVERY:
+                kids: dict[str, list[str]] = {}  # agent tabs: pane pid = agent pid
                 for line in subprocess.run(["ps", "-Ao", "ppid=,args="], capture_output=True, text=True, check=False).stdout.splitlines():
                     ppid, _, args = line.strip().partition(" ")
                     kids.setdefault(ppid, []).append(args)
+                _kids.update(at=now, map=kids)
         for t in due:
             t.checked = time.time()
             cmd, path, pid = panes.get((t.project, t.session), (t.cmd, t.path, ""))
             ag, st, n, sub = AGENTS.get(t.agent), "", 0, 0
             if ag and cmd in ag.commands:  # the agent is in front, not a shell or another program
-                code, screen = tmux(t.project, "capture-pane", "-p", "-t", t.session)
-                ask, busy = ag.ask and re.search(ag.ask, screen, re.MULTILINE), ag.busy and re.search(ag.busy, screen, re.MULTILINE)
-                st = "" if code else "ask" if ask else "busy" if busy else "idle"
-                n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in kids.get(pid, []))
+                code, screen = tmux(t.project, "capture-pane", "-p", "-t", t.session) if ag.busy or ag.ask or ag.subagents else (0, "")
+                if ag.state:  # it writes its own status
+                    st = ag.state(pid)
+                else:
+                    ask, busy = ag.ask and re.search(ag.ask, screen, re.MULTILINE), ag.busy and re.search(ag.busy, screen, re.MULTILINE)
+                    st = "" if code else "ask" if ask else "busy" if busy else "idle"
+                n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in _kids["map"].get(pid, []))
                 sub = len(re.findall(ag.subagents, screen, re.MULTILINE)) if ag.subagents and not code else 0
                 if st == "idle" and t.status == "busy":
                     t.idle_since = t.idle_since or t.checked
@@ -507,50 +486,27 @@ def use_agent(name: str) -> dict:
     return toast("info", f"{AGENTS[name].label} is now the agent for all AI actions")
 
 
-def save_state() -> dict:
-    """Before a self-reload (COND held): stop tmux attach clients, hand plain PTYs to the next process."""
-    state = {"seq": _state["seq"], "terms": []}
+def stop() -> None:
+    """Before a self-reload (COND held): stop the tmux attach clients, so none is left behind; the tabs live on in tmux
+    and adopt() attaches again after exec."""
     for t in TERMS.values():
-        if t.session:  # stop the attach client; adopt() attaches again after exec
-            if t.code is None:
-                try:
-                    os.kill(t.pid, signal.SIGTERM)
-                    # It can block writing to its PTY: the pump reading it waits for COND, which we hold. So no endless wait.
-                    for _ in range(20):
-                        if os.waitpid(t.pid, os.WNOHANG)[0]:
-                            break
-                        time.sleep(0.05)
-                    else:
-                        os.kill(t.pid, signal.SIGKILL)
-                        os.waitpid(t.pid, 0)
-                except (ProcessLookupError, ChildProcessError):
-                    pass
-            continue
         if t.code is None:
-            os.set_inheritable(t.master, True)
-        state["terms"].append(
-            {
-                "id": t.id, "title": t.title, "cwd": str(t.cwd), "pid": t.pid, "master": t.master, "project": t.project,
-                "start": t.start, "code": t.code, "buf": base64.b64encode(t.buf).decode(),
-            }
-        )
-    return state
-
-
-def restore_state(state: dict) -> None:
-    """Adopt the plain-PTY terminals saved by save_state() in the previous process."""
-    _state["seq"] = state["seq"]
-    for d in state["terms"]:
-        t = Term(d["id"], d["title"], Path(d["cwd"]), d["pid"], d["master"],
-                 bytearray(base64.b64decode(d["buf"])), d["start"], d["code"], project=d.get("project", ""))
-        TERMS[t.id] = t
-        if t.code is None:
-            os.set_inheritable(t.master, False)
-            threading.Thread(target=pump, args=(t,), daemon=True).start()
+            try:
+                os.kill(t.pid, signal.SIGTERM)
+                # It can block writing to its PTY: the pump reading it waits for COND, which we hold. So no endless wait.
+                for _ in range(20):
+                    if os.waitpid(t.pid, os.WNOHANG)[0]:
+                        break
+                    time.sleep(0.05)
+                else:
+                    os.kill(t.pid, signal.SIGKILL)
+                    os.waitpid(t.pid, 0)
+            except (ProcessLookupError, ChildProcessError):
+                pass
 
 
 def project_close(project: str) -> None:
-    """A project was closed: end its tabs (its tmux server and plain PTYs) and drop them."""
+    """A project was closed: end its tabs (its tmux server) and drop them."""
     tmux(project, "kill-server")
     for t in [t for t in TERMS.values() if t.project == project]:
         term_close(t.id)
@@ -564,19 +520,15 @@ def attach_line(t: Term) -> str:
 def project_open(project: str) -> None:
     """Attach to a project's tabs of earlier runs and print how to reach them without the page."""
     adopt(project)
-    tabs = sorted((t for t in TERMS.values() if t.session and t.project == project), key=lambda t: t.id)
+    tabs = sorted((t for t in TERMS.values() if t.project == project), key=lambda t: t.id)
     if tabs:
         print(f"{project} tabs, if the page fails (detach: Ctrl+b d):\n" + "\n".join(map(attach_line, tabs)), flush=True)
 
-ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
-
 
 def term_text(t: Term) -> str:
-    """What a tab shows and has scrolled past: the tmux history, or a plain tab's kept output."""
-    if t.session:
-        code, text = tmux(t.project, "capture-pane", "-p", "-J", "-S", "-", "-t", t.session)
-        return text if code == 0 else ""
-    return ANSI.sub("", bytes(t.buf).decode(errors="replace")).replace("\r", "")
+    """What a tab shows and has scrolled past: its tmux history."""
+    code, text = tmux(t.project, "capture-pane", "-p", "-J", "-S", "-", "-t", t.session)
+    return text if code == 0 else ""
 
 
 def term_search(q: str) -> dict:

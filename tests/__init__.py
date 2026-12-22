@@ -24,7 +24,7 @@ os.environ.update(
     XDG_STATE_HOME=str(HOME / ".local" / "state"),
     GIT_CONFIG_NOSYSTEM="1",
 )
-os.environ.pop("DASHBOARD_STATE", None)
+os.environ.pop("DASHBOARD_TOKEN", None)
 sys.argv = ["dashboard.py", str(WS), "0"]
 sys.path.insert(0, str(CODE))
 

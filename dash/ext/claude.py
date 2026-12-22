@@ -12,22 +12,19 @@ from pathlib import Path
 from dash.core import AGENTS, Agent, Target, ago, cached, conf, run, toast
 
 CONF = conf(__name__)
-# Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start, the "(" may start with a status text
-# ("● Working… (Running make scan-all… · 8s · …)"); a numbered menu when it asks.
-# Only line starts: the same words in output on the screen (diffs, logs) must not count.
+# Claude Code writes its status (busy, waiting, idle) and its session's title to ~/.claude/sessions/<pid>.json.
 AGENT = Agent(
     name="claude",
     label="Claude",
     # No "-n": a named session gets no ai-title, the title Claude Code makes itself (the tab's description).
     cmd=lambda title, prompt: ["claude", *CONF.get("args", [])] + ([prompt] if prompt else []),
     commands=("claude",),
-    busy=CONF.get("busy", r"^\S \S+… \("),
-    ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
     rules=("--append-system-prompt-file", "{}"),
     tools=lambda s: ["--mcp-config", json.dumps({"mcpServers": s})],  # added to the user's servers, this run only
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
-    title=lambda pid: session_title(pid),
+    title=lambda pid: session(pid).get("name") or "",  # its /rename name, else the title it made itself
+    state=lambda pid: STATES.get(session(pid).get("status"), ""),
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )
@@ -54,6 +51,16 @@ AGENT.mcp = mcp_servers
 
 # ---- agent sessions started outside any dashboard (another terminal): listed, and moved into a tab on click ----
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"  # Claude Code writes <pid>.json per running session
+STATES = {"busy": "busy", "waiting": "ask", "idle": "idle"}  # its status -> the tab's ("waiting": a permission prompt or a question)
+
+
+def session(pid: str) -> dict:
+    """The file of a running Claude Code: status, name (its title), sessionId, cwd...; {} if there is none."""
+    try:
+        d = json.loads((SESSIONS_DIR / f"{pid}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
 TMUX_DIR = Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}"
 MOVED: dict[str, tuple[str, str, tuple[str, ...]]] = {}  # sid -> (cwd, name, resume args) of a stopped session
 
@@ -262,46 +269,6 @@ def chat_target(sid: str) -> Target:
         raise ValueError(f"the chat's folder is gone: {c['cwd']}")
     name = c["name"] if c["name"] not in AGENTS else ""  # a tab started without a name is named after its agent
     return Target(Path(c["cwd"]), name or c["first"][:40] or sid[:8], args=("--resume", sid))
-
-
-_chat_files: dict[str, Path] = {}  # session id -> its chat file
-_titles: dict[Path, tuple[int, str, str]] = {}  # chat file -> (bytes read, ai-title, custom title): only new lines are read
-
-
-def chat_file(pid: str) -> Path | None:
-    """The chat file of a running Claude Code process (its ~/.claude/sessions/<pid>.json names the session)."""
-    try:
-        sid = json.loads((SESSIONS_DIR / f"{pid}.json").read_text())["sessionId"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    if sid not in _chat_files:
-        f = next(CHATS_DIR.glob(f"*/{sid}.jsonl"), None)
-        if not f:
-            return None
-        _chat_files[sid] = f
-    return _chat_files[sid]
-
-
-def session_title(pid: str) -> str:
-    """The session's title: its /rename name, else the ai-title Claude Code made; "" if none yet."""
-    f = chat_file(pid)
-    if not f:
-        return ""
-    pos, ai, custom = _titles.get(f, (0, "", ""))
-    try:
-        with f.open("rb") as fh:
-            fh.seek(pos)
-            data = fh.read()
-    except OSError:
-        return custom or ai
-    end = data.rfind(b"\n") + 1  # a line still being written is read next time
-    for raw in data[:end].splitlines():
-        if raw.startswith((b'{"type":"ai-title"', b'{"type":"custom-title"')):
-            with contextlib.suppress(ValueError):
-                d = json.loads(raw)
-                ai, custom = d.get("aiTitle") or ai, d.get("customTitle") or custom
-    _titles[f] = (pos + end, ai, custom)
-    return custom or ai
 
 
 TARGETS = {"claude-session": resume_target, "claude-chat": chat_target}

@@ -66,7 +66,7 @@ class Dash:
             "XDG_STATE_HOME": str(self.home / ".local" / "state"),
             "PATH": f"{BIN}:{os.environ['PATH']}",
         }
-        env.pop("DASHBOARD_STATE", None)
+        env.pop("DASHBOARD_TOKEN", None)
         env.pop("TMUX", None)
         self.log = open(self.root / "server.log", "w")  # noqa: SIM115 (open while it runs)
         cmd = (

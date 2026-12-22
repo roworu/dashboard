@@ -382,22 +382,22 @@ class HostArgs(Base):
 
     def test_all(self) -> None:
         h = self.home.resolve()
-        self.assertEqual(vscode.host_args("docker", self.su), [
+        self.assertEqual(vscode.host_args("docker", self.su), ([
             "-v", f"{self.sock}:/ssh-agent", "-e", "SSH_AUTH_SOCK=/ssh-agent",
             "-v", f"{h}/.ssh/known_hosts:/etc/ssh/ssh_known_hosts:ro",
             "-v", f"{h}/.gitconfig:/etc/dashboard-git/gitconfig:ro",
             "-v", f"{h}/.config/git:/etc/dashboard-git/xdg:ro",
-        ])
+        ], {}))
 
     def test_missing_files_and_agent(self) -> None:
         shutil.rmtree(self.home)
-        self.assertEqual(vscode.host_args("docker", self.su), [])
+        self.assertEqual(vscode.host_args("docker", self.su), ([], {}))
         with mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(vscode.agent_sock("docker"), "")
 
     def test_switched_off(self) -> None:
         self.su = dict(ssh_agent=False, known_hosts=False, gitconfig=False, gh_token=False)
-        self.assertEqual(vscode.host_args("podman", self.su), [])
+        self.assertEqual(vscode.host_args("podman", self.su), ([], {}))
 
     def test_macos(self) -> None:
         with mock.patch.object(vscode.sys, "platform", "darwin"):
@@ -410,10 +410,11 @@ class HostArgs(Base):
             mock.patch("shutil.which", return_value="/x"),
             mock.patch.object(vscode, "run", return_value=(0, "gho_abc")) as r,
         ):
-            self.assertEqual(vscode.host_args("docker", self.su), ["-e", "GH_TOKEN=gho_abc"])
+            # the token goes in the env of the run command, not in its args (ps, docker inspect)
+            self.assertEqual(vscode.host_args("docker", self.su), (["-e", "GH_TOKEN"], {"GH_TOKEN": "gho_abc"}))
             r.assert_called_once_with(["gh", "auth", "token"], timeout=10)
             r.return_value = (1, "not logged in")
-            self.assertEqual(vscode.host_args("docker", self.su), [])
+            self.assertEqual(vscode.host_args("docker", self.su), ([], {}))
 
 
 class Setup(Base):

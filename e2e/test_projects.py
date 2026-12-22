@@ -3,19 +3,14 @@
 import json
 import subprocess
 
-from e2e import PICK, expect, write
+from e2e import PICK, expect
 from e2e.own import Dash, OwnPageTest
-
-
-def old_list(d: Dash) -> None:
-    """The hub's list of an earlier version: taken over as open projects on the first start."""
-    write(d.home / ".config" / "dashboard" / "workspaces.json", json.dumps({"workspaces": [{"path": str(d.ws), "port": 1}]}))
 
 
 class ProjectsTest(OwnPageTest):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.dash = Dash("projects", setup=old_list)
+        cls.dash = Dash("projects")
         cls.other = cls.dash.root / "other"
         cls.other.mkdir(parents=True, exist_ok=True)
 
@@ -34,8 +29,8 @@ class ProjectsTest(OwnPageTest):
         expect(self.proj("other")).to_be_visible()
         self.addCleanup(lambda: self.post("/projects/remove", {"slug": "other"}))
 
-    def test_migrated(self) -> None:
-        """The old workspace list became the project list; the column scrolls."""
+    def test_listed(self) -> None:
+        """The folder given at start is in the project list; the column scrolls."""
         expect(self.proj("ws").locator(".pn")).to_have_text("ws")
         self.assertEqual(self.page.evaluate("getComputedStyle($('#tabs')).overflowY"), "auto")
         lst = json.loads((self.dash.home / ".config" / "dashboard" / "projects.json").read_text())["projects"]

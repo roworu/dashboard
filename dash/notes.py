@@ -209,7 +209,7 @@ def check_page(
         if not link.endswith(".md") and norm(link.split("/")[-1]) not in names:
             out.append((f"broken link: [[{link}]]", False))
     stem = Path(d["name"]).stem
-    if stem != "home" and stem not in homes.get(d["scope"], set()):
+    if stem != "home" and norm(stem) not in homes.get(d["scope"], set()):
         out.append(("not linked from home", fix))
         if fix:
             link_home(d["scope"], stem, d["summary"])
@@ -253,7 +253,7 @@ def check(fix: bool = False) -> str:
         out += report(rel(p), check_task(p, fix) + ids.get(p, []))
     pages = [d for d in work.docs_json() if d["ext"] == ".md"]
     names = {norm(Path(d["name"]).name) for d in pages} | {norm(d["title"]) for d in pages if d["title"]}
-    homes = {d["scope"]: set(d["links"]) for d in pages if d["name"] == "home.md"}
+    homes = {d["scope"]: {norm(l.split("/")[-1]) for l in d["links"]} for d in pages if d["name"] == "home.md"}
     for d in pages:
         out += report(d["path"], check_page(d, names, homes, fix))
     return "\n".join(out) or "ok"

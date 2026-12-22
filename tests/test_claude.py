@@ -34,16 +34,6 @@ class AgentDef(unittest.TestCase):
 
         a = claude.AGENT
         self.assertTrue(
-            re.search(a.busy, "✻ Working… (19s · ↓ 1.2k tokens)", re.MULTILINE)
-        )
-        self.assertFalse(re.search(a.busy, '  34 +  echo "✻ Thinking… (1s · esc to interrupt)"', re.MULTILINE))
-        self.assertFalse(re.search(a.ask, '  35 +  echo "Do you want to proceed?"', re.MULTILINE))
-        self.assertTrue(
-            re.search(a.ask, "Do you want to make this edit?", re.MULTILINE)
-        )
-        self.assertTrue(re.search(a.ask, "x\n ❯ 1. Yes", re.MULTILINE))
-        self.assertFalse(re.search(a.ask, "> 1. no", re.MULTILINE))
-        self.assertTrue(
             re.search(a.shells, "bash -c source /home/u/.claude/shell-snapshots/a.sh")
         )
 
@@ -126,39 +116,25 @@ class Helpers(unittest.TestCase):
             self.assertEqual(claude.dash_panes(), {200, 201})
 
 
-class Titles(unittest.TestCase):
-    """session_title: a tab's chat file found by the agent's pid."""
+class Session(unittest.TestCase):
+    """The tab's status and title from the agent's ~/.claude/sessions/<pid>.json."""
 
     def setUp(self) -> None:
-        root = HOME / "titles"
-        self.addCleanup(shutil.rmtree, root, True)
-        (root / "sessions").mkdir(parents=True)
-        (root / "projects" / "-w").mkdir(parents=True)
-        (root / "sessions" / "7.json").write_text(json.dumps({"pid": 7, "sessionId": "s1"}))
-        self.chat = root / "projects" / "-w" / "s1.jsonl"
-        for k, v in (("SESSIONS_DIR", root / "sessions"), ("CHATS_DIR", root / "projects"), ("_chat_files", {}), ("_titles", {})):
-            p = mock.patch.object(claude, k, v)
-            p.start()
-            self.addCleanup(p.stop)
+        self.dir = HOME / "sessions-test"
+        self.dir.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        p = mock.patch.object(claude, "SESSIONS_DIR", self.dir)
+        p.start()
+        self.addCleanup(p.stop)
 
-    def lines(self, *ds: dict, end: str = "\n") -> None:
-        with self.chat.open("a") as f:
-            f.write("\n".join(json.dumps(d, separators=(",", ":")) for d in ds) + end)
-
-    def test_title(self) -> None:
-        self.assertEqual(claude.session_title("8"), "")  # no session file
-        self.assertEqual(claude.session_title("7"), "")  # no chat file yet
-        self.lines({"type": "user", "message": {"content": "hi"}, "cwd": "/w"})
-        self.assertEqual(claude.session_title("7"), "")
-        self.lines({"type": "ai-title", "aiTitle": "Fix the bar"})
-        self.assertEqual(claude.session_title("7"), "Fix the bar")
-        self.lines({"type": "custom-title", "customTitle": "mine"}, end="")  # a line still being written
-        self.assertEqual(claude.session_title("7"), "Fix the bar")
-        with self.chat.open("a") as f:
-            f.write("\n")  # the line ends
-        self.assertEqual(claude.session_title("7"), "mine")  # a /rename wins
-        self.lines({"type": "ai-title", "aiTitle": "Other"})
-        self.assertEqual(claude.session_title("7"), "mine")
+    def test_state_and_title(self) -> None:
+        a = claude.AGENT
+        self.assertEqual((a.state("7"), a.title("7")), ("", ""))  # no file
+        (self.dir / "7.json").write_text("{")
+        self.assertEqual((a.state("7"), a.title("7")), ("", ""))  # half written
+        for status, st in (("busy", "busy"), ("waiting", "ask"), ("idle", "idle"), ("new", "")):
+            (self.dir / "7.json").write_text(json.dumps({"pid": 7, "status": status, "name": "Fix the bar"}))
+            self.assertEqual((a.state("7"), a.title("7")), (st, "Fix the bar"))
 
 
 class Outside(unittest.TestCase):

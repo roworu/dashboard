@@ -37,7 +37,7 @@ if command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version
 else
   bad "python 3.11+ is needed (tomllib)"
 fi
-command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || warn "tmux missing: tabs end when the server restarts"
+command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || bad "tmux is needed: every tab runs in it"
 agents=0
 for a in claude pi; do
   if command -v "$a" >/dev/null; then ok "agent $a"; agents=$((agents + 1)); else warn "agent $a not installed"; fi

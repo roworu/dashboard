@@ -112,16 +112,14 @@ class Helpers(Base):
 
 
 class Search(Base):
-    """term_search finds the tabs whose text has every word: tmux history, or a plain tab's output without escapes."""
+    """term_search finds the tabs whose tmux history has every word."""
 
     def test_search(self) -> None:
         a = self.add(session="tab-1", project="")
-        b = self.add()
-        b.buf = bytearray(b"\x1b[31mred Fox\x1b[0m here\r\nother\r\n")
         gone = self.add(session="tab-3", project="")
         hist = {"tab-1": (0, "the quick fox\nlazy dog\nfox jumps"), "tab-3": (1, "can't find session: fox")}
         with mock.patch.object(tm, "tmux", side_effect=lambda pr, *a: hist[a[-1]]) as run:
-            self.assertEqual(tm.term_search("FOX"), {"hits": [{"id": a.id, "line": "fox jumps", "n": 2}, {"id": b.id, "line": "red Fox here", "n": 1}]})
+            self.assertEqual(tm.term_search("FOX"), {"hits": [{"id": a.id, "line": "fox jumps", "n": 2}]})
             self.assertIn("-S", run.call_args[0])
             self.assertEqual(tm.term_search("quick dog"), {"hits": [{"id": a.id, "line": "", "n": 0}]})  # words on different lines
             self.assertEqual(tm.term_search(" "), {"hits": []})
@@ -163,19 +161,6 @@ class Pump(Base):
 class Spawn(Base):
     """spawn, open_pty, adopt and start."""
 
-    def test_no_tmux(self) -> None:
-        with (
-            mock.patch.object(tm.shutil, "which", return_value=None),
-            mock.patch.object(tm, "open_pty", return_value=7) as op,
-        ):
-            with mock.patch.object(tm.time, "time", return_value=5.0):
-                self.assertEqual(tm.spawn("x", WS, ["bash"], "claude", "n", "x:h", desc="d"), 7)
-        tid = op.call_args[0][0]
-        self.assertEqual(
-            op.call_args,
-            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h", project="", born=5.0, desc="d"),
-        )
-
     def test_tmux(self) -> None:
         def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project="", parent="", **_):
             tm.TERMS[tid] = term(
@@ -184,7 +169,6 @@ class Spawn(Base):
             return tid
 
         with (
-            mock.patch.object(tm.shutil, "which", return_value="/usr/bin/tmux"),
             mock.patch.object(tm, "tmux", return_value=(0, "")) as tx,
             mock.patch.object(tm, "open_pty", side_effect=fake_open),
             mock.patch("builtins.print"),
@@ -202,7 +186,6 @@ class Spawn(Base):
 
     def test_tmux_fails(self) -> None:
         with (
-            mock.patch.object(tm.shutil, "which", return_value="/usr/bin/tmux"),
             mock.patch.object(tm, "tmux", return_value=(1, "boom")),
             self.assertRaisesRegex(RuntimeError, "tmux: boom"),
         ):
@@ -214,8 +197,9 @@ class Spawn(Base):
 
     def test_seq_grows(self) -> None:
         with (
-            mock.patch.object(tm.shutil, "which", return_value=None),
-            mock.patch.object(tm, "open_pty", side_effect=lambda tid, *a, **k: tid),
+            mock.patch.object(tm, "tmux", return_value=(0, "")),
+            mock.patch.object(tm, "open_pty", side_effect=lambda tid, *a, **k: tm.TERMS.setdefault(tid, term(tid, session=f"tab-{tid}")) and tid),
+            mock.patch("builtins.print"),
         ):
             a, b = tm.spawn("a", WS, ["x"]), tm.spawn("b", WS, ["x"])
         self.assertEqual(b, a + 1)
@@ -239,17 +223,8 @@ class Spawn(Base):
         th.return_value.start.assert_called_once()
         self.assertEqual(th.call_args.kwargs["args"], (t,))
 
-    def test_adopt_no_tmux(self) -> None:
-        with (
-            mock.patch.object(tm.shutil, "which", return_value=None),
-            mock.patch.object(tm, "tmux") as tx,
-        ):
-            tm.adopt("")
-        tx.assert_not_called()
-
     def test_adopt_no_server(self) -> None:
         with (
-            mock.patch.object(tm.shutil, "which", return_value="tmux"),
             mock.patch.object(tm, "tmux", return_value=(1, "no server")),
             mock.patch.object(tm, "open_pty") as op,
         ):
@@ -268,7 +243,6 @@ class Spawn(Base):
             "other\tx\t/q\tclaude\t\t"  # not ours
         )
         with (
-            mock.patch.object(tm.shutil, "which", return_value="tmux"),
             mock.patch.object(tm, "tmux", return_value=(0, out)),
             mock.patch.object(tm, "open_pty") as op,
         ):
@@ -301,7 +275,6 @@ class Spawn(Base):
         self.add(tid=3, session="tab-3", project="other")
         tm._state["seq"] = 3
         with (
-            mock.patch.object(tm.shutil, "which", return_value="tmux"),
             mock.patch.object(tm, "tmux", return_value=(0, "tab-3\tx\t/w\t-\t\t\ntab-1\ty\t/w\t-\t\t\n")),
             mock.patch.object(tm, "open_pty") as op,
         ):
@@ -312,7 +285,6 @@ class Spawn(Base):
 
     def test_start(self) -> None:
         self.add(tid=2, session="tab-2")
-        self.add(tid=1)  # plain PTY: not printed
         self.add(tid=3, session="tab-3", project="other")  # another project: not printed
         with mock.patch.object(tm, "adopt") as ad, mock.patch("builtins.print") as pr:
             tm.project_open("")
@@ -595,35 +567,12 @@ class Input(Base):
             tm.term_redraw(t.id)
         tx.assert_called_once_with("", "refresh-client", "-t", "/dev/pts/9")
 
-    def test_redraw_pty(self) -> None:
-        m, s = os.openpty()
-        self.fds += [m, s]
-        t = self.add()
-        t.master = m
-        tm.set_size(m, 40, 120)
-        sizes = []
-        real = tm.set_size
-        with (
-            mock.patch.object(tm.time, "sleep"),
-            mock.patch.object(
-                tm,
-                "set_size",
-                side_effect=lambda fd, r, c: sizes.append((r, c)) or real(fd, r, c),
-            ),
-        ):
-            tm.term_redraw(t.id)
-        self.assertEqual(sizes, [(40, 119), (40, 120)])
-
     def test_redraw_skip(self) -> None:
         t = self.add(code=0)
         with mock.patch.object(tm, "tmux") as tx:
             self.assertEqual(tm.term_redraw(t.id), {})
             self.assertEqual(tm.term_redraw(99), {})
         tx.assert_not_called()
-
-    def test_redraw_error(self) -> None:
-        t = self.add()  # a pipe is not a tty: ioctl fails
-        self.assertEqual(tm.term_redraw(t.id), {})
 
     def test_rename(self) -> None:
         t = self.add(session="tab-1")
@@ -650,12 +599,9 @@ class Input(Base):
         self.assertEqual(t.desc, ("fix the " + "x" * 200)[:120])
         tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@desc", t.desc)
 
-    def test_rename_plain(self) -> None:
-        t = self.add()
+    def test_rename_unknown(self) -> None:
         with mock.patch.object(tm, "tmux") as tx:
-            tm.term_rename(t.id, "x")
             tm.term_rename(99, "y")
-        self.assertEqual(t.name, "x")
         tx.assert_not_called()
 
     def test_close_tmux(self) -> None:
@@ -666,31 +612,12 @@ class Input(Base):
         tx.assert_called_once_with("", "kill-session", "-t", "tab-1")
         os.close(t.master), os.close(t.wfd)
 
-    def test_close_pty(self) -> None:
-        t = self.add()
-        with (
-            mock.patch.object(tm.os, "killpg") as kp,
-            mock.patch.object(tm.threading, "Timer") as tmr,
-        ):
-            tm.term_close(t.id)
-        kp.assert_called_once_with(t.pid, signal.SIGHUP)
-        delay, fn, args = tmr.call_args[0]
-        self.assertEqual((delay, args), (3, (signal.SIGKILL,)))
-        with mock.patch.object(tm.os, "killpg", side_effect=ProcessLookupError) as kp:
-            fn(*args)  # the later KILL; the process is gone: no error
-        kp.assert_called_once_with(t.pid, signal.SIGKILL)
-        t.code = 0
-        with mock.patch.object(tm.os, "killpg") as kp:
-            fn(*args)  # exited by then: no kill
-        kp.assert_not_called()
-        os.close(t.master), os.close(t.wfd)
-
     def test_close_unknown(self) -> None:
         self.assertEqual(tm.term_close(99), {})
 
 
 class Status(Base):
-    """status_loop reads the tmux screen into busy / ask / idle."""
+    """status_loop reads busy / ask / idle from the agent's status file (claude) or its tmux screen (pi)."""
 
     def run_once(
         self,
@@ -700,6 +627,7 @@ class Status(Base):
         ps: str = "",
         code: int = 0,
         sleeps: int = 1,
+        state: str = "idle",
     ) -> None:
         def tmux(project, *a):
             if a[0] == "list-panes":
@@ -721,6 +649,8 @@ class Status(Base):
                 return_value=subprocess.CompletedProcess([], 0, ps, ""),
             ),
             mock.patch.object(tm.time, "sleep", side_effect=sleep),
+            mock.patch.dict(tm._kids, {"at": 0.0, "map": {}}),
+            mock.patch.object(tm.AGENTS["claude"], "state", return_value=state),
             self.assertRaises(StopIteration),
         ):
             tm.status_loop()
@@ -731,12 +661,12 @@ class Status(Base):
 
     def test_ask(self) -> None:
         t = self.tab()
-        self.run_once("Do you want to proceed?\n esc to interrupt")
+        self.run_once("", state="ask")
         self.assertEqual((t.status, t.cmd, t.path), ("ask", "claude", "~/w"))
 
     def test_busy(self) -> None:
         t = self.tab()
-        self.run_once("✻ Thinking… (12s · esc to interrupt)")
+        self.run_once("", state="busy")
         self.assertEqual(t.status, "busy")
 
     def test_idle(self) -> None:
@@ -772,17 +702,26 @@ class Status(Base):
 
     def test_busy_resets_hold(self) -> None:
         t = self.tab(status="busy", idle_since=5.0)
-        self.run_once("✻ Thinking… (1s)")
+        self.run_once("", state="busy")
         self.assertEqual(t.idle_since, 0.0)
 
-    def test_capture_fails(self) -> None:
+    def test_no_status_file(self) -> None:
         t = self.tab(status="busy")
-        self.run_once("✻ Thinking… (1s)", code=1)
+        self.run_once("", state="")
+        self.assertEqual(t.status, "")
+
+    def test_pi_screen(self) -> None:
+        """pi writes no status: its screen says busy, and a failed capture says nothing."""
+        t = self.add(tid=1, session="tab-1", agent="pi", last_out=1.0)
+        self.run_once("x\n── ⠋ Working ────", cmd="pi")
+        self.assertEqual(t.status, "busy")
+        t.last_out = t.checked + 1
+        self.run_once("x\n── ⠋ Working ────", cmd="pi", code=1)
         self.assertEqual(t.status, "")
 
     def test_shell_in_front(self) -> None:
         t = self.tab(status="busy")
-        self.run_once("✻ Thinking… (1s)", cmd="zsh")
+        self.run_once("", cmd="zsh", state="busy")
         self.assertEqual((t.status, t.cmd), ("", "zsh"))
 
     def test_path_outside_home(self) -> None:
@@ -806,6 +745,29 @@ class Status(Base):
         self.run_once("> ", ps=ps)
         self.assertEqual(t.shells, 2)
 
+    def test_ps_once_per_status_every(self) -> None:
+        """While a tab prints, every pass is due, but ps runs once per STATUS_EVERY."""
+        import time
+
+        t = self.tab()
+
+        def sleep(_):
+            if r.call_count and sleep.n:
+                raise StopIteration
+            sleep.n = 1
+            t.last_out = time.time() + 1  # new output: due again
+
+        sleep.n = 0
+        with (
+            mock.patch.object(tm, "tmux", return_value=(0, "")),
+            mock.patch.object(tm.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as r,
+            mock.patch.object(tm.time, "sleep", side_effect=sleep),
+            mock.patch.dict(tm._kids, {"at": 0.0, "map": {}}),
+            self.assertRaises(StopIteration),
+        ):
+            tm.status_loop()
+        self.assertEqual(r.call_count, 1)
+
     def test_not_due(self) -> None:
         import time
 
@@ -813,8 +775,8 @@ class Status(Base):
         self.run_once("")
         self.assertEqual(t.status, "x")
 
-    def test_skips_plain_and_exited(self) -> None:
-        a = self.add(tid=1, last_out=1.0)  # no session
+    def test_skips_shell_and_exited(self) -> None:
+        a = self.add(tid=1, session="tab-1", last_out=1.0)  # no agent
         b = self.add(tid=2, session="tab-2", code=0, last_out=1.0)
         self.run_once("✻ Thinking… (1s)")
         self.assertEqual((a.status, b.status), ("", ""))
@@ -829,28 +791,17 @@ class Status(Base):
         c, p = core.AGENTS["claude"], core.AGENTS["pi"]
         import re
 
-        self.assertTrue(
-            re.search(c.busy, "· Pondering… (3s · ↓ 1k tokens)", re.MULTILINE)
-        )
-        self.assertTrue(re.search(c.ask, "  ❯ 1. Yes", re.MULTILINE))
-        self.assertFalse(re.search(c.busy, "> type here", re.MULTILINE))
+        self.assertEqual((c.busy, c.ask), ("", ""))  # it writes its own status
         self.assertTrue(re.search(p.busy, "x\n── ⠋ Working ────", re.MULTILINE))
         self.assertFalse(re.search(p.busy, "──────────\n/tmp/proj", re.MULTILINE))
         self.assertEqual(p.ask, "")
         self.assertEqual(p.commands, ("node", "pi"))
 
-    def test_claude_regexes_line_start(self) -> None:
+    def test_claude_subagents_line_start(self) -> None:
         import re
 
         c = core.AGENTS["claude"]
         on = lambda rx, s: bool(re.search(rx, s, re.MULTILINE))
-        self.assertTrue(on(c.busy, "out\n✻ Thinking… (1s)"))
-        self.assertFalse(
-            on(c.busy, "log: ✻ Thinking… (1s)")
-        )  # the same words in output do not count
-        self.assertTrue(on(c.ask, "  Do you want to proceed?"))
-        self.assertTrue(on(c.ask, "❯ 2. No"))
-        self.assertFalse(on(c.ask, "diff: Do you want to"))
         self.assertTrue(on(c.subagents, "  ◯ general-purpose  Sleep test agent"))
         self.assertTrue(on(c.subagents, "❯ ● Explore  find files"))
         self.assertFalse(on(c.subagents, "  ● main"))
@@ -884,6 +835,23 @@ class Status(Base):
             self.run_once("  ◯ general-purpose  one", cmd="pi")
         ps.assert_not_called()  # no ps scan without an agent that counts shells
         self.assertEqual((t.status, t.shells, t.subagents), ("idle", 0, 0))
+
+
+class Report(Base):
+    """report() pastes a child tab's report into its parent agent tab and presses Enter."""
+
+    def test_delivered(self) -> None:
+        self.add(tid=1, session="tab-1", project="p", status="idle")
+        with mock.patch.object(tm, "tmux", return_value=(0, "")) as t, mock.patch.object(tm.time, "sleep"):
+            self.assertEqual(tm.report("p", "tab-2", "tab-1", "done")["toast"]["kind"], "info")
+        self.assertEqual(t.call_args_list[-1].args, ("p", "send-keys", "-t", "tab-1", "Enter"))
+
+    def test_parent_asks(self) -> None:
+        """A parent at a permission prompt gets nothing: the Enter would answer the prompt."""
+        self.add(tid=1, session="tab-1", project="p", status="ask")
+        with mock.patch.object(tm, "tmux", return_value=(0, "")) as t:
+            self.assertEqual(tm.report("p", "tab-2", "tab-1", "done")["toast"]["kind"], "err")
+        t.assert_not_called()
 
 
 class Events(Base):
@@ -979,128 +947,48 @@ class Events(Base):
 
 
 class State(Base):
-    """save_state / restore_state across a self-reload, and shutdown."""
+    """stop() before a self-reload, and closing a project."""
 
-    def test_save(self) -> None:
-        tm._state["seq"] = 7
-        a = self.add(tid=1, session="tab-1")  # attach client: stopped, not saved
-        b = self.add(tid=2, start=4)
-        b.buf += b"out"
-        c = self.add(tid=3, code=0)
+    def test_stop(self) -> None:
+        a = self.add(tid=1, session="tab-1")
+        self.add(tid=2, session="tab-2", code=0)  # exited: left alone
         with (
             mock.patch.object(tm.os, "kill") as kill,
             mock.patch.object(tm.os, "waitpid", return_value=(a.pid, 0)),
         ):
-            s = tm.save_state()
+            tm.stop()
         kill.assert_called_once_with(a.pid, signal.SIGTERM)
-        self.assertEqual(s["seq"], 7)
-        self.assertEqual([d["id"] for d in s["terms"]], [2, 3])
-        d = s["terms"][0]
-        self.assertEqual(
-            (d["pid"], d["master"], d["start"], d["code"], base64.b64decode(d["buf"])),
-            (b.pid, b.master, 4, None, b"out"),
-        )
-        self.assertTrue(os.get_inheritable(b.master))
-        self.assertFalse(os.get_inheritable(c.master))
 
-    def test_save_kill_hard(self) -> None:
+    def test_stop_kill_hard(self) -> None:
         a = self.add(tid=1, session="tab-1")
         with (
             mock.patch.object(tm.os, "kill") as kill,
             mock.patch.object(tm.os, "waitpid", return_value=(0, 0)) as wp,
             mock.patch.object(tm.time, "sleep"),
         ):
-            tm.save_state()
+            tm.stop()
         self.assertEqual(
             kill.call_args_list,
             [mock.call(a.pid, signal.SIGTERM), mock.call(a.pid, signal.SIGKILL)],
         )
         self.assertEqual(wp.call_args, mock.call(a.pid, 0))
 
-    def test_save_gone(self) -> None:
+    def test_stop_gone(self) -> None:
         self.add(tid=1, session="tab-1")
-        self.add(tid=2, session="tab-2", code=0)  # exited: left alone
         with mock.patch.object(tm.os, "kill", side_effect=ProcessLookupError) as kill:
-            self.assertEqual(tm.save_state()["terms"], [])
+            tm.stop()
         kill.assert_called_once()
-
-    def test_restore(self) -> None:
-        r1, w1 = os.pipe()
-        r2, w2 = os.pipe()
-        self.fds += [w1, w2]
-        os.set_inheritable(r1, True)
-        state = {
-            "seq": 9,
-            "terms": [
-                {
-                    "id": 4,
-                    "title": "a",
-                    "cwd": str(WS),
-                    "pid": 1,
-                    "master": r1,
-                    "start": 3,
-                    "code": None,
-                    "buf": base64.b64encode(b"hi").decode(),
-                },
-                {
-                    "id": 5,
-                    "title": "b",
-                    "cwd": "/x",
-                    "pid": 2,
-                    "master": r2,
-                    "start": 0,
-                    "code": 1,
-                    "buf": "",
-                },
-            ],
-        }
-        with mock.patch.object(tm.threading, "Thread") as th:
-            tm.restore_state(state)
-        self.assertEqual(tm._state["seq"], 9)
-        t = tm.TERMS[4]
-        self.assertEqual(
-            (t.title, t.cwd, bytes(t.buf), t.start, t.code), ("a", WS, b"hi", 3, None)
-        )
-        self.assertFalse(os.get_inheritable(r1))
-        self.assertEqual(th.call_count, 1)  # only the running one is pumped
-        self.assertEqual(tm.TERMS[5].code, 1)
-
-    def test_roundtrip(self) -> None:
-        b = self.add(tid=2)
-        b.buf += b"abc"
-        s = tm.save_state()
-        tm.TERMS.clear()
-        with mock.patch.object(tm.threading, "Thread"):
-            tm.restore_state(s)
-        self.assertEqual(bytes(tm.TERMS[2].buf), b"abc")
-        tm.TERMS[2].wfd = b.wfd
 
     def test_project_close(self) -> None:
         """Closing a project kills its tmux server and drops only its tabs."""
-        self.add(tid=1, pid=11)
         self.add(tid=2, pid=12, session="tab-2")
         other = self.add(tid=3, pid=13, session="tab-3", project="other")
-        with (
-            mock.patch.object(tm, "tmux") as tx,
-            mock.patch.object(tm.os, "killpg") as kp,
-            mock.patch.object(tm.threading, "Timer"),
-        ):
+        with mock.patch.object(tm, "tmux") as tx:
             tm.project_close("")
         self.assertEqual(tx.call_args_list[0], mock.call("", "kill-server"))
         self.assertNotIn(mock.call("other", "kill-server"), tx.call_args_list)
-        kp.assert_called_once_with(11, signal.SIGHUP)
         self.assertEqual(list(tm.TERMS), [3])
         self.assertIs(tm.TERMS[3], other)
-
-    def test_project_close_gone(self) -> None:
-        self.add(tid=1)
-        with (
-            mock.patch.object(tm, "tmux"),
-            mock.patch.object(tm.os, "killpg", side_effect=ProcessLookupError),
-            mock.patch.object(tm.threading, "Timer"),
-        ):
-            tm.project_close("")
-        self.assertEqual(tm.TERMS, {})
 
 
 class Routes(Base):
