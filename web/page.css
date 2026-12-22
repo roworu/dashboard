@@ -62,9 +62,9 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
-#tabs .tname>*{overflow:hidden;text-overflow:ellipsis}
+#tabs .tname>*{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 #tabs .tdesc{font-size:11px;font-weight:400;color:var(--muted);line-height:1.25}
-#tabs a.tab:has(.tdesc){height:auto;min-height:30px;padding-top:4px;padding-bottom:4px}
+#tabs a.tab:has(.tname){height:auto;min-height:30px;padding-top:4px;padding-bottom:4px}
 #tabs .tre{padding:3px;border-radius:var(--r);display:none;color:var(--muted)}#tabs .tre .ic{margin:0;width:12px;height:12px}
 #tabs a.tab:hover .tre,#tabs .tre.spin{display:flex}#tabs .tre:hover{background:var(--active);color:var(--text)}
 #tabs .tre.spin .ic{animation:tspin 1s linear infinite}@keyframes tspin{to{transform:rotate(360deg)}}
