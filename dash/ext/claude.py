@@ -12,14 +12,15 @@ from pathlib import Path
 from dash.core import AGENTS, Agent, Target, ago, cached, conf, run, toast
 
 CONF = conf(__name__)
-# Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start; a numbered menu when it asks.
+# Screen while busy: "● Working… (19s · ↓ 1.2k tokens)" at a line start, the "(" may start with a status text
+# ("● Working… (Running make scan-all… · 8s · …)"); a numbered menu when it asks.
 # Only line starts: the same words in output on the screen (diffs, logs) must not count.
 AGENT = Agent(
     name="claude",
     label="Claude",
     cmd=lambda title, prompt: ["claude", *CONF.get("args", []), "-n", title] + ([prompt] if prompt else []),
     commands=("claude",),
-    busy=CONF.get("busy", r"^\S \S+… \(\d"),
+    busy=CONF.get("busy", r"^\S \S+… \("),
     ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
     rules=("--append-system-prompt-file", "{}"),
     tools=lambda s: ["--mcp-config", json.dumps({"mcpServers": s})],  # added to the user's servers, this run only
