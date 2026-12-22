@@ -92,6 +92,7 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 body.sizing{cursor:col-resize;user-select:none}body.sizing iframe,body.sizing .xterm{pointer-events:none}
 .tdot{flex:none;display:flex;padding:3px;border-radius:5px;margin-right:4px}.tdot .ic,body.notabs #tabs a.tab .tdot .ic{margin:0;width:18px;height:18px}  /* a tab's icon; its animation is the status */
 .tdot.busy{background:#f59e0b80}.tdot.ask{background:#3b82f680}.tdot.done{opacity:.4}  /* the favicon's colors */
+.tdot:is(.busy,.ask) .ic{filter:drop-shadow(0 0 .6px var(--text))}  /* a thin outline: the icon shows on the color */
 .tdot.busy .ic{animation:tspin 1.2s linear infinite}.tdot.ask .ic{animation:tpulse 1s ease-in-out infinite}
 @keyframes tspin{to{transform:rotate(360deg)}}@keyframes tpulse{50%{transform:scale(.7);opacity:.5}}
 
