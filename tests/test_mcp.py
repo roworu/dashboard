@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -89,6 +90,31 @@ class Serve(unittest.TestCase):
     def test_serve(self) -> None:
         lines = '{"id": 1, "method": "ping"}\nnot json\n[1]\n{"method": "notifications/initialized"}\n'
         out = io.StringIO()
-        with mock.patch.object(mcp.sys, "stdin", io.StringIO(lines)), mock.patch.object(mcp.sys, "stdout", out):
+        with self.stdin(lines) as stdin, mock.patch.object(mcp.sys, "stdin", stdin), mock.patch.object(mcp.sys, "stdout", out):
             mcp.serve()
         self.assertEqual([json.loads(l) for l in out.getvalue().splitlines()], [{"jsonrpc": "2.0", "id": 1, "result": {}}])
+
+    def stdin(self, text: str, close: bool = True) -> io.TextIOWrapper:
+        """A pipe with text in it, as stdin (serve reads its fd)."""
+        r, w = os.pipe()
+        os.write(w, text.encode())
+        if close:
+            os.close(w)
+        else:
+            self.addCleanup(os.close, w)
+        return os.fdopen(r)
+
+    def test_restart(self) -> None:
+        """Idle with new code that loads: exec itself; new code that does not load: keep running."""
+        with (
+            self.stdin("", close=False) as stdin,
+            mock.patch.object(mcp.sys, "stdin", stdin),
+            mock.patch.object(mcp, "RESTART_EVERY", 0),
+            mock.patch.object(mcp.core, "build", side_effect=["1", "2", "2", "3", "3"]),
+            mock.patch.object(mcp.core, "run", side_effect=[(1, "broken"), (0, "")]) as run,
+            mock.patch.object(mcp.os, "execv", side_effect=SystemExit) as ex,
+            self.assertRaises(SystemExit),
+        ):
+            mcp.serve()
+        self.assertEqual(run.call_count, 2)
+        ex.assert_called_once()
