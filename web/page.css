@@ -57,7 +57,7 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs a.tab{min-width:0;padding:0 6px}
 #tabs a.tab.pin{font-weight:600}
 #tabs a.tab.sub{padding-left:calc(6px + var(--d) * 14px)}
-#tabs .tdot.tf{cursor:pointer;border-radius:4px;outline:1.5px solid var(--muted);outline-offset:1.5px}#tabs .tdot.tf.fold{outline-style:dashed}  /* a parent: its dot folds the tabs under it */
+#tabs .tdot.tf{cursor:pointer;outline:1.5px solid var(--muted);outline-offset:1.5px}#tabs .tdot.tf.fold{outline-style:dashed}  /* a parent: its dot folds the tabs under it */
 #tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -91,8 +91,9 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabsize{position:fixed;top:44px;bottom:0;left:calc(var(--tabw,200px) - 3px);width:6px;z-index:3;cursor:col-resize}
 #tabsize:hover,body.sizing #tabsize{background:var(--accent);opacity:.4}body.notabs #tabsize{display:none}
 body.sizing{cursor:col-resize;user-select:none}body.sizing iframe,body.sizing .xterm{pointer-events:none}
-.tdot{flex:none;display:flex;margin-right:6px}.tdot .ic{margin:0}  /* a tab's icon; its animation is the status */
-.tdot.busy .ic{color:#f59e0b!important;animation:tspin 1.2s linear infinite}.tdot.ask .ic{color:#3b82f6!important;animation:tpulse 1s ease-in-out infinite}.tdot.done{opacity:.4}  /* the favicon's colors, over the agent's */
+.tdot{flex:none;display:flex;padding:2px;border-radius:4px;margin-right:4px}.tdot .ic{margin:0}  /* a tab's icon; its animation is the status */
+.tdot.busy{background:#f59e0b40}.tdot.ask{background:#3b82f640}.tdot.done{opacity:.4}  /* the favicon's colors */
+.tdot.busy .ic{animation:tspin 1.2s linear infinite}.tdot.ask .ic{animation:tpulse 1s ease-in-out infinite}
 @keyframes tspin{to{transform:rotate(360deg)}}@keyframes tpulse{50%{transform:scale(.7);opacity:.5}}
 
 /* controls: one size; .primary is the accent; buttons with only an icon are square */
