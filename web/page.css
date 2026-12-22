@@ -54,8 +54,9 @@ body.notabs #tabs button.padd .ic{margin:0;width:16px;height:16px}
 body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.1}
 #tabs{position:fixed;left:0;top:44px;bottom:0;width:var(--tabw,200px);box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px;
   background:var(--bg);border-right:1px solid var(--border)}
-#tabs a.tab{min-width:0;padding:0 6px 0 22px}
+#tabs a.tab{min-width:0;padding:0 6px}
 #tabs a.tab.pin{font-weight:600}
+#tabs :where(.proj:has(.tf)) a.tab{padding-left:22px}  /* room for the fold chevron only where a tab has tabs under it */
 #tabs a.tab.sub{padding-left:calc(22px + var(--d) * 14px)}
 #tabs .tf{display:flex;flex:none;justify-content:center;margin-left:-17px;width:17px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
 #tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
