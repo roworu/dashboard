@@ -21,3 +21,7 @@ menu.addEventListener('click', async e => {
   if (r.ok) handle(await post('/agent', {kind: 'claude-session', name: b.dataset.claudeMove, agent: b.dataset.claudeAgent})); else handle(r);
   loadOuts();
 });
+// Search: Claude Code chats (~/.claude/projects) with the words; a pick shows its tab, or resumes it in a new one.
+SEARCH.push({id: 'chats', label: 'Chats', find: async w => ((await getJSON('/claude/chats?q=' + encodeURIComponent(w.join(' ')))).hits || [])
+  .map(h => ({icon: 'msg', label: h.first || h.name || h.sid.slice(0, 8), sub: [h.cwd.split('/').pop(), h.when, h.line].filter(Boolean).join(' · '),
+    go: async () => handle(await post('/claude/chat', {sid: h.sid}))}))});

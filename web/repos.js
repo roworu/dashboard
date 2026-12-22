@@ -16,7 +16,7 @@ function repoRow(r, d) {
   if (r.fetch && !r.fetch.ok) b.push(badge('bad', 'fetch failed', r.fetch.error));
   if (!b.length) b.push(badge('ok', '✓ clean, up to date'));
   const c = r.commit, name = r.url ? `<a href="${esc(r.url)}" target=_blank title="${esc(r.url)}">${esc(r.folder)}${new URL(r.url).host === 'github.com' ? GH : `<img class=ic src="${esc(new URL(r.url).origin)}/favicon.ico" alt="" onerror="this.outerHTML=REMOTE_IC">`}</a>` : esc(r.folder);
-  return `<div class="row ${r.lvl}"><span class="dot ${r.lvl}"></span><div class=main>`
+  return `<div class="row ${r.lvl}" data-repo-row="${esc(r.name)}"><span class="dot ${r.lvl}"></span><div class=main>`
     + `<div class=top><b class=name>${name}</b><span class=chip title="${esc(r.head)}">${ic('repos')}${esc(r.branch || '(detached)')}</span>${b.join('')}</div>`
     + `<div class="sub dim" title="${esc(c.full)}">${c.when ? `<code>${esc(c.h)}</code> ${esc(c.subj)} · ${esc(c.who)} · ${esc(c.when)}` : 'no commits'}</div></div>`
     + `<div class=acts>${r.behind ? btn('/pull', {repo: r.name}, ic('down') + 'pull', 'git pull --ff-only') : ''}${agentBtn(d, 'repo', r.name)}${codeBtn(d, 'repo', r.name)}</div></div>`;
@@ -26,9 +26,15 @@ VIEWS.push({id: 'repos', label: 'Repos', icon: 'repos', order: 10, src: 'repos.r
   + ([...new Set(d.repos.map(r => r.project))].map(p => { const rs = d.repos.filter(r => r.project === p), f = p && RFOLD.has(p);
     return (p ? `<h3 class="gh${f ? ' fold' : ''}" data-rfold="${esc(p)}">${ic('chev')}${esc(p)}${f ? `<span class=count>${rs.length}</span>` : ''}</h3>` : '')
       + (f ? '' : rs.map(r => repoRow(r, d)).join('')); }).join('')
-    || '<p class=dim>no repos</p>')});
-SEARCH.push(async w => (await getJSON('/data?src=repos.repos')).repos?.filter(r => hit(r.name, w))
-  .map(r => ({icon: 'repos', label: r.folder, sub: 'repo · ' + r.project, go: () => { RFOLD.delete(r.project); localStorage.setItem('liteRepoFold', JSON.stringify([...RFOLD])); show('repos'); }})) || []);
+    || '<p class=dim>no repos</p>'),
+  after(el) {  // a repo picked in the search: scroll to it and mark it for a moment
+    const r = repoFocus && el.querySelector(`[data-repo-row="${CSS.escape(repoFocus)}"]`); repoFocus = '';
+    if (r) { r.scrollIntoView({block: 'center'}); r.classList.add('flash'); setTimeout(() => r.classList.remove('flash'), 1500); }
+  }});
+let repoFocus = '';
+SEARCH.push({id: 'repos', label: 'Repos', find: async w => (await getJSON('/data?src=repos.repos')).repos?.filter(r => hit(`${r.name} ${r.project} ${r.branch || ''}`, w))
+  .map(r => ({icon: 'repos', label: r.folder, sub: [r.project, r.branch].filter(Boolean).join(' · '),
+    go: () => { RFOLD.delete(r.project); localStorage.setItem('liteRepoFold', JSON.stringify([...RFOLD])); repoFocus = r.name; show('repos'); }})) || []});
 const RFOLD = new Set(JSON.parse(localStorage.getItem('liteRepoFold') || '[]'));  // folded project groups in Repos
 $('#view').addEventListener('click', e => {
   const h = e.target.closest('[data-rfold]'); if (!h) return;

@@ -55,7 +55,7 @@ const codeBtn = (d, kind, name, text = false) => d.code ? btn('/code', {kind, na
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
 const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs under their project ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
-const SEARCH = [];    // async fn(words) -> [{icon, label, sub, go()}]: what the search in the bar finds
+const SEARCH = [];    // {id, label, find: async fn(words) -> [{icon, label, sub, go()}]}: what the search in the bar finds, by source
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
 const PROJ_MENU = []; // fn(slug) -> [label, fn()] or null: items of a project's menu, before Close and Remove
 const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}: sections of the Settings view, listed on its left; inputs carry data-set=<key>
@@ -132,17 +132,22 @@ $('#bar').addEventListener('click', e => {
 });
 // ---- search: every SEARCH source, the hits in a menu under the box; Enter opens the first, ↓ goes into the list ----
 const hit = (text, words) => words.every(w => text.toLowerCase().includes(w));
-SEARCH.push(w => [...VIEWS.map(v => ({icon: v.icon, label: v.label, sub: 'view', go: () => show(v.id)})),
-  ...tabOrder().map(k => ({icon: 'code', label: TABS[k].name, sub: 'tab · ' + tabProject(k), go: () => show(k)}))].filter(x => hit(x.label + ' ' + x.sub, w)));
+SEARCH.push({id: 'tabs', label: 'Tabs', find: w => [...VIEWS.map(v => ({icon: v.icon, label: v.label, sub: 'view', go: () => show(v.id)})),
+  ...tabOrder().map(k => ({icon: 'code', label: TABS[k].name, sub: 'tab · ' + tabProject(k), go: () => show(k)}))].filter(x => hit(x.label + ' ' + x.sub, w))});
+const SOFF = new Set(JSON.parse(localStorage.getItem('liteSearchOff') || '[]'));  // search sources turned off in the menu
 let searchN = 0, searchTimer;
 async function search(box) {
   const n = ++searchN, words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) { menu.hidden = true; return; }
-  const found = (await Promise.all(SEARCH.map(f => Promise.resolve(f(words)).catch(() => []))))  // per source: title hits first, at most 8
-    .flatMap(r => r.sort((a, b) => hit(b.label, words) - hit(a.label, words)).slice(0, 8));
+  const on = SEARCH.filter(s => !SOFF.has(s.id));
+  const found = await Promise.all(on.map(s => Promise.resolve(s.find(words)).catch(() => [])  // per source: title hits first, at most 8
+    .then(r => r.sort((a, b) => !!a.last - !!b.last || hit(b.label, words) - hit(a.label, words)).slice(0, 8))));  // last: stays at the end
   if (n !== searchN) return;  // a newer search runs
-  menuAt(box, (found.map((x, i) => `<button data-pa=${i}>${ic(x.icon)}${esc(x.label)}<span class=dim>${esc(x.sub || '')}</span></button>`).join('')
-    || '<p class="dim sempty">nothing found</p>'), found.map(x => () => { box.value = ''; x.go(); }));
+  const all = found.flat(), acts = all.map(x => () => { box.value = ''; x.go(); });
+  let i = 0;
+  const body = on.map((s, k) => found[k].length ? `<h4>${esc(s.label)}</h4>` + found[k].map(x => `<button data-pa=${i++}>${ic(x.icon)}${esc(x.label)}<span class=dim>${esc(x.sub || '')}</span></button>`).join('') : '').join('');
+  menuAt(box, '<div class=ssrc>' + SEARCH.map(s => `<button data-ssrc="${esc(s.id)}"${SOFF.has(s.id) ? ' class=off' : ''} title="search ${esc(s.label.toLowerCase())}: on or off">${esc(s.label)}</button>`).join('')
+    + '</div>' + (body || '<p class="dim sempty">nothing found</p>'), acts);
   menu.classList.add('found');
 }
 $('#bar').addEventListener('input', e => { if (e.target.matches('[data-search]')) { clearTimeout(searchTimer); searchTimer = setTimeout(() => search(e.target), 150); } });
@@ -245,7 +250,13 @@ menu.addEventListener('click', e => {
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
-addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search]')) menu.hidden = true; });
+addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search], [data-ssrc]')) menu.hidden = true; });
+menu.addEventListener('click', e => {  // a source chip in the search menu: turn it on or off, search again
+  const b = e.target.closest('[data-ssrc]'); if (!b) return;
+  const k = b.dataset.ssrc; SOFF.has(k) ? SOFF.delete(k) : SOFF.add(k);
+  localStorage.setItem('liteSearchOff', JSON.stringify([...SOFF]));
+  const box = $('[data-search]'); search(box); box.focus();
+});
 menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();

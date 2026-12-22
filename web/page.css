@@ -112,6 +112,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 #menu .dim{margin-left:6px}
 #menu.found{max-height:70vh;overflow:auto;width:420px;max-width:90vw}#menu.found button{min-width:0}#menu .sempty{margin:6px 8px}
 #menu.found .dim{margin-left:auto;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu .ssrc{display:flex;flex-wrap:wrap;gap:4px;padding:4px 4px 6px;border-bottom:1px solid var(--border);margin-bottom:2px}
+#menu .ssrc button{height:22px;padding:0 8px;font-size:12px;border:1px solid var(--accent);background:var(--accentbg);color:var(--accent);border-radius:11px}
+#menu .ssrc button.off{border-color:var(--border);background:none;color:var(--muted)}
+#menu h4{margin:6px 8px 2px;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .orow{display:flex;align-items:center;gap:10px;padding:6px 8px;max-width:420px}
 .orow span{display:flex;flex-direction:column;flex:1;min-width:0}
 .orow small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -145,6 +149,7 @@ kbd{border:1px solid var(--border);background:var(--surface)}
 /* rows: repos, PRs, MCP */
 .row{display:flex;gap:12px;align-items:flex-start;padding:10px 10px;border-bottom:1px solid var(--border)}
 .row:hover{background:var(--hover)}
+.row.flash{background:var(--accentbg);transition:background .4s}  /* the row a search result opened */
 .row .main{flex:1;min-width:0}
 .row .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .row .name{font-weight:600;color:var(--text);display:inline-flex;align-items:center}

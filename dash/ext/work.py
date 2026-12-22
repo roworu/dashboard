@@ -765,7 +765,25 @@ def side_set(tid: int, view: str) -> dict:
 THREADS = [watch_loop]
 
 
+def hit_lines(q: str, rels: list[str]) -> dict[str, str]:
+    """For the search menu: the first line of each task or page (project paths) with every word of q, else with one."""
+    words, out = q.lower().split(), {}
+    for r in rels[:40]:
+        try:
+            p = path(r)
+            ok = p.suffix == ".md" and p.resolve().is_relative_to(home(split(r)[0]).resolve()) and p.is_file()
+            text = p.read_text(errors="replace") if ok and words else ""
+        except (OSError, ValueError):
+            continue
+        lines = [l.strip() for l in clean(text).splitlines()[front(text)[1]:] if l.strip() and not l.startswith("# ")]
+        best = next((l for l in lines if all(w in l.lower() for w in words)), None) or next((l for l in lines if any(w in l.lower() for w in words)), "")
+        if best:
+            out[r] = best[:160]
+    return out
+
+
 GET = {
+    "/work/lines": lambda q: hit_lines(q.get("q", [""])[0], q.get("p", [])),
     "/api/items": lambda q: items_json(),
     "/api/scopes": lambda q: list(scopes()),
     "/api/docs": lambda q: docs_json(),

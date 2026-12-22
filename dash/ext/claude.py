@@ -167,7 +167,104 @@ def resume_target(sid: str) -> Target:
     return Target(Path(cwd), name, args=args)
 
 
-TARGETS = {"claude-session": resume_target}
+# ---- chat history: Claude Code keeps each chat as ~/.claude/projects/<folder>/<session id>.jsonl; searched and resumed ----
+CHATS_DIR = Path.home() / ".claude" / "projects"
+_chats: dict[Path, tuple[float, int, dict | None]] = {}  # file -> (mtime, size, chat): a file is read again only once it changes
+
+
+def chat_read(f: Path) -> dict | None:
+    """A chat file: session id, folder, name, first prompt and its lines of text (your prompts, the agent's answers;
+    no thinking, tool calls or tool output)."""
+    cwd, name, lines, first = "", "", [], ""
+    with f.open(errors="replace") as fh:
+        for raw in fh:
+            if '"custom-title"' in raw or '"type":"user"' in raw or '"type":"assistant"' in raw:
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                t = d.get("type")
+                if t == "custom-title":
+                    name = d.get("customTitle") or name
+                elif t in ("user", "assistant") and not d.get("isSidechain") and not d.get("isMeta"):
+                    cwd = d.get("cwd") or cwd
+                    c = (d.get("message") or {}).get("content")
+                    texts = [c] if isinstance(c, str) else [x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text"]
+                    for x in texts:
+                        if x.lstrip().startswith("<"):  # slash command wrappers, system reminders
+                            continue
+                        first = first or (x.strip().splitlines() or [""])[0] if t == "user" else first
+                        lines += [l.strip() for l in x.splitlines() if l.strip()]
+    return {"sid": f.stem, "cwd": cwd, "name": name, "first": first[:120], "lines": lines} if lines and cwd else None
+
+
+def chats() -> list[tuple[float, dict]]:
+    """Every chat (mtime, chat), newest first."""
+    out = []
+    for f in CHATS_DIR.glob("*/*.jsonl"):
+        try:
+            st = f.stat()
+            old = _chats.get(f)
+            if not old or old[:2] != (st.st_mtime, st.st_size):
+                old = _chats[f] = (st.st_mtime, st.st_size, chat_read(f))
+        except OSError:
+            continue
+        if old[2]:
+            out.append((old[0], old[2]))
+    return sorted(out, key=lambda x: -x[0])
+
+
+def chat_search(q: str, limit: int = 20) -> dict:
+    """Chats with every word of q: {hits: [{sid, name, first, cwd, when, line, n}]}; ones with a line holding all the
+    words first, then ones with the words over several lines; newest first in each. line: the newest that matches."""
+    words = q.lower().split()
+    if not words:
+        return {"hits": []}
+    home, hits = str(Path.home()), []
+    for mtime, c in chats():
+        lines = [l for l in c["lines"] if all(w in l.lower() for w in words)]
+        if lines or all(any(w in l.lower() for l in c["lines"]) for w in words):
+            hits.append({"sid": c["sid"], "name": c["name"], "first": c["first"], "cwd": c["cwd"].replace(home, "~", 1),
+                         "when": ago(mtime), "line": (lines[-1] if lines else "")[:200], "n": len(lines)})
+    return {"hits": sorted(hits, key=lambda h: not h["n"])[:limit]}
+
+
+def chat_open(sid: str) -> dict:
+    """Open a chat: show its tab if it runs in one, else resume it in a new tab; one running outside stays there."""
+    from dash.ext import terminals  # loaded by then; at import time it may not be
+
+    live = next((d for d in outside() if d["sid"] == sid), None)
+    if live:
+        return toast("warn", "This chat runs in another terminal", "Move it in from the \"outside\" button under the tabs, or close it there.")
+    for f in SESSIONS_DIR.glob("*.json"):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            d = json.loads(f.read_text())
+            if d.get("sessionId") == sid and not gone(int(d["pid"])):
+                pid = int(d["pid"])
+                ppid = run(["ps", "-o", "ppid=", "-p", str(pid)], timeout=5)[1].strip()
+                for t in terminals.TERMS.values():
+                    if t.session and t.code is None:
+                        pane = terminals.tmux(t.project, "display-message", "-p", "-t", t.session, "#{pane_pid}")[1].strip()
+                        if pane in (str(pid), ppid):
+                            return {"term": t.id}
+    return terminals.start_agent("claude-chat", sid, "", "claude")
+
+
+def chat_target(sid: str) -> Target:
+    """A chat to resume: its folder and name."""
+    c = next((c for _, c in chats() if c["sid"] == sid), None)
+    if not c:
+        raise ValueError(f"unknown chat: {sid}")
+    if not Path(c["cwd"]).is_dir():
+        raise ValueError(f"the chat's folder is gone: {c['cwd']}")
+    name = c["name"] if c["name"] not in AGENTS else ""  # a tab started without a name is named after its agent
+    return Target(Path(c["cwd"]), name or c["first"][:40] or sid[:8], args=("--resume", sid))
+
+
+TARGETS = {"claude-session": resume_target, "claude-chat": chat_target}
 OUTSIDE_EVERY = conf("timing").get("outside_every", 5)
-GET = {"/claude/outside": lambda q: cached("outside", lambda: outside_json(q), False, ttl=OUTSIDE_EVERY * 0.8)}  # every open page asks each OUTSIDE_EVERY s
-POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", "")))}
+GET = {
+    "/claude/outside": lambda q: cached("outside", lambda: outside_json(q), False, ttl=OUTSIDE_EVERY * 0.8),  # every open page asks each OUTSIDE_EVERY s
+    "/claude/chats": lambda q: chat_search(q.get("q", [""])[0]),
+}
+POST = {"/claude/stop": lambda q: stop_outside(str(q.get("sid", ""))), "/claude/chat": lambda q: chat_open(str(q.get("sid", "")))}

@@ -136,8 +136,8 @@ function addTerm(m) {
   if (!t.hide) tabAdded(key); else delete TABS[key];  // a hidden tab (the AI server's output) is not in the bar
 }
 // Search: tabs whose text (an agent's chat, a shell's output) has the words; the newest matching line under the name.
-SEARCH.push(async w => ((await getJSON('/term/search?q=' + encodeURIComponent(w.join(' ')))).hits || []).filter(h => TABS['term:' + h.id])
-  .map(h => ({icon: 'msg', label: TABS['term:' + h.id].name, sub: (h.line || 'in its text') + (h.n > 1 ? ` (+${h.n - 1})` : ''), go: () => show('term:' + h.id)})));
+SEARCH.push({id: 'terms', label: 'Tab text', find: async w => ((await getJSON('/term/search?q=' + encodeURIComponent(w.join(' ')))).hits || []).filter(h => TABS['term:' + h.id])
+  .map(h => ({icon: 'msg', label: TABS['term:' + h.id].name, sub: (h.line || 'in its text') + (h.n > 1 ? ` (+${h.n - 1})` : ''), go: () => show('term:' + h.id)}))});
 on('agent', d => { if (d.name && AGENTS[d.name]) { AGENT = {name: d.name, label: AGENTS[d.name].label}; bar(); if (view === 'settings') draw(); } });
 on('term', addTerm);
 on('out', m => terms[m.id]?.term.write(Uint8Array.from(atob(m.b64), c => c.charCodeAt(0))));

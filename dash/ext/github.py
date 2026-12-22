@@ -182,8 +182,8 @@ def prs_data() -> dict:
     return out
 
 
-def pr_search(q: str) -> dict:
-    """Any PR by URL, `[owner/]repo#n` or search words (in the config org); for the panel's search box."""
+def pr_search(q: str, mine: bool = False) -> dict:
+    """Any PR by URL, `[owner/]repo#n` or search words (in the config org; with mine, only PRs that involve you)."""
     q = q.strip()
     m = PR_URL.search(q)
     parts = (m[1], m[2], m[3]) if m else pr_parts(q)
@@ -195,7 +195,7 @@ def pr_search(q: str) -> dict:
                 raise RuntimeError(raw)
             prs = [] if code else [p for p in [((json.loads(raw)["data"] or {}).get("repository") or {}).get("pullRequest")] if p]
         else:
-            prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr {q} sort:updated-desc", 10)
+            prs = pr_query(f"{f'org:{ORG} ' if ORG else ''}is:pr {'involves:@me ' if mine else ''}{q} sort:updated-desc", 10)
     except (RuntimeError, ValueError) as e:
         return {"error": str(e)}
     return {"prs": [pr_item(p) for p in prs], **buttons()}
@@ -239,7 +239,7 @@ SOURCES = {
 TARGETS = {"pr": pr_target}
 GET = {
     "/prinfo": lambda q: cached("pr:" + q.get("pr", [""])[0], lambda: pr_info(q.get("pr", [""])[0]), "fresh" in q),
-    "/prsearch": lambda q: pr_search(q.get("q", [""])[0]),
+    "/prsearch": lambda q: pr_search(q.get("q", [""])[0], "mine" in q),
 }
 THREADS = [warm_loop]
 POST = {"/prhide": lambda q: pr_hide(str(q.get("pr", "")), bool(q.get("hide")))}

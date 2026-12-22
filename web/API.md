@@ -77,7 +77,7 @@ answer may be `{error}`.
 | `GET /claude/outside` | `[{sid, agent, name, status, ...}]` (claude.outside_json) |
 | `POST /claude/stop` `{sid}` | stop a session outside the dashboard |
 | `GET /prinfo?pr=<owner/repo#n>[&fresh]` | PR bar: `{title (HTML), url, state, author, head, base, review, add, del, files, updated, checks, html}` or `{error}` |
-| `GET /prsearch?q=` | `{prs: [PR], agent, code}` or `{error}` |
+| `GET /prsearch?q=[&mine=1]` | `{prs: [PR], agent, code}` or `{error}` |
 | `POST /prhide` `{pr, hide}` | hide or show a PR in "Involving me" |
 | `POST /pull` `{repo}` | `git fetch`, then `git merge --ff-only @{u}` |
 | `POST /agent` `{kind, name, extra, agent, project}`, `/shell` `{project}` | new agent or shell tab: `{term}`; `kind: free` = in the project's folder |

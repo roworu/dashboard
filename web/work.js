@@ -72,12 +72,21 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
     + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
 
-SEARCH.push(async w => { await loadWork();
-  const go = (x, fn) => () => { if (!inProj(x.scope)) W.project = ''; fn(); };
-  return [...items.filter(i => hit(i.text, w)).map(i => ({icon: 'tasks', label: i.title, sub: `${i.id ? '#' + i.id + ' ' : ''}${i.state} · ${i.scope}`,
-      go: go(i, () => { focusItem = i.path; show('tasks'); })})),
-    ...docs.filter(d => hit(d.text + ' ' + d.name, w)).map(d => ({icon: 'pages', label: d.title || d.name, sub: d.scope, go: go(d, () => { doc = d.path; show('pages'); })}))];
-});
+// Search: tasks and pages with every word; the first line that has them under the title (/work/lines reads the files).
+const workGo = (x, fn) => () => { if (!inProj(x.scope)) W.project = ''; fn(); };
+async function workHits(w, list) {
+  const top = list.sort((a, b) => hit(b.title || b.name, w) - hit(a.title || a.name, w)).slice(0, 8);
+  const lines = top.length ? await getJSON('/work/lines?q=' + encodeURIComponent(w.join(' ')) + top.map(x => '&p=' + encodeURIComponent(x.path)).join('')).catch(() => ({})) : {};
+  return top.map(x => [x, lines[x.path] || '']);
+}
+SEARCH.push({id: 'tasks', label: 'Tasks', find: async w => { await loadWork();
+  return (await workHits(w, items.filter(i => hit(i.text, w)))).map(([i, l]) => ({icon: 'tasks', label: i.title,
+    sub: [i.id ? '#' + i.id : '', i.state, i.scope, l].filter(Boolean).join(' · '), go: workGo(i, () => { focusItem = i.path; show('tasks'); })}));
+}});
+SEARCH.push({id: 'pages', label: 'Pages', find: async w => { await loadWork();
+  return (await workHits(w, docs.filter(d => hit(d.text + ' ' + d.name, w)))).map(([d, l]) => ({icon: 'pages', label: d.title || d.name,
+    sub: [d.scope, l].filter(Boolean).join(' · '), go: workGo(d, () => { doc = d.path; show('pages'); })}));
+}});
 HANDLERS.push(r => {
   if (r.open && !inProj(r.open)) W.project = '';  // show the project of the task or page it opens
   if (r.open) { if (r.items) { focusItem = r.open; show('tasks'); } else { doc = r.open; show('pages'); } }
