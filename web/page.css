@@ -92,7 +92,7 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabsize:hover,body.sizing #tabsize{background:var(--accent);opacity:.4}body.notabs #tabsize{display:none}
 body.sizing{cursor:col-resize;user-select:none}body.sizing iframe,body.sizing .xterm{pointer-events:none}
 .tdot{flex:none;display:flex;margin-right:6px}.tdot .ic{margin:0}  /* a tab's icon; its animation is the status */
-.tdot.busy .ic{animation:tspin 1.2s linear infinite}.tdot.ask .ic{animation:tpulse 1s ease-in-out infinite}.tdot.done{opacity:.4}
+.tdot.busy .ic{color:#f59e0b!important;animation:tspin 1.2s linear infinite}.tdot.ask .ic{color:#3b82f6!important;animation:tpulse 1s ease-in-out infinite}.tdot.done{opacity:.4}  /* the favicon's colors, over the agent's */
 @keyframes tspin{to{transform:rotate(360deg)}}@keyframes tpulse{50%{transform:scale(.7);opacity:.5}}
 
 /* controls: one size; .primary is the accent; buttons with only an icon are square */
