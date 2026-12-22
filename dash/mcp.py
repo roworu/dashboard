@@ -7,7 +7,6 @@ sends its results to that tab. The agent's tmux session sets DASHBOARD_TAB and D
 
 import json
 import os
-import select
 import sys
 import urllib.request
 from pathlib import Path
@@ -20,7 +19,6 @@ INSTRUCTIONS = """Tasks and knowledge base pages of this dashboard project. Use 
 tasks and pages and to change a task's status; edit an existing task or page as a plain file, then run `check` with fix.
 A task is a checklist of work with a number (#12): next steps and follow-ups go into a task, never into a page.
 A page holds what stays true (how things work, decisions and why, gotchas), not a log of what a session did."""
-RESTART_EVERY = 5  # seconds between checks for new code while idle
 REPO = {"type": "string", "description": "a repo name, \"\" for the project; default: the repo this agent runs in"}
 TAGS = {"type": "string", "description": "comma separated"}
 TOOLS = {
@@ -152,24 +150,9 @@ def reply(m: dict) -> dict | None:
 
 
 def serve() -> None:
-    """Answer JSON-RPC messages, one per line, until stdin closes. On new code it restarts itself while idle: it keeps no
-    state between messages, so the agent keeps its tools. Raw reads: a buffered stdin could hold a message exec would lose."""
-    out, fd, buf, built = sys.stdout, sys.stdin.fileno(), b"", core.build()
-    while True:
-        if b"\n" not in buf:
-            if not buf and not select.select([fd], [], [], RESTART_EVERY)[0]:
-                if core.build() != built:
-                    built = core.build()
-                    if not core.run([sys.executable, "-c", "import dash.mcp"], core.TOOLS)[0]:  # broken code: keep this one
-                        os.execv(sys.executable, sys.orig_argv)
-                continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                return
-            buf += chunk
-            continue
-        raw, buf = buf.split(b"\n", 1)
-        line = raw.decode(errors="replace")
+    """Answer JSON-RPC messages, one per line, until stdin closes."""
+    out = sys.stdout
+    for line in sys.stdin:
         try:
             m = json.loads(line)
         except ValueError:
