@@ -28,7 +28,6 @@ AGENT = Agent(
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
     title=lambda pid: session_title(pid),
-    retitle=lambda pid: session_retitle(pid),
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )
@@ -303,19 +302,6 @@ def session_title(pid: str) -> str:
                 ai, custom = d.get("aiTitle") or ai, d.get("customTitle") or custom
     _titles[f] = (pos + end, ai, custom)
     return custom or ai
-
-
-def session_retitle(pid: str) -> str:
-    """A new title of a few words for the session, from its recent text (one haiku call, no tools or MCP)."""
-    f = chat_file(pid)
-    c = f and chat_read(f)
-    if not c:
-        return ""
-    ask = "Give a title of 3 to 6 words for this coding session. Reply with the title only, no quotes.\n\n"
-    code, out = run(["claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
-                     ask + "\n".join(c["lines"][-60:])[-6000:]], timeout=90)
-    lines = [l.strip().strip('"') for l in out.splitlines() if l.strip()]
-    return "" if code or not lines else lines[-1]
 
 
 TARGETS = {"claude-session": resume_target, "claude-chat": chat_target}

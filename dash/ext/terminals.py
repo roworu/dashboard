@@ -359,16 +359,6 @@ def term_rename(tid: int, name: str) -> dict:
     return {}
 
 
-def term_retitle(tid: int) -> dict:
-    """Make a new description for an agent tab (Agent.retitle) and keep it as the tab's note."""
-    t = TERMS.get(tid)
-    ag = t and AGENTS.get(t.agent)
-    if not (ag and ag.retitle and t.pane):
-        return toast("err", "This tab has no agent session to describe")
-    desc = ag.retitle(t.pane)
-    return term_describe(tid, desc) if desc else toast("err", "Could not make a description", "The agent's chat may be empty yet.")
-
-
 def term_describe(tid: int, desc: str) -> dict:
     """Set a tab's short note ("" = none); kept in tmux, so it survives restarts."""
     t = TERMS.get(tid)
@@ -467,7 +457,7 @@ def term_events(
         now = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name, t.desc, t.auto, t.born, t.active, bool(t.pane))
         if status.get(t.id) != now:
             msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "subagents": t.subagents, "name": t.name,
-                                    "desc": t.desc or t.auto, "born": t.born, "active": t.active, "retitle": bool(t.pane)}))
+                                    "desc": t.desc or t.auto, "born": t.born, "active": t.active}))
             status[t.id] = now
         if t.size[0] and sizes.get(t.id) != t.size:
             msgs.append(("size", {"id": t.id, "cols": t.size[0], "rows": t.size[1]}))
@@ -619,7 +609,6 @@ POST = {
     "/term/close": lambda q: term_close(int(q["id"])),
     "/term/rename": lambda q: term_rename(int(q["id"]), str(q.get("name", ""))),
     "/term/describe": lambda q: term_describe(int(q["id"]), str(q.get("desc", ""))),
-    "/term/retitle": lambda q: term_retitle(int(q["id"])),
     "/term/redraw": lambda q: term_redraw(int(q["id"])),
 }
 ADDONS = ["addon-fit.js", "addon-webgl.js", "addon-clipboard.js", "addon-unicode11.js"]

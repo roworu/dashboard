@@ -32,7 +32,7 @@ class ViewsTest(PageTest):
         expect(p.locator("html")).to_have_attribute("data-theme", "dark")
 
     def test_tabs(self) -> None:
-        """Pin and rename tabs from their right-click menu; Ctrl+Alt+N opens the Nth."""
+        """Pin and rename tabs from their right-click menu; Ctrl+Alt+N opens the Nth; the selected tab is not bold."""
         p = self.page
         for _ in range(2):
             n = p.locator("#tabs a.tab").count()
@@ -52,6 +52,8 @@ class ViewsTest(PageTest):
         expect(tab(keys[0])).to_contain_text("work")
         p.keyboard.press("Control+Alt+1")
         self.assertEqual(p.evaluate("view"), keys[1])
+        tab(keys[0]).click()
+        expect(tab(keys[0])).to_have_css("font-weight", "400")  # the selected tab is not bold
 
     def test_settings_and_missing_tools(self) -> None:
         """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""

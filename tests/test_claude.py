@@ -127,7 +127,7 @@ class Helpers(unittest.TestCase):
 
 
 class Titles(unittest.TestCase):
-    """session_title / session_retitle: a tab's chat file found by the agent's pid."""
+    """session_title: a tab's chat file found by the agent's pid."""
 
     def setUp(self) -> None:
         root = HOME / "titles"
@@ -159,17 +159,6 @@ class Titles(unittest.TestCase):
         self.assertEqual(claude.session_title("7"), "mine")  # a /rename wins
         self.lines({"type": "ai-title", "aiTitle": "Other"})
         self.assertEqual(claude.session_title("7"), "mine")
-
-    def test_retitle(self) -> None:
-        self.assertEqual(claude.session_retitle("7"), "")  # no chat
-        self.lines({"type": "user", "message": {"content": "fix the tab bar"}, "cwd": "/w"})
-        with mock.patch.object(claude, "run", return_value=(0, "a warning\n\"Tab bar fix\"\n")) as r:
-            self.assertEqual(claude.session_retitle("7"), "Tab bar fix")
-        cmd = r.call_args[0][0]
-        self.assertEqual(cmd[:4], ["claude", "-p", "--model", "haiku"])
-        self.assertIn("fix the tab bar", cmd[-1])
-        with mock.patch.object(claude, "run", return_value=(1, "error")):
-            self.assertEqual(claude.session_retitle("7"), "")
 
 
 class Outside(unittest.TestCase):

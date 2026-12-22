@@ -83,7 +83,7 @@ answer may be `{error}`.
 | `POST /agent` `{kind, name, extra, agent, project}`, `/shell` `{project}` | new agent or shell tab: `{term}`; `kind: free` = in the project's folder |
 | `POST /agent/use` `{agent}` | the active agent |
 | `GET /term/search?q=` | `{hits: [{id, line, n}]}`: tabs whose text has every word, the newest matching line, how many match |
-| `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/describe` `{id, desc}`, `/term/retitle` `{id}` (a new description from the chat), `/term/redraw` `{id}` | terminal tabs |
+| `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/describe` `{id, desc}`, `/term/redraw` `{id}` | terminal tabs |
 | `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}`; `kind: root`, `name: <slug>` = the project's folder |
 | `GET /vscode/setup` | VS Code container setup: `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor, image}` (vscode.setup) |
 | `POST /vscode/setup` `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor}`, `/vscode/reset` | save it (machine-wide) or go back to `[vscode]` |

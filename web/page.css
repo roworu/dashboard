@@ -26,7 +26,7 @@ a:hover{text-decoration:underline}
 #bar a,#tabs a,#tabs .tacts button,#bar button{display:inline-flex;align-items:center;height:30px;box-sizing:border-box;padding:0 10px;
   color:var(--muted);background:none;border:0;border-radius:var(--r);white-space:nowrap;font-size:13.5px}
 #bar a:hover,#tabs a:hover,#tabs .tacts button:hover,#bar button:hover{background:var(--hover);color:var(--text);text-decoration:none}
-#bar a.on,#tabs a.on{background:var(--active);color:var(--text);font-weight:500}
+#bar a.on,#tabs a.on{background:var(--active);color:var(--text)}#bar a.on{font-weight:500}
 #bar .mid,#bar .views{display:flex;gap:2px;align-items:center}#bar .mid{gap:10px}
 #bar>button,#bar .upd>button{width:30px;padding:0;justify-content:center;justify-self:start;position:relative}
 #bar>button .ic,#bar .upd>button .ic{margin:0}

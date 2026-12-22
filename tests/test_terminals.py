@@ -650,18 +650,6 @@ class Input(Base):
         self.assertEqual(t.desc, ("fix the " + "x" * 200)[:120])
         tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@desc", t.desc)
 
-    def test_retitle(self) -> None:
-        ag = core.Agent("x", "X", lambda *a: [], ("x",), retitle=lambda pid: f"title of {pid}")
-        t = self.add(session="tab-1", agent="x")
-        with mock.patch.dict(tm.AGENTS, {"x": ag}), mock.patch.object(tm, "tmux"):
-            self.assertEqual(tm.term_retitle(t.id)["toast"]["kind"], "err")  # no pane seen yet
-            t.pane = "500"
-            tm.term_retitle(t.id)
-            self.assertEqual(t.desc, "title of 500")
-            with mock.patch.object(ag, "retitle", return_value=""):
-                self.assertEqual(tm.term_retitle(t.id)["toast"]["kind"], "err")
-        self.assertEqual(t.desc, "title of 500")
-
     def test_rename_plain(self) -> None:
         t = self.add()
         with mock.patch.object(tm, "tmux") as tx:
@@ -932,7 +920,7 @@ class Events(Base):
         self.assertEqual(msgs["status"]["st"], "busy")
         t.auto, t.born, t.active = "auto", 1.0, 2.0
         st = dict(tm.term_events(sent, exited, status, sizes))["status"]
-        self.assertEqual((st["desc"], st["born"], st["active"], st["retitle"]), ("auto", 1.0, 2.0, False))
+        self.assertEqual((st["desc"], st["born"], st["active"]), ("auto", 1.0, 2.0))
         t.desc = "mine"  # set by the user: wins over the agent's title
         self.assertEqual(dict(tm.term_events(sent, exited, status, sizes))["status"]["desc"], "mine")
         t.subagents = 2

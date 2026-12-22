@@ -53,7 +53,7 @@ const codeBtn = (d, kind, name, text = false) => d.code ? btn('/code', {kind, na
 
 // ---- registries the extensions fill ----
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
-const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), retitle?(), close?()}: tabs under their project ('term:<id>')
+const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), close?()}: tabs under their project ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
 const SEARCH = [];    // {id, label, find: async fn(words) -> [{icon, label, sub, go()}]}: what the search in the bar finds, by source
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
@@ -228,7 +228,7 @@ $('#tabs').addEventListener('contextmenu', e => {
   e.preventDefault();
   const k = a.dataset.v, t = TABS[k];
   menu.innerHTML = (t.tip ? `<div class=tinfo>${esc(t.tip())}</div>` : '')
-    + [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…'], t.canRetitle && t.agent && ['retitle', 'New description']]
+    + [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…']]
       .filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
   Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.tab = k;
 });
@@ -267,7 +267,6 @@ menu.addEventListener('click', e => {
   const a = e.target.dataset.tabAct, k = menu.dataset.tab, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
   else if (a === 'describe') { const d = prompt('What this tab is about, in a few words (shown under its name)', t.desc || ''); if (d !== null) t.describe(d); }
-  else if (a === 'retitle') t.retitle();
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
 addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search], [data-ssrc]')) menu.hidden = true; });
