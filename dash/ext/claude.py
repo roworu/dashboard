@@ -25,6 +25,7 @@ AGENT = Agent(
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
     title=lambda pid: session(pid).get("name") or "",  # its /rename name, else the title it made itself
     state=lambda pid: STATES.get(session(pid).get("status"), ""),
+    stamp=lambda pid: stamp(pid),
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )
@@ -52,6 +53,14 @@ AGENT.mcp = mcp_servers
 # ---- agent sessions started outside any dashboard (another terminal): listed, and moved into a tab on click ----
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"  # Claude Code writes <pid>.json per running session
 STATES = {"busy": "busy", "waiting": "ask", "idle": "idle"}  # its status -> the tab's ("waiting": a permission prompt or a question)
+
+
+def stamp(pid: str) -> float:
+    """When the session file of a running Claude Code last changed; 0 if there is none."""
+    try:
+        return (SESSIONS_DIR / f"{pid}.json").stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def session(pid: str) -> dict:

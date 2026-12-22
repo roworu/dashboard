@@ -433,6 +433,7 @@ class Agent:
     tools: Callable[[dict], list[str]] | None = None  # args that add MCP servers {name: mcp.json entry} for one run (mcp_server())
     title: Callable[[str], str] | None = None  # (its pid) -> the short title it gave its session, "" if none yet
     state: Callable[[str], str] | None = None  # (its pid) -> busy, ask, idle ("" = unknown) as it writes them; used over busy / ask
+    stamp: Callable[[str], float] | None = None  # (its pid) -> when its state last changed (file mtime), so a change is read at once
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order

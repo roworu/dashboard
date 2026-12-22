@@ -363,6 +363,12 @@ def term_close(tid: int) -> dict:
     return {}
 
 
+def changed(t: Term) -> bool:
+    """The agent of a tab wrote its state since the tab's last check."""
+    ag = AGENTS.get(t.agent)
+    return bool(t.pane and ag and ag.stamp and ag.stamp(t.pane) > t.checked)
+
+
 def status_loop() -> None:
     """Keep each tmux tab's agent status, command and folder current: check soon after output, else every STATUS_EVERY.
 
@@ -371,7 +377,7 @@ def status_loop() -> None:
     while True:
         now = time.time()
         due = [t for t in list(TERMS.values()) if t.code is None
-               and (t.last_out > t.checked or now - t.checked > STATUS_EVERY)]
+               and (t.last_out > t.checked or now - t.checked > STATUS_EVERY or changed(t))]
         if due:
             panes = {}
             for project in {t.project for t in due}:
@@ -398,7 +404,7 @@ def status_loop() -> None:
                     st = "" if code else "ask" if ask else "busy" if busy else "idle"
                 n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in _kids["map"].get(pid, []))
                 sub = len(re.findall(ag.subagents, screen, re.MULTILINE)) if ag.subagents and not code else 0
-                if st == "idle" and t.status == "busy":
+                if st == "idle" and t.status == "busy" and not ag.state:  # screen only: it shows neither for a moment
                     t.idle_since = t.idle_since or t.checked
                     if t.checked - t.idle_since < IDLE_HOLD:
                         st, t.checked = "busy", t.checked - 1.5  # keep busy; check again in 0.5 s

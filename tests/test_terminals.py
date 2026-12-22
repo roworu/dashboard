@@ -3,6 +3,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -624,7 +625,7 @@ class Status(Base):
         ps: str = "",
         code: int = 0,
         sleeps: int = 1,
-        state: str = "idle",
+        state: str | None = "idle",
     ) -> None:
         def tmux(project, *a):
             if a[0] == "list-panes":
@@ -647,7 +648,7 @@ class Status(Base):
             ),
             mock.patch.object(tm.time, "sleep", side_effect=sleep),
             mock.patch.dict(tm._kids, {"at": 0.0, "map": {}}),
-            mock.patch.object(tm.AGENTS["claude"], "state", return_value=state),
+            mock.patch.object(tm.AGENTS["claude"], "state", None if state is None else mock.Mock(return_value=state)),  # None: screen only
             self.assertRaises(StopIteration),
         ):
             tm.status_loop()
@@ -673,13 +674,26 @@ class Status(Base):
 
     def test_idle_hold(self) -> None:
         t = self.tab(status="busy")
-        self.run_once("> ")
-        self.assertEqual(t.status, "busy")  # idle must hold IDLE_HOLD s first
+        self.run_once("> ", state=None)
+        self.assertEqual(t.status, "busy")  # idle on the screen must hold IDLE_HOLD s first
         self.assertGreater(t.idle_since, 0)
         t.idle_since -= tm.IDLE_HOLD + 1
         t.last_out = t.checked + 1
+        self.run_once("> ", state=None)
+        self.assertEqual(t.status, "idle")
+
+    def test_state_no_hold(self) -> None:
+        """An agent that writes its own state is idle at once."""
+        t = self.tab(status="busy")
         self.run_once("> ")
         self.assertEqual(t.status, "idle")
+
+    def test_state_file_change(self) -> None:
+        """A quiet tab is checked as soon as its agent writes its state."""
+        t = self.tab(status="idle", pane="500", checked=time.time(), last_out=0.0)
+        with mock.patch.object(tm.AGENTS["claude"], "stamp", return_value=time.time() + 1):
+            self.run_once("", state="ask")
+        self.assertEqual(t.status, "ask")
 
     def test_title(self) -> None:
         """The agent's own title is read on the first check and when it finishes."""
