@@ -281,16 +281,13 @@ menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
   const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();
   (bs[i + (e.key === 'ArrowDown' ? 1 : -1)] || (e.key === 'ArrowUp' ? $('#bar [data-search]') : null))?.focus();
 });
-// ---- what needs you (tabs that ask or finished, and what extensions add): a dot on the favicon ----
+// ---- what needs you (tabs that ask or finished, and what extensions add): the favicon's color ----
 const HEALTH = [];  // fn() -> [{text, key}]
 const needs = () => [...tabOrder().filter(k => TABS[k].needs?.()).map(k => ({text: `${TABS[k].name}: ${TABS[k].needs()}`, key: k})), ...HEALTH.flatMap(f => f())];
 const favLink = Object.assign(document.createElement('link'), {rel: 'icon'}); document.head.append(favLink);
-function favicon() {
-  const n = needs(), busy = Object.values(TABS).some(t => t.busy?.());
-  const dot = n.length ? '<circle cx="20" cy="20" r="9" fill="#3b82f6"/>' : busy ? '<path d="M20 12.5a7.5 7.5 0 1 1-7.5 7.5" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>' : '';
-  const href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#27272a"/>'
-    + '<path transform="translate(1.6 1.6) scale(1.2)" d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z" fill="none" stroke="#e4e4e7" stroke-width="1.8" stroke-linejoin="round"/>'
-    + (dot && '<circle cx="20" cy="20" r="12" fill="#18181b"/>' + dot) + '</svg>');
+function favicon() {  // only a status dot: blue = needs you, amber = working, gray = idle
+  const fill = needs().length ? '#3b82f6' : Object.values(TABS).some(t => t.busy?.()) ? '#f59e0b' : '#a1a1aa';
+  const href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="${fill}"/></svg>`);
   if (favLink.href !== href) favLink.href = href;
 }
 

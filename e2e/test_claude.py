@@ -91,11 +91,12 @@ class ScreenTest(TermTest):
         self.wait_state(tid, "idle")
 
     def test_favicon(self) -> None:
-        """The favicon gets an amber ring while it works and a blue dot while it asks."""
+        """The favicon is a gray dot when idle, amber while it works and blue while it asks."""
         tid = self.agent()
         has = "c => decodeURIComponent(document.querySelector('link[rel=icon]').href).includes(c)"
         self.assertNotIn("#f59e0b", favicon(self.page))
         self.assertNotIn("#3b82f6", favicon(self.page))
+        self.assertIn("#a1a1aa", favicon(self.page))
         self.type_line(tid, "busy")
         self.page.wait_for_function(has, arg="#f59e0b", timeout=WAIT)
         self.wait_state(tid, "idle")

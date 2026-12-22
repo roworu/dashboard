@@ -30,7 +30,7 @@ fold or unfold it (kept in the browser); its header has buttons for a new agent 
 Code, Close (ends its tabs, editors and hides it) and Remove (also takes it off the list; its files stay). "Open project"
 at the bottom opens the system's folder picker (macOS, zenity, kdialog, or the desktop portal over gdbus; without one it
 asks for a path) and opens the folder as a project, or reopens a closed one. A tab shows its state (working, needs you), and the
-favicon gets a dot when a tab needs you. The × on a tab closes it; right-click a tab to pin or rename it. Ctrl+Alt+1..9
+favicon is only a status dot: blue when a tab needs you, amber while one works, gray when all are idle. The × on a tab closes it; right-click a tab to pin or rename it. Ctrl+Alt+1..9
 (Option+1..9 on a Mac) opens the Nth tab. An agent tab has Tasks and Notes switches at its right edge: they open a side
 panel with the tasks or knowledge base pages of its repo or project. Settings has two panes, like macOS and KDE Plasma
 settings: the sections on the left (AI agent, Appearance with the theme: System, Light or Dark, Terminal, VS Code,
