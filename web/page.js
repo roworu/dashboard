@@ -283,12 +283,11 @@ menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
   const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();
   (bs[i + (e.key === 'ArrowDown' ? 1 : -1)] || (e.key === 'ArrowUp' ? $('#bar [data-search]') : null))?.focus();
 });
-// ---- what needs you (tabs that ask or finished, and what extensions add): the favicon's color ----
+// ---- the favicon's color: blue while a tab asks you ----
 const HEALTH = [];  // fn() -> [{text, key}]
-const needs = () => [...tabOrder().filter(k => TABS[k].needs?.()).map(k => ({text: `${TABS[k].name}: ${TABS[k].needs()}`, key: k})), ...HEALTH.flatMap(f => f())];
 const favLink = Object.assign(document.createElement('link'), {rel: 'icon'}); document.head.append(favLink);
-function favicon() {  // only a status dot: blue = needs you, amber = working, gray = idle
-  const fill = needs().length ? '#3b82f6' : Object.values(TABS).some(t => t.busy?.()) ? '#f59e0b' : '#a1a1aa';
+function favicon() {  // only a status dot: blue = a tab asks you, amber = working, gray = idle
+  const fill = Object.values(TABS).some(t => !t.done && t.st === 'ask') ? '#3b82f6' : Object.values(TABS).some(t => t.busy?.()) ? '#f59e0b' : '#a1a1aa';
   const href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="${fill}"/></svg>`);
   if (favLink.href !== href) favLink.href = href;
 }
