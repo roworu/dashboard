@@ -18,15 +18,15 @@ class AgentDef(unittest.TestCase):
 
     def test_cmd(self) -> None:
         a = claude.AGENT
-        self.assertEqual(a.cmd("t", ""), ["claude", "-n", "t"])
-        self.assertEqual(a.cmd("t", "do"), ["claude", "-n", "t", "do"])
+        self.assertEqual(a.cmd("t", ""), ["claude"])
+        self.assertEqual(a.cmd("t", "do"), ["claude", "do"])
         self.assertEqual(a.rules, ("--append-system-prompt-file", "{}"))
         self.assertIs(core.AGENTS["claude"], a)
 
     def test_args(self) -> None:
         with mock.patch.dict(claude.CONF, {"args": ["--model", "x"]}):
             self.assertEqual(
-                claude.AGENT.cmd("t", ""), ["claude", "--model", "x", "-n", "t"]
+                claude.AGENT.cmd("t", ""), ["claude", "--model", "x"]
             )
 
     def test_patterns(self) -> None:
@@ -124,6 +124,52 @@ class Helpers(unittest.TestCase):
             ),
         ):
             self.assertEqual(claude.dash_panes(), {200, 201})
+
+
+class Titles(unittest.TestCase):
+    """session_title / session_retitle: a tab's chat file found by the agent's pid."""
+
+    def setUp(self) -> None:
+        root = HOME / "titles"
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "sessions").mkdir(parents=True)
+        (root / "projects" / "-w").mkdir(parents=True)
+        (root / "sessions" / "7.json").write_text(json.dumps({"pid": 7, "sessionId": "s1"}))
+        self.chat = root / "projects" / "-w" / "s1.jsonl"
+        for k, v in (("SESSIONS_DIR", root / "sessions"), ("CHATS_DIR", root / "projects"), ("_chat_files", {}), ("_titles", {})):
+            p = mock.patch.object(claude, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def lines(self, *ds: dict, end: str = "\n") -> None:
+        with self.chat.open("a") as f:
+            f.write("\n".join(json.dumps(d, separators=(",", ":")) for d in ds) + end)
+
+    def test_title(self) -> None:
+        self.assertEqual(claude.session_title("8"), "")  # no session file
+        self.assertEqual(claude.session_title("7"), "")  # no chat file yet
+        self.lines({"type": "user", "message": {"content": "hi"}, "cwd": "/w"})
+        self.assertEqual(claude.session_title("7"), "")
+        self.lines({"type": "ai-title", "aiTitle": "Fix the bar"})
+        self.assertEqual(claude.session_title("7"), "Fix the bar")
+        self.lines({"type": "custom-title", "customTitle": "mine"}, end="")  # a line still being written
+        self.assertEqual(claude.session_title("7"), "Fix the bar")
+        with self.chat.open("a") as f:
+            f.write("\n")  # the line ends
+        self.assertEqual(claude.session_title("7"), "mine")  # a /rename wins
+        self.lines({"type": "ai-title", "aiTitle": "Other"})
+        self.assertEqual(claude.session_title("7"), "mine")
+
+    def test_retitle(self) -> None:
+        self.assertEqual(claude.session_retitle("7"), "")  # no chat
+        self.lines({"type": "user", "message": {"content": "fix the tab bar"}, "cwd": "/w"})
+        with mock.patch.object(claude, "run", return_value=(0, "a warning\n\"Tab bar fix\"\n")) as r:
+            self.assertEqual(claude.session_retitle("7"), "Tab bar fix")
+        cmd = r.call_args[0][0]
+        self.assertEqual(cmd[:4], ["claude", "-p", "--model", "haiku"])
+        self.assertIn("fix the tab bar", cmd[-1])
+        with mock.patch.object(claude, "run", return_value=(1, "error")):
+            self.assertEqual(claude.session_retitle("7"), "")
 
 
 class Outside(unittest.TestCase):

@@ -53,7 +53,7 @@ const codeBtn = (d, kind, name, text = false) => d.code ? btn('/code', {kind, na
 
 // ---- registries the extensions fill ----
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
-const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), close?()}: tabs under their project ('term:<id>')
+const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), retitle?(), close?()}: tabs under their project ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
 const SEARCH = [];    // {id, label, find: async fn(words) -> [{icon, label, sub, go()}]}: what the search in the bar finds, by source
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
@@ -96,7 +96,7 @@ $('#view').addEventListener('click', e => {
 SETTINGS.push({id: 'about', label: 'About', icon: 'info', order: 920, html: () => '<h3>About</h3>'
   + group(setRow('Version ' + esc(VERSION), 'pull the dashboard code (fast-forward only); it restarts by itself', btn('/update', {}, 'Update')),
     setRow('Server', 'restart on the current code; tabs keep running in tmux', btn('/reload', {}, 'Restart')))
-  + '<h4>Keys</h4>' + group(...[['Go to tab 1…9', IS_MAC ? 'Option + 1…9' : 'Ctrl + Alt + 1…9'], ['Pin or rename a tab', 'right-click it'],
+  + '<h4>Keys</h4>' + group(...[['Go to tab 1…9', IS_MAC ? 'Option + 1…9' : 'Ctrl + Alt + 1…9'], ['Pin, rename or describe a tab', 'right-click it'],
     ...HELP.map(([w, mac, lin]) => [w, IS_MAC ? mac : lin])].map(([w, k]) => infoRow(esc(w), '', `<kbd>${esc(k)}</kbd>`, 'key')))});
 // ---- link bar on top, tabs in the left column ----
 let view = sessionStorage.getItem('liteView') || '';
@@ -114,6 +114,17 @@ function bar() {
 // ---- the tabs column can fold to a rail of icons (localStorage 'liteSidebar') ----
 const sidebar = hide => { document.body.classList.toggle('notabs', hide); localStorage.setItem('liteSidebar', hide ? 'hide' : ''); dispatchEvent(new Event('resize')); };
 sidebar(localStorage.getItem('liteSidebar') === 'hide');
+// ---- drag the column's right edge to make it wider or narrower (localStorage 'liteTabW') ----
+const tabW = w => { w = Math.max(160, Math.min(480, Math.round(w))); document.body.style.setProperty('--tabw', w + 'px'); return w; };
+tabW(+localStorage.getItem('liteTabW') || 200);
+document.body.append(Object.assign(document.createElement('div'), {id: 'tabsize', title: 'drag to resize the tabs column; double-click: default width'}));
+$('#tabsize').addEventListener('pointerdown', e => {
+  e.preventDefault(); const h = e.target; h.setPointerCapture(e.pointerId); document.body.classList.add('sizing');
+  const move = ev => tabW(ev.clientX), up = ev => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up);
+    document.body.classList.remove('sizing'); localStorage.setItem('liteTabW', tabW(ev.clientX)); dispatchEvent(new Event('resize')); };
+  h.addEventListener('pointermove', move); h.addEventListener('pointerup', up);
+});
+$('#tabsize').addEventListener('dblclick', () => { localStorage.setItem('liteTabW', tabW(200)); dispatchEvent(new Event('resize')); });
 // ---- the update button: a click pulls the code, then restarts; hover shows the version and whether the code's remote has newer commits ----
 let upd = null, updAt = 0;  // the last /update/check result: {new: [lines]} or {error}
 const updHtml = () => `<button data-upd>${ic('refresh')}${upd?.new?.length ? '<i class=dot></i>' : ''}</button>`
@@ -162,6 +173,7 @@ for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-tab-close]')) return TABS[a.dataset.v]?.close();
+  if (e.target.closest('[data-tab-retitle]')) return TABS[a.dataset.v]?.retitle?.();
   if (e.target.closest('[data-tf]')) { const k = a.dataset.v; TFOLD.has(k) ? TFOLD.delete(k) : TFOLD.add(k); localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD])); return bar(); }
   show(a.dataset.v);
 });
@@ -192,7 +204,8 @@ const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKi
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() || fold && kids.some(c => TABS[c].needs?.()) ? ' needs' : ''}${d ? ' sub' : ''}"`
     + `${d ? ` style="--d:${d}"` : ''} title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
     + (kids.length ? `<span class="tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started">${ic('chev')}</span>` : '')
-    + t.bar() + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+    + t.bar() + (t.canRetitle ? `<span class="tre${t.titling ? ' spin' : ''}" data-tab-retitle title="make a new description from the chat">${ic('refresh')}</span>` : '')
+    + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);
@@ -211,7 +224,7 @@ $('#tabs').addEventListener('contextmenu', e => {
   const a = e.target.closest('a.tab'); if (!a) return;
   e.preventDefault();
   const k = a.dataset.v, t = TABS[k];
-  menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…']].filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
+  menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…']].filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
   Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.tab = k;
 });
 let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
@@ -248,6 +261,7 @@ menu.addEventListener('click', e => {
   if (!e.target.dataset.tabAct) return;
   const a = e.target.dataset.tabAct, k = menu.dataset.tab, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
+  else if (a === 'describe') { const d = prompt('What this tab is about, in a few words (shown on hover)', t.desc || ''); if (d !== null) t.describe(d); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
 addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search], [data-ssrc]')) menu.hidden = true; });

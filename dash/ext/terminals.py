@@ -79,6 +79,12 @@ class Term:
     last_out: float = 0.0  # time of the last output; the status check follows output
     checked: float = 0.0
     idle_since: float = 0.0  # first check that saw idle after work; idle is reported only once it holds IDLE_HOLD s
+    born: float = 0.0  # start time (tmux session_created)
+    active: float = 0.0  # last message: the user pressed Enter, or the agent finished (busy -> idle); tmux @active
+    desc: str = ""  # short note on what the tab is about, set by the user or by Refresh; tmux @desc
+    auto: str = ""  # the agent's own title for its session (Agent.title); shown when desc is empty
+    titled: bool = False  # auto was read once; then again each time the agent finishes
+    pane: str = ""  # tmux pane_pid: the agent's pid in an agent tab
 
 
 TERMS: dict[int, Term] = {}
@@ -137,7 +143,7 @@ def tmux(project: str, *args: str) -> tuple[int, str]:
 
 
 def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = "", tag: str = "", project: str | None = None,
-          parent: str = "") -> int:
+          parent: str = "", desc: str = "") -> int:
     """Start cmd in a new tmux session of a project (default: the one cwd is in; a plain PTY if tmux is missing);
     return the terminal id. Ids are unique over all projects. parent: the tmux session of the tab that started it."""
     project = project if project is not None else project_of(cwd)
@@ -147,16 +153,17 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
         _state["seq"] += 1
         tid = _state["seq"]
     if not shutil.which("tmux"):
-        return open_pty(tid, title, cwd, cmd, agent=agent, name=name, tag=tag, project=project)
+        return open_pty(tid, title, cwd, cmd, agent=agent, name=name, tag=tag, project=project, born=time.time(), desc=desc)
     session = f"{PREFIX}{tid}"
     # The MCP server (dash/mcp.py) reads these: tab_new records this tab as the parent, report_back writes to the parent.
     env = ["-e", f"DASHBOARD_TAB={session}", "-e", f"DASHBOARD_PARENT={parent}"]
     code, out = tmux(project, "new-session", "-d", "-s", session, *env, "-x", "120", "-y", "40", "-c", str(cwd), *cmd)
     if code:
         raise RuntimeError(f"tmux: {out}")
-    for k, v in (("@title", title), ("@agent", agent or "-"), ("@name", name), ("@tag", tag), ("@parent", parent)):
+    for k, v in (("@title", title), ("@agent", agent or "-"), ("@name", name), ("@tag", tag), ("@parent", parent), ("@desc", desc)):
         tmux(project, "set-option", "-t", session, k, v)
-    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, name, tag, project, parent)
+    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, name, tag, project, parent,
+                   born=time.time(), desc=desc)
     print("new tab:" + attach_line(TERMS[tid])[1:], flush=True)
     return tid
 
@@ -166,23 +173,25 @@ def adopt(project: str) -> None:
     number as id unless a tab of another project has it."""
     if not shutil.which("tmux"):
         return
-    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@tag}\t#{@parent}")
+    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@tag}\t#{@parent}"
+                     "\t#{session_created}\t#{@active}\t#{@desc}")
     if code:
         return  # no tmux server yet
     known = {(t.project, t.session) for t in TERMS.values()}
     for line in out.splitlines():
-        name, title, cwd, ag, label, tag, parent = (line.split("\t") + [""] * 6)[:7]
+        name, title, cwd, ag, label, tag, parent, born, active, desc = (line.split("\t") + [""] * 9)[:10]
         ag = "" if ag == "-" else ag
         m = re.fullmatch(rf"{re.escape(PREFIX)}(\d+)", name)
         if m and (project, name) not in known:
             with COND:
                 tid = int(m[1]) if int(m[1]) not in TERMS else _state["seq"] + 1
                 _state["seq"] = max(_state["seq"], tid)
-            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, ag, label, tag, project, parent)
+            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, ag, label, tag, project, parent,
+                     born=float(born or 0), active=float(active or 0), desc=desc)
 
 
 def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", agent: str = "", name: str = "", tag: str = "",
-             project: str = "", parent: str = "") -> int:
+             project: str = "", parent: str = "", born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
     """Run cmd in a new PTY under id tid and stream its output."""
     master, slave = os.openpty()
     tty = os.ttyname(slave)
@@ -203,7 +212,8 @@ def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "",
     )
     os.close(slave)
     with COND:
-        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, agent=agent, name=name, tag=tag, project=project, parent=parent)
+        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, agent=agent, name=name, tag=tag, project=project, parent=parent,
+                 born=born, active=active, desc=desc)
         TERMS[t.id] = t
         bump()
     threading.Thread(target=pump, args=(t,), daemon=True).start()
@@ -291,7 +301,18 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
             os.write(t.master, data.encode())
         except OSError:
             pass
+        if "\r" in data.replace("\x1b\r", "") and not REPLY_RE.fullmatch(data) and not MOUSE_RE.fullmatch(data):  # Enter, not Shift+Enter
+            mark_active(t)
     return {}
+
+
+def mark_active(t: Term) -> None:
+    """Note the time of a message in or out of the tab; kept in tmux, so it survives restarts."""
+    t.active = time.time()
+    if t.session:
+        tmux(t.project, "set-option", "-t", t.session, "@active", str(int(t.active)))
+    with COND:
+        bump()
 
 
 def term_resize(tid: int, cols: int, rows: int, cid: str = "") -> dict:
@@ -333,6 +354,28 @@ def term_rename(tid: int, name: str) -> dict:
         t.name = name.strip()[:80]
         if t.session:
             tmux(t.project, "set-option", "-t", t.session, "@name", t.name)
+        with COND:
+            bump()
+    return {}
+
+
+def term_retitle(tid: int) -> dict:
+    """Make a new description for an agent tab (Agent.retitle) and keep it as the tab's note."""
+    t = TERMS.get(tid)
+    ag = t and AGENTS.get(t.agent)
+    if not (ag and ag.retitle and t.pane):
+        return toast("err", "This tab has no agent session to describe")
+    desc = ag.retitle(t.pane)
+    return term_describe(tid, desc) if desc else toast("err", "Could not make a description", "The agent's chat may be empty yet.")
+
+
+def term_describe(tid: int, desc: str) -> dict:
+    """Set a tab's short note ("" = none); kept in tmux, so it survives restarts."""
+    t = TERMS.get(tid)
+    if t:
+        t.desc = " ".join(desc.split())[:120]
+        if t.session:
+            tmux(t.project, "set-option", "-t", t.session, "@desc", t.desc)
         with COND:
             bump()
     return {}
@@ -394,6 +437,16 @@ def status_loop() -> None:
                         st, t.checked = "busy", t.checked - 1.5  # keep busy; check again in 0.5 s
                 else:
                     t.idle_since = 0.0
+            if st == "idle" and t.status == "busy":
+                mark_active(t)  # the agent finished its answer
+            if ag and ag.title and st and (not t.titled or st == "idle" and t.status == "busy"):
+                auto = ag.title(pid)
+                t.titled, t.pane = True, pid
+                auto = "" if auto in (t.title, t.name) else auto  # a tab of older runs: its session is named after the tab
+                if auto != t.auto:
+                    with COND:
+                        t.auto = auto
+                        bump()
             if (st, cmd, path, n, sub) != (t.status, t.cmd, t.path, t.shells, t.subagents):
                 with COND:
                     t.status, t.cmd, t.path, t.shells, t.subagents = st, cmd, path, n, sub
@@ -411,9 +464,11 @@ def term_events(
             msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "tmux": bool(t.session), "agent": t.agent, "tag": t.tag,
                                   "project": t.project, "session": t.session, "parent": t.parent}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
-        if status.get(t.id) != (t.status, t.cmd, t.path, t.shells, t.subagents, t.name):
-            msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "subagents": t.subagents, "name": t.name}))
-            status[t.id] = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name)
+        now = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name, t.desc, t.auto, t.born, t.active, bool(t.pane))
+        if status.get(t.id) != now:
+            msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "subagents": t.subagents, "name": t.name,
+                                    "desc": t.desc or t.auto, "born": t.born, "active": t.active, "retitle": bool(t.pane)}))
+            status[t.id] = now
         if t.size[0] and sizes.get(t.id) != t.size:
             msgs.append(("size", {"id": t.id, "cols": t.size[0], "rows": t.size[1]}))
             sizes[t.id] = t.size
@@ -563,6 +618,8 @@ POST = {
     "/term/resize": lambda q: term_resize(int(q["id"]), int(q["cols"]), int(q["rows"]), str(q.get("cid", ""))),
     "/term/close": lambda q: term_close(int(q["id"])),
     "/term/rename": lambda q: term_rename(int(q["id"]), str(q.get("name", ""))),
+    "/term/describe": lambda q: term_describe(int(q["id"]), str(q.get("desc", ""))),
+    "/term/retitle": lambda q: term_retitle(int(q["id"])),
     "/term/redraw": lambda q: term_redraw(int(q["id"])),
 }
 ADDONS = ["addon-fit.js", "addon-webgl.js", "addon-clipboard.js", "addon-unicode11.js"]

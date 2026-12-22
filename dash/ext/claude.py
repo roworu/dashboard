@@ -18,7 +18,8 @@ CONF = conf(__name__)
 AGENT = Agent(
     name="claude",
     label="Claude",
-    cmd=lambda title, prompt: ["claude", *CONF.get("args", []), "-n", title] + ([prompt] if prompt else []),
+    # No "-n": a named session gets no ai-title, the title Claude Code makes itself (the tab's description).
+    cmd=lambda title, prompt: ["claude", *CONF.get("args", [])] + ([prompt] if prompt else []),
     commands=("claude",),
     busy=CONF.get("busy", r"^\S \S+… \("),
     ask=CONF.get("ask", r"^\s*Do you want to|^\s*❯ \d+\. "),
@@ -26,6 +27,8 @@ AGENT = Agent(
     tools=lambda s: ["--mcp-config", json.dumps({"mcpServers": s})],  # added to the user's servers, this run only
     shells=r"/\.claude/shell-snapshots/",  # each Bash/Monitor tool command: bash -c 'source <snapshot> ...'
     subagents=CONF.get("subagents", r"^(?:  |❯ )[●◯] \S+  \S"),  # list under the prompt: "  ◯ general-purpose  Sleep test agent ..." (❯ = selected); not "  ● main"
+    title=lambda pid: session_title(pid),
+    retitle=lambda pid: session_retitle(pid),
     icon="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1",
     color="#d97757",
 )
@@ -260,6 +263,59 @@ def chat_target(sid: str) -> Target:
         raise ValueError(f"the chat's folder is gone: {c['cwd']}")
     name = c["name"] if c["name"] not in AGENTS else ""  # a tab started without a name is named after its agent
     return Target(Path(c["cwd"]), name or c["first"][:40] or sid[:8], args=("--resume", sid))
+
+
+_chat_files: dict[str, Path] = {}  # session id -> its chat file
+_titles: dict[Path, tuple[int, str, str]] = {}  # chat file -> (bytes read, ai-title, custom title): only new lines are read
+
+
+def chat_file(pid: str) -> Path | None:
+    """The chat file of a running Claude Code process (its ~/.claude/sessions/<pid>.json names the session)."""
+    try:
+        sid = json.loads((SESSIONS_DIR / f"{pid}.json").read_text())["sessionId"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if sid not in _chat_files:
+        f = next(CHATS_DIR.glob(f"*/{sid}.jsonl"), None)
+        if not f:
+            return None
+        _chat_files[sid] = f
+    return _chat_files[sid]
+
+
+def session_title(pid: str) -> str:
+    """The session's title: its /rename name, else the ai-title Claude Code made; "" if none yet."""
+    f = chat_file(pid)
+    if not f:
+        return ""
+    pos, ai, custom = _titles.get(f, (0, "", ""))
+    try:
+        with f.open("rb") as fh:
+            fh.seek(pos)
+            data = fh.read()
+    except OSError:
+        return custom or ai
+    end = data.rfind(b"\n") + 1  # a line still being written is read next time
+    for raw in data[:end].splitlines():
+        if raw.startswith((b'{"type":"ai-title"', b'{"type":"custom-title"')):
+            with contextlib.suppress(ValueError):
+                d = json.loads(raw)
+                ai, custom = d.get("aiTitle") or ai, d.get("customTitle") or custom
+    _titles[f] = (pos + end, ai, custom)
+    return custom or ai
+
+
+def session_retitle(pid: str) -> str:
+    """A new title of a few words for the session, from its recent text (one haiku call, no tools or MCP)."""
+    f = chat_file(pid)
+    c = f and chat_read(f)
+    if not c:
+        return ""
+    ask = "Give a title of 3 to 6 words for this coding session. Reply with the title only, no quotes.\n\n"
+    code, out = run(["claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+                     ask + "\n".join(c["lines"][-60:])[-6000:]], timeout=90)
+    lines = [l.strip().strip('"') for l in out.splitlines() if l.strip()]
+    return "" if code or not lines else lines[-1]
 
 
 TARGETS = {"claude-session": resume_target, "claude-chat": chat_target}

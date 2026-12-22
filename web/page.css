@@ -45,14 +45,15 @@ body.notabs #tabs :is(.pn,.pb,.count,.pe,.tname,.tclose,.tpin,.pf,.tf){display:n
 #tabs .pi{display:none}body.notabs #tabs .pi{display:block;flex:1;text-align:center;font-weight:700;font-size:11px}
 body.notabs #tabs .ph{padding:0;justify-content:center}
 body.notabs #tabs .proj.fold .pi{opacity:.6}
-body.notabs #tabs a.tab,body.notabs #tabs a.tab.sub{position:relative;justify-content:center;padding:0}
+body.notabs #tabs a.tab,body.notabs #tabs a.tab.sub{position:relative;justify-content:center;padding:0;height:30px}
+body.notabs #tabs a.tab .tre{display:none}
 body.notabs #tabs a.tab .ic{margin:0;width:16px;height:16px}
 body.notabs #tabs a.tab .tdot{position:absolute;top:4px;right:6px;margin:0;width:7px;height:7px}
 body.notabs #tabs a.tab.pin::after{content:"";position:absolute;left:3px;top:8px;bottom:8px;width:2px;border-radius:1px;background:var(--muted)}
 body.notabs #tabs button.padd,body.notabs #tabs .tacts button{justify-content:center;padding:0;font-size:0}
 body.notabs #tabs button.padd .ic{margin:0;width:16px;height:16px}
 body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.1}
-#tabs{position:fixed;left:0;top:44px;bottom:0;width:200px;box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px;
+#tabs{position:fixed;left:0;top:44px;bottom:0;width:var(--tabw,200px);box-sizing:border-box;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px;
   background:var(--bg);border-right:1px solid var(--border)}
 #tabs a.tab{min-width:0;padding:0 6px 0 22px}
 #tabs a.tab.pin{font-weight:600}
@@ -60,7 +61,13 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs .tf{display:flex;flex:none;justify-content:center;margin-left:-17px;width:17px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
 #tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
-#tabs .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
+#tabs .tname>*{overflow:hidden;text-overflow:ellipsis}
+#tabs .tdesc{font-size:11px;font-weight:400;color:var(--muted);line-height:1.25}
+#tabs a.tab:has(.tdesc){height:auto;min-height:30px;padding-top:4px;padding-bottom:4px}
+#tabs .tre{padding:3px;border-radius:var(--r);display:none;color:var(--muted)}#tabs .tre .ic{margin:0;width:12px;height:12px}
+#tabs a.tab:hover .tre,#tabs .tre.spin{display:flex}#tabs .tre:hover{background:var(--active);color:var(--text)}
+#tabs .tre.spin .ic{animation:tspin 1s linear infinite}@keyframes tspin{to{transform:rotate(360deg)}}
 #tabs .tclose{margin-left:auto;padding:3px;border-radius:var(--r);display:flex;opacity:0}
 #tabs .tclose .ic{margin:0;width:13px;height:13px}
 #tabs .tpin{margin-left:auto;padding:3px;display:flex;color:var(--muted);opacity:.6}#tabs .tpin .ic{margin:0;width:12px;height:12px}
@@ -84,7 +91,10 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs .tacts{display:flex;flex-direction:column;gap:1px;margin-top:6px;padding-top:6px;border-top:1px solid var(--border)}
 #tabs .tacts button{justify-content:flex-start}
 #tabs .tacts:empty{display:none}
-#main{margin-left:200px}
+#main{margin-left:var(--tabw,200px)}
+#tabsize{position:fixed;top:44px;bottom:0;left:calc(var(--tabw,200px) - 3px);width:6px;z-index:3;cursor:col-resize}
+#tabsize:hover,body.sizing #tabsize{background:var(--accent);opacity:.4}body.notabs #tabsize{display:none}
+body.sizing{cursor:col-resize;user-select:none}body.sizing iframe,body.sizing .xterm{pointer-events:none}
 .tdot{flex:none;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--muted);opacity:.5}
 .tdot.off{visibility:hidden}.tdot.busy{background:var(--warn);opacity:1}.tdot.ask{background:var(--accent);opacity:1}.tdot.done{background:transparent;border:1px solid var(--muted)}
 

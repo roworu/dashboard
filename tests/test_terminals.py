@@ -168,15 +168,16 @@ class Spawn(Base):
             mock.patch.object(tm.shutil, "which", return_value=None),
             mock.patch.object(tm, "open_pty", return_value=7) as op,
         ):
-            self.assertEqual(tm.spawn("x", WS, ["bash"], "claude", "n", "x:h"), 7)
+            with mock.patch.object(tm.time, "time", return_value=5.0):
+                self.assertEqual(tm.spawn("x", WS, ["bash"], "claude", "n", "x:h", desc="d"), 7)
         tid = op.call_args[0][0]
         self.assertEqual(
             op.call_args,
-            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h", project=""),
+            mock.call(tid, "x", WS, ["bash"], agent="claude", name="n", tag="x:h", project="", born=5.0, desc="d"),
         )
 
     def test_tmux(self) -> None:
-        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project="", parent=""):
+        def fake_open(tid, title, cwd, cmd, session="", agent="", name="", tag="", project="", parent="", **_):
             tm.TERMS[tid] = term(
                 tid, title=title, session=session, agent=agent, name=name, tag=tag
             )
@@ -195,7 +196,7 @@ class Spawn(Base):
         self.assertEqual(first[5:9], ("-e", f"DASHBOARD_TAB=tab-{tid}", "-e", "DASHBOARD_PARENT="))
         opts = {c[0][4]: c[0][5] for c in tx.call_args_list[1:]}
         self.assertEqual(
-            opts, {"@title": "x", "@agent": "-", "@name": "nm", "@tag": "tg", "@parent": ""}
+            opts, {"@title": "x", "@agent": "-", "@name": "nm", "@tag": "tg", "@parent": "", "@desc": ""}
         )
         self.assertEqual(tm.TERMS[tid].session, f"tab-{tid}")
 
@@ -260,7 +261,7 @@ class Spawn(Base):
         tm._state["seq"] = 0
         out = (
             "tab-2\tknown\t/x\tclaude\t\t\n"  # already attached
-            "tab-9\tpi\t/w\tpi\tnm\tx:h\ttab-2\n"
+            "tab-9\tpi\t/w\tpi\tnm\tx:h\ttab-2\t100\t200\twhat it does\n"
             "tab-4\tshell\t\t\t\t\n"  # no agent, no path
             "tab-5\told\t/y\n"  # short line
             "tab-6\tsh\t/z\t-\t\t\n"  # "-" = no agent
@@ -288,6 +289,7 @@ class Spawn(Base):
                 "tab-2",
             ),
         )
+        self.assertEqual(next(c[1] for c in op.call_args_list if c[0][0] == 9), {"born": 100.0, "active": 200.0, "desc": "what it does"})
         self.assertEqual(calls[4][2], WS)  # no path: the project folder
         self.assertEqual(calls[4][5], "")
         self.assertEqual(calls[5][5], "")
@@ -364,7 +366,7 @@ class StartAgent(Base):
             json.loads(cmd[2]), {"mcpServers": {"dashboard": core.mcp_server("")}}
         )
         self.assertEqual(
-            cmd[3:], ["--append-system-prompt-file", str(core.rules("")), "-n", "claude"]
+            cmd[3:], ["--append-system-prompt-file", str(core.rules(""))]
         )
 
     def test_mcp_pi(self) -> None:
@@ -414,18 +416,18 @@ class StartAgent(Base):
         self.assertEqual(r["toast"]["title"], "Started Claude: claude")
         title, cwd, cmd, ag = self.spawn.call_args[0]
         self.assertEqual((title, cwd, ag), ("claude", WS, "claude"))
-        self.assertEqual(cmd, ["claude", "-n", "claude", "hi"])
+        self.assertEqual(cmd, ["claude", "hi"])
 
     def test_no_prompt(self) -> None:
         tm.start_agent("root", "", "")
-        self.assertEqual(self.spawn.call_args[0][2], ["claude", "-n", "claude"])
+        self.assertEqual(self.spawn.call_args[0][2], ["claude"])
 
     def test_rules_claude(self) -> None:
         self.rules()
         tm.start_agent("free", "", "")
         self.assertEqual(
             self.spawn.call_args[0][2],
-            ["claude", "--append-system-prompt-file", str(core.rules("")), "-n", "claude"],
+            ["claude", "--append-system-prompt-file", str(core.rules(""))],
         )
         self.assertIn("# ws project", core.rules("").read_text())  # the main prompt, written at the start
         self.assertNotIn(str(WS), str(core.rules("")))  # outside the project
@@ -449,7 +451,7 @@ class StartAgent(Base):
         )
         with mock.patch.object(core, "EXTS", [mod]):
             tm.start_agent("free", "", "")
-        self.assertEqual(seen, [("claude", ["claude", "-n", "claude"])])
+        self.assertEqual(seen, [("claude", ["claude"])])
         self.assertEqual(self.spawn.call_args[0][2][-1], "--x")
 
     def test_target(self) -> None:
@@ -461,7 +463,7 @@ class StartAgent(Base):
             r = tm.start_agent("thing", "x", "more")
         title, cwd, cmd, _ = self.spawn.call_args[0]
         self.assertEqual((title, cwd), ("nm", d))
-        self.assertEqual(cmd, ["claude", "-n", "nm", "do it more", "--resume", "s1"])
+        self.assertEqual(cmd, ["claude", "do it more", "--resume", "s1"])
         self.assertEqual(r["toast"]["body"], str(d))
 
     def test_target_no_cwd(self) -> None:
@@ -630,6 +632,36 @@ class Input(Base):
         self.assertEqual(t.name, "n" * 80)
         tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@name", "n" * 80)
 
+    def test_enter_marks_active(self) -> None:
+        """Enter is a message (kept in tmux @active); typing, Shift+Enter and terminal replies are not."""
+        t = self.add(session="tab-1")
+        with mock.patch.object(tm, "tmux") as tx, mock.patch.object(tm.os, "write"), mock.patch.object(tm.time, "time", return_value=50.0):
+            for d in ("a", "\x1b\r", "\x1b[12;40R"):
+                tm.term_input(t.id, d)
+            self.assertEqual(t.active, 0.0)
+            tm.term_input(t.id, "go\r")
+        self.assertEqual(t.active, 50.0)
+        tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@active", "50")
+
+    def test_describe(self) -> None:
+        t = self.add(session="tab-1")
+        with mock.patch.object(tm, "tmux") as tx:
+            tm.term_describe(t.id, "  fix\n the  " + "x" * 200)
+        self.assertEqual(t.desc, ("fix the " + "x" * 200)[:120])
+        tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@desc", t.desc)
+
+    def test_retitle(self) -> None:
+        ag = core.Agent("x", "X", lambda *a: [], ("x",), retitle=lambda pid: f"title of {pid}")
+        t = self.add(session="tab-1", agent="x")
+        with mock.patch.dict(tm.AGENTS, {"x": ag}), mock.patch.object(tm, "tmux"):
+            self.assertEqual(tm.term_retitle(t.id)["toast"]["kind"], "err")  # no pane seen yet
+            t.pane = "500"
+            tm.term_retitle(t.id)
+            self.assertEqual(t.desc, "title of 500")
+            with mock.patch.object(ag, "retitle", return_value=""):
+                self.assertEqual(tm.term_retitle(t.id)["toast"]["kind"], "err")
+        self.assertEqual(t.desc, "title of 500")
+
     def test_rename_plain(self) -> None:
         t = self.add()
         with mock.patch.object(tm, "tmux") as tx:
@@ -733,6 +765,22 @@ class Status(Base):
         t.last_out = t.checked + 1
         self.run_once("> ")
         self.assertEqual(t.status, "idle")
+
+    def test_title(self) -> None:
+        """The agent's own title is read on the first check and when it finishes; one equal to the tab's name is not shown."""
+        t = self.tab(title="claude")
+        with mock.patch.object(tm.AGENTS["claude"], "title", return_value="Fix the bar") as ti:
+            self.run_once("> ")
+        ti.assert_called_once_with("500")
+        self.assertEqual((t.auto, t.pane, t.titled), ("Fix the bar", "500", True))
+        t.last_out = t.checked + 1
+        with mock.patch.object(tm.AGENTS["claude"], "title", return_value="claude") as ti:
+            self.run_once("> ")  # idle again: not read
+            ti.assert_not_called()
+            t.status, t.idle_since, t.last_out = "busy", 1.0, t.checked + 1
+            self.run_once("> ")  # finished: read again
+        self.assertEqual(t.auto, "")
+        self.assertGreater(t.active, 0)
 
     def test_busy_resets_hold(self) -> None:
         t = self.tab(status="busy", idle_since=5.0)
@@ -882,6 +930,11 @@ class Events(Base):
         self.assertEqual(base64.b64decode(msgs["out"]["b64"]), b"new")
         self.assertEqual(msgs["size"], {"id": 1, "cols": 80, "rows": 24})
         self.assertEqual(msgs["status"]["st"], "busy")
+        t.auto, t.born, t.active = "auto", 1.0, 2.0
+        st = dict(tm.term_events(sent, exited, status, sizes))["status"]
+        self.assertEqual((st["desc"], st["born"], st["active"], st["retitle"]), ("auto", 1.0, 2.0, False))
+        t.desc = "mine"  # set by the user: wins over the agent's title
+        self.assertEqual(dict(tm.term_events(sent, exited, status, sizes))["status"]["desc"], "mine")
         t.subagents = 2
         self.assertEqual(
             dict(tm.term_events(sent, exited, status, sizes))["status"]["subagents"], 2

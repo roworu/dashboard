@@ -106,12 +106,22 @@ function addTerm(m) {
     },
     busy() { return !this.done && (this.st === 'busy' || this.shells > 0 || this.subagents > 0); },
     needs() { return !this.done && (this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : ''); },
-    tip() { return `${AGENTS[this.agent]?.label || 'shell'} · ${this.state()}\n${this.path || this.cwd}`; },
+    tip() {
+      const when = s => s ? new Date(s * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+      return [this.desc, `${AGENTS[this.agent]?.label || 'shell'} · ${this.state()}`, this.path || this.cwd,
+        this.born && 'started ' + when(this.born), this.active && 'last message ' + when(this.active)].filter(Boolean).join('\n');
+    },
     bar() {
       const st = this.done ? 'done' : this.needs() ? 'ask' : this.busy() ? 'busy' : '';
-      return `<span class="tdot ${st}"></span>` + ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color) + `<span class=tname>${esc(this.name)}</span>`;
+      return `<span class="tdot ${st}"></span>` + ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)
+        + `<span class=tname><span>${esc(this.name)}</span>${this.desc ? `<small class=tdesc>${esc(this.desc)}</small>` : ''}</span>`;
+    },
+    retitle() {  // the button shows only when the server can (canRetitle)
+      if (t.titling) return; t.titling = true; bar();
+      post('/term/retitle', {id: +m.id}).then(handle).finally(() => { t.titling = false; bar(); });
     },
     rename: n => post('/term/rename', {id: +m.id, name: n}).then(handle),
+    describe: d => post('/term/describe', {id: +m.id, desc: d}).then(handle),
     close: () => { if (t.done || confirm('Stop and close this tab?')) post('/term/close', {id: +m.id}).then(handle); },
     show() { t.bell = false; fit.fit(); claim(t, m.id); term.focus(); if (!t.done) post('/term/redraw', {id: +m.id}); }};
   let pend = '', sending = false;  // one input POST at a time, the rest goes out together next
@@ -148,7 +158,7 @@ on('status', m => {
   if (away && m.st === 'ask' && t.st !== 'ask') note('asks you');
   else if (was && done) { if (view !== key) t.bell = true; if (away) note('finished'); }
   if (m.st === 'busy' || m.st === 'ask') t.bell = false;
-  Object.assign(t, {st: m.st, shells: m.shells || 0, subagents: m.subagents || 0, path: m.path, name: m.name || t.title}); bar();
+  Object.assign(t, {st: m.st, shells: m.shells || 0, subagents: m.subagents || 0, path: m.path, name: m.name || t.title, desc: m.desc || '', born: m.born || 0, active: m.active || 0, canRetitle: !!m.retitle}); bar();
 });
 on('size', m => { const t = terms[m.id]; if (t && (t.term.cols !== m.cols || t.term.rows !== m.rows)) { t.remote = true; t.term.resize(m.cols, m.rows); t.remote = false; } });
 on('exit', m => { const t = terms[m.id]; if (t) { t.done = true; t.term.write(`\r\n\x1b[90m[exited with code ${m.code}]\x1b[0m\r\n`); bar(); } });
