@@ -116,7 +116,7 @@ function addTerm(m) {
       return `<span class="tdot ${st}"></span>` + ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)
         + `<span class=tname><span>${esc(this.name)}</span>${this.desc ? `<small class=tdesc>${esc(this.desc)}</small>` : ''}</span>`;
     },
-    retitle() {  // the button shows only when the server can (canRetitle)
+    retitle() {  // the menu item shows only when the server can (canRetitle)
       if (t.titling) return; t.titling = true; bar();
       post('/term/retitle', {id: +m.id}).then(handle).finally(() => { t.titling = false; bar(); });
     },

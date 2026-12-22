@@ -173,7 +173,6 @@ for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-tab-close]')) return TABS[a.dataset.v]?.close();
-  if (e.target.closest('[data-tab-retitle]')) return TABS[a.dataset.v]?.retitle?.();
   if (e.target.closest('[data-tf]')) { const k = a.dataset.v; TFOLD.has(k) ? TFOLD.delete(k) : TFOLD.add(k); localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD])); return bar(); }
   show(a.dataset.v);
 });
@@ -202,9 +201,9 @@ const tabOrder = () => { const keys = Object.keys(TABS), tree = (k, d = 0) => [k
 const TAB_MOD = IS_MAC ? 'Option+' : 'Ctrl+Alt+';
 const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKids(k), fold = TFOLD.has(k) && kids.length;
   return `<a href="#" data-v="${esc(k)}" class="tab${k === view ? ' on' : ''}${TS.pin.includes(k) ? ' pin' : ''}${t.needs?.() || fold && kids.some(c => TABS[c].needs?.()) ? ' needs' : ''}${d ? ' sub' : ''}"`
-    + `${d ? ` style="--d:${d}"` : ''} title="${esc((t.tip?.() || t.name) + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
+    + `${d ? ` style="--d:${d}"` : ''} title="${esc(t.name + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
     + (kids.length ? `<span class="tf${fold ? ' fold' : ''}" data-tf title="${fold ? 'show' : 'hide'} the tabs it started">${ic('chev')}</span>` : '')
-    + t.bar() + (t.canRetitle ? `<span class="tre${t.titling ? ' spin' : ''}" data-tab-retitle title="make a new description from the chat">${ic('refresh')}</span>` : '')
+    + t.bar()
     + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
@@ -224,7 +223,9 @@ $('#tabs').addEventListener('contextmenu', e => {
   const a = e.target.closest('a.tab'); if (!a) return;
   e.preventDefault();
   const k = a.dataset.v, t = TABS[k];
-  menu.innerHTML = [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…']].filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
+  menu.innerHTML = (t.tip ? `<div class=tinfo>${esc(t.tip())}</div>` : '')
+    + [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…'], t.canRetitle && t.agent && ['retitle', 'New description']]
+      .filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
   Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.tab = k;
 });
 let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
@@ -261,7 +262,8 @@ menu.addEventListener('click', e => {
   if (!e.target.dataset.tabAct) return;
   const a = e.target.dataset.tabAct, k = menu.dataset.tab, t = TABS[k]; menu.hidden = true; if (!t) return;
   if (a === 'rename') { const n = prompt('Tab name (empty = automatic)', t.name); if (n !== null) t.rename(n); }
-  else if (a === 'describe') { const d = prompt('What this tab is about, in a few words (shown on hover)', t.desc || ''); if (d !== null) t.describe(d); }
+  else if (a === 'describe') { const d = prompt('What this tab is about, in a few words (shown under its name)', t.desc || ''); if (d !== null) t.describe(d); }
+  else if (a === 'retitle') t.retitle();
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
 addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search], [data-ssrc]')) menu.hidden = true; });

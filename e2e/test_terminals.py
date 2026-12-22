@@ -182,7 +182,7 @@ class AgentTabTest(TermTest):
         self.assertEqual(sorted(p.name for p in WS.iterdir()), ["README.md"])  # nothing in the project
 
     def test_status(self) -> None:
-        """idle, working, asks you, idle again: in the tab's dot and tooltip."""
+        """idle, working, asks you, idle again: in the tab's dot and right-click menu."""
         tid = self.open_new("agent")
         dot = self.tab(tid).locator(".tdot")
         self.wait_screen(tid, "fake-agent")
@@ -190,7 +190,9 @@ class AgentTabTest(TermTest):
         self.type_line(tid, "busy")
         self.wait_state(tid, "working")
         expect(dot).to_have_class(re.compile(r"\bbusy\b"))
-        expect(self.tab(tid)).to_have_attribute("title", re.compile("Claude · working"))
+        self.tab(tid).click(button="right")
+        expect(self.page.locator("#menu .tinfo")).to_contain_text("Claude · working")
+        self.page.evaluate("menu.hidden = true")
         self.wait_state(tid, "idle")
         self.type_line(tid, "ask")
         self.wait_state(tid, "asks you")
