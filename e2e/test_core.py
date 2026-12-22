@@ -361,6 +361,72 @@ class ProcessTest(OwnDashTest):
         expect(page.locator("#msg.err")).to_contain_text("HTTP 403")
         expect(page.locator("#msg.err")).to_contain_text("stale page")
 
+    def test_tabs_come_back_after_stop(self) -> None:
+        """Ctrl+C or kill -9 stops the server, not the tabs: the next start attaches every tab again, the same
+        process with its id, name, description, times, parent and screen."""
+        d = self.dash()
+        page = self.open(d)
+        info = """() => Object.fromEntries(Object.entries(terms).map(([i, t]) => [i, {name: t.name, desc: t.desc, born: t.born,
+          active: t.active, agent: t.agent, session: t.session, parent: t.parent, cwd: t.cwd}]))"""
+        screen = """id => { const b = terms[id].term.buffer.active; let s = '';
+          for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; }"""
+
+        def new_tab(act) -> str:
+            before = set(page.evaluate("Object.keys(terms)"))
+            act()
+            page.wait_for_function("n => Object.keys(terms).some(i => !n.includes(i))", arg=list(before), timeout=15_000)
+            return next(i for i in page.evaluate("Object.keys(terms)") if i not in before)
+
+        def type_line(tid: str, text: str) -> None:
+            page.locator(f"#tabs a.tab[data-v='term:{tid}']").click()
+            page.evaluate("id => terms[id].term.focus()", tid)
+            page.keyboard.type(text)
+            page.keyboard.press("Enter")
+
+        def wait_screen(tid: str, text: str) -> None:
+            page.wait_for_function(f"([id, want]) => terms[id] && ({screen})(id).includes(want)", arg=[tid, text], timeout=30_000)
+
+        def pane_pid(tid: str) -> str:
+            return subprocess.run(["tmux", "-L", d.tmux_sock, "display-message", "-p", "-t", f"tab-{tid}", "#{pane_pid}"],
+                                  capture_output=True, text=True, check=False).stdout.strip()
+
+        shell = new_tab(lambda: page.click("[data-term-new=shell]"))
+        agent = new_tab(lambda: page.click("[data-term-new=agent]"))
+        child = new_tab(lambda: page.evaluate("p => post('/agent', p)", {"kind": "free", "project": "ws", "parent": f"tab-{agent}"}))
+        page.evaluate("id => post('/term/rename', {id: +id, name: 'my shell'})", shell)
+        page.evaluate("id => post('/term/describe', {id: +id, desc: 'checks the restart'})", agent)
+        type_line(shell, "echo pre-$((50+5))")
+        wait_screen(shell, "pre-55")
+        type_line(agent, "hello")
+        wait_screen(agent, "got: hello")
+        page.wait_for_function("ids => ids.every(i => terms[i]?.born) && terms[ids[0]].active && terms[ids[1]].active"
+                               " && terms[ids[0]].name === 'my shell' && terms[ids[1]].desc", arg=[shell, agent, child], timeout=15_000)
+        want, pids = page.evaluate(info), {t: pane_pid(t) for t in (shell, agent, child)}
+        self.assertEqual(want[shell]["name"], "my shell")
+        self.assertEqual(want[agent]["desc"], "checks the restart")
+        self.assertEqual((want[agent]["agent"], want[child]["parent"]), ("claude", f"tab-{agent}"))
+        self.assertTrue(all(pids.values()))
+
+        for sig in (signal.SIGINT, signal.SIGKILL):
+            with self.subTest(signal=sig.name):
+                d.stop(sig)
+                self.assertFalse(up(d.url))
+                if sig == signal.SIGINT:
+                    self.assertIn("stopped; tabs keep running in tmux", d.log())
+                self.assertEqual({t: pane_pid(t) for t in pids}, pids)  # the tabs' programs still run
+                d.start()
+                page = self.open(d)  # the old page's token is stale
+                page.wait_for_function("ids => ids.every(i => terms[i]?.born)", arg=list(pids), timeout=15_000)
+                self.assertEqual(page.evaluate(info), want)
+                self.assertEqual({t: pane_pid(t) for t in pids}, pids)
+                page.locator(f"#tabs a.tab[data-v='term:{shell}']").click()
+                wait_screen(shell, "pre-55")  # tmux kept the screen
+                type_line(shell, f"echo {sig.name}-$((50+6))")
+                wait_screen(shell, f"{sig.name}-56")
+                type_line(agent, f"after {sig.name}")
+                wait_screen(agent, f"got: after {sig.name}")
+                want = page.evaluate(info)  # typing moved the last message time
+
     def test_bad_saved_state(self) -> None:
         d = self.dash(env={"DASHBOARD_STATE": str(TMP / "no-such-state.json")})
         self.assertIn("could not restore state", d.log())

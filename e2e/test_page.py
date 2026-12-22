@@ -43,7 +43,7 @@ class ViewsTest(PageTest):
         tab = lambda k: p.locator(f"#tabs a.tab[data-v='{k}']")
         p.on("dialog", lambda d: d.accept("work"))
         tab(keys[1]).click(button="right")
-        expect(p.locator("#menu button")).to_have_text(["Pin", "Rename…"])
+        expect(p.locator("#menu button")).to_have_text(["Pin", "Rename…", "Describe…"])
         p.click("#menu [data-tab-act=pin]")
         expect(p.locator("#tabs a.tab").first).to_have_attribute("data-v", keys[1])
         expect(p.locator("#menu")).to_be_hidden()

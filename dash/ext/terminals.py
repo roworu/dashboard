@@ -153,7 +153,7 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
         _state["seq"] += 1
         tid = _state["seq"]
     if not shutil.which("tmux"):
-        return open_pty(tid, title, cwd, cmd, agent=agent, name=name, tag=tag, project=project, born=time.time(), desc=desc)
+        return open_pty(tid, title, cwd, cmd, agent=agent, name=name, tag=tag, project=project, born=int(time.time()), desc=desc)
     session = f"{PREFIX}{tid}"
     # The MCP server (dash/mcp.py) reads these: tab_new records this tab as the parent, report_back writes to the parent.
     env = ["-e", f"DASHBOARD_TAB={session}", "-e", f"DASHBOARD_PARENT={parent}"]
@@ -163,7 +163,7 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
     for k, v in (("@title", title), ("@agent", agent or "-"), ("@name", name), ("@tag", tag), ("@parent", parent), ("@desc", desc)):
         tmux(project, "set-option", "-t", session, k, v)
     tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, name, tag, project, parent,
-                   born=time.time(), desc=desc)
+                   born=int(time.time()), desc=desc)
     print("new tab:" + attach_line(TERMS[tid])[1:], flush=True)
     return tid
 
@@ -308,9 +308,9 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
 
 def mark_active(t: Term) -> None:
     """Note the time of a message in or out of the tab; kept in tmux, so it survives restarts."""
-    t.active = time.time()
+    t.active = int(time.time())  # whole seconds, as tmux keeps them (session_created, @active)
     if t.session:
-        tmux(t.project, "set-option", "-t", t.session, "@active", str(int(t.active)))
+        tmux(t.project, "set-option", "-t", t.session, "@active", str(t.active))
     with COND:
         bump()
 

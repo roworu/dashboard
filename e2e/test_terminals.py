@@ -167,7 +167,7 @@ class AgentTabTest(TermTest):
     """Agent tabs: command line, status from the screen, a notice when it asks while you look elsewhere."""
 
     def test_args(self) -> None:
-        """The agent gets the system prompt file (the main prompt, then the project's notes) and its name."""
+        """The agent gets the system prompt file (the main prompt, then the project's notes), and no name: Claude Code then titles the session."""
         rules = HOME / ".local" / "state" / "dashboard" / "agent-prompts" / "ws.md"
         self.post("/project/notes", {"slug": "ws", "text": "Our notes."})
         self.addCleanup(lambda: self.post("/project/notes", {"slug": "ws", "text": ""}))
@@ -175,7 +175,7 @@ class AgentTabTest(TermTest):
         self.wait_screen(tid, "fake-agent")
         line = next(l for l in self.screen(tid).splitlines() if "fake-agent" in l)
         self.assertIn(f"--append-system-prompt-file {rules}", line)
-        self.assertIn("-n claude", line)
+        self.assertNotIn(" -n ", line)
         text = rules.read_text()
         self.assertTrue(text.startswith("# ws project"))
         self.assertTrue(text.endswith("## Notes for this project\n\nOur notes.\n"))
