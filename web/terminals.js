@@ -108,13 +108,13 @@ function addTerm(m) {
     needs() { return !this.done && (this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : ''); },
     tip() {
       const when = s => s ? new Date(s * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
-      return [this.desc, `${AGENTS[this.agent]?.label || 'shell'} · ${this.state()}`, this.path || this.cwd,
-        this.born && 'started ' + when(this.born), this.active && 'last message ' + when(this.active)].filter(Boolean).join('\n');
+      return [['', this.desc], ['Status', `${AGENTS[this.agent]?.label || 'shell'} · ${this.state()}`], ['Folder', this.path || this.cwd],
+        ['Started', when(this.born)], ['Last message', when(this.active)]].filter(([, v]) => v);
     },
     bar() {
       const st = this.done ? 'done' : this.needs() ? 'ask' : this.busy() ? 'busy' : '';
       return `<span class="tdot ${st}">${ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)}</span>`
-        + `<span class=tname><span>${esc(this.name)}</span>${this.desc ? `<small class=tdesc>${esc(this.desc)}</small>` : ''}</span>`;
+        + `<span class=tname><span>${esc(this.name)}</span></span>`;
     },
     rename: n => post('/term/rename', {id: +m.id, name: n}).then(handle),
     describe: d => post('/term/describe', {id: +m.id, desc: d}).then(handle),

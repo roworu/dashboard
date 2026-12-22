@@ -227,7 +227,9 @@ $('#tabs').addEventListener('contextmenu', e => {
   const a = e.target.closest('a.tab'); if (!a) return;
   e.preventDefault();
   const k = a.dataset.v, t = TABS[k];
-  menu.innerHTML = (t.tip ? `<div class=tinfo>${esc(t.tip())}</div>` : '')
+  const tip = t.tip?.();  // a string, or [label, value] rows (no label: a line of its own)
+  menu.innerHTML = (!tip ? '' : `<div class=tinfo>${typeof tip === 'string' ? esc(tip)
+    : tip.map(([l, v]) => l ? `<dl><dt>${esc(l)}</dt><dd>${esc(v)}</dd></dl>` : `<p>${esc(v)}</p>`).join('')}</div>`)
     + [['pin', TS.pin.includes(k) ? 'Unpin' : 'Pin'], t.rename && ['rename', 'Rename…'], t.describe && ['describe', 'Describe…']]
       .filter(Boolean).map(([x, l]) => `<button data-tab-act=${x}>${l}</button>`).join('');
   Object.assign(menu.style, {left: e.clientX + 'px', top: e.clientY + 'px'}); menu.hidden = false; menu.dataset.tab = k;

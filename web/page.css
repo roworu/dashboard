@@ -62,7 +62,6 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
 #tabs .tname>*{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
-#tabs .tdesc{font-size:10px;font-weight:400;color:var(--muted);line-height:1.25}
 #tabs a.tab:has(.tname){height:auto;min-height:30px;padding-top:4px;padding-bottom:4px}
 #tabs .tclose{margin-left:auto;padding:3px;border-radius:var(--r);display:flex;opacity:0}
 #tabs .tclose .ic{margin:0;width:13px;height:13px}
@@ -119,6 +118,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 #menu button:hover{background:var(--hover)}
 #menu .dim{margin-left:6px}
 #menu .tinfo{white-space:pre-line;font-size:12px;color:var(--muted);padding:4px 8px 6px;margin-bottom:2px;border-bottom:1px solid var(--border);max-width:320px;overflow-wrap:anywhere}
+#menu .tinfo p{margin:0 0 6px;color:var(--text);font-size:13px}
+#menu .tinfo dl{display:grid;grid-template-columns:84px 1fr;gap:10px;margin:0 0 2px}#menu .tinfo dd{margin:0;color:var(--text)}
 #menu.found{max-height:70vh;overflow:auto;width:420px;max-width:90vw}#menu.found button{min-width:0}#menu .sempty{margin:6px 8px}
 #menu.found .dim{margin-left:auto;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #menu .ssrc{display:flex;flex-wrap:wrap;gap:4px;padding:4px 4px 6px;border-bottom:1px solid var(--border);margin-bottom:2px}
