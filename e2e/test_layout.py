@@ -59,9 +59,9 @@ class LayoutTest(PageTest):
         self.assertAlmostEqual(dots[1]["l"] - dots[0]["l"], 14, delta=0.5, msg="child indent")
         self.assertAlmostEqual(dots[2]["l"] - dots[1]["l"], 14, delta=0.5, msg="grandchild indent")
         first = self.box(p.locator("#tabs a.tab").first.locator(".tdot"))
-        self.assertAlmostEqual(dots[0]["l"], first["l"], delta=0.5, msg="a parent's dot is not in line with other tabs' dots")
-        pf, tf = self.box(p.locator("#tabs .ph .pf .ic").first), self.box(tab(keys[0]).locator(".tf .ic"))
-        self.assertAlmostEqual(tf["x"], pf["x"], delta=3, msg="a tab's chevron is not under the project's chevron")
+        chev = self.box(tab(keys[0]).locator(".tf"))
+        self.assertAlmostEqual(chev["l"], first["l"], delta=0.5, msg="a parent's chevron is not in line with other tabs' dots (no gutter)")
+        tf = self.box(tab(keys[0]).locator(".tf .ic"))
         tab(keys[0]).locator(".tf").click()  # fold: the chevron turns in place
         expect(tab(keys[0]).locator(".tf.fold")).to_have_count(1)
         p.wait_for_timeout(150)  # the turn's transition

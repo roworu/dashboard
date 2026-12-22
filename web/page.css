@@ -56,15 +56,14 @@ body.notabs #tabs .tacts button{font-size:11px;white-space:normal;line-height:1.
   background:var(--bg);border-right:1px solid var(--border)}
 #tabs a.tab{min-width:0;padding:0 6px}
 #tabs a.tab.pin{font-weight:600}
-#tabs :where(.proj:has(.tf)) a.tab{padding-left:22px}  /* room for the fold chevron only where a tab has tabs under it */
-#tabs a.tab.sub{padding-left:calc(22px + var(--d) * 14px)}
+#tabs a.tab.sub{padding-left:calc(23px + var(--d) * 14px)}
+#tabs a.tab:not(.sub) .tf{margin-left:0}  /* a top tab has no gutter: its chevron takes room in the row */
 #tabs .tf{display:flex;flex:none;justify-content:center;margin-left:-17px;width:17px;transition:transform .1s;color:var(--muted)}#tabs .tf .ic{width:12px;height:12px;margin:0}
 #tabs .tf.fold{transform:rotate(-90deg)}#tabs a.tab .count{margin:0 4px;font-size:11px}
 #tabs a.tab.needs:not(.on){color:var(--text)}
 #tabs .tname{flex:1;min-width:0;display:flex;flex-direction:column}
 #tabs .tname>*{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
-#tabs .tname>span{font-weight:600}#tabs a.tab.pin .tname>span{font-weight:700}
-#tabs .tdesc{font:400 10px/1.3 "JetBrainsMono NF",ui-monospace,monospace;color:var(--muted)}
+#tabs .tdesc{font-size:10px;font-weight:400;color:var(--muted);line-height:1.25}
 #tabs a.tab:has(.tname){height:auto;min-height:30px;padding-top:4px;padding-bottom:4px}
 #tabs .tclose{margin-left:auto;padding:3px;border-radius:var(--r);display:flex;opacity:0}
 #tabs .tclose .ic{margin:0;width:13px;height:13px}
