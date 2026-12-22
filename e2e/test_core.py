@@ -64,7 +64,7 @@ def git(*args: str, cwd: Path = CODE) -> str:
 def up(url: str) -> bool:
     """True if a dashboard answers at url."""
     try:
-        urllib.request.urlopen(url + "/whoami", timeout=1).close()
+        urllib.request.urlopen(url + "/projects", timeout=1).close()
         return True
     except OSError:
         return False
@@ -199,7 +199,7 @@ class RequestTest(unittest.TestCase):
             self.post("/item/raw", headers={"Host": "evil.example:80"})[0], 403
         )
         self.assertEqual(
-            http(self.url + "/whoami", headers={"Host": "localhost:1234"})[0], 200
+            http(self.url + "/projects", headers={"Host": "localhost:1234"})[0], 200
         )  # an ssh -L tunnel
 
     def test_token(self) -> None:
@@ -259,7 +259,7 @@ class CodeChangeTest(PageTest):
     def wait_back(self) -> None:
         wait(lambda: up(self.srv.url), 60)
         self.page.wait_for_function(
-            "fetch('/whoami').then(r => r.ok).catch(() => false)", timeout=60000
+            "fetch('/projects').then(r => r.ok).catch(() => false)", timeout=60000
         )
 
     def test_broken_code_then_fixed(self) -> None:
@@ -389,7 +389,7 @@ class ProcessTest(OwnDashTest):
 
         shell = new_tab(lambda: page.click("[data-term-new=shell]"))
         agent = new_tab(lambda: page.click("[data-term-new=agent]"))
-        child = new_tab(lambda: page.evaluate("p => post('/agent', p)", {"kind": "free", "project": "ws", "parent": f"tab-{agent}"}))
+        child = new_tab(lambda: page.evaluate("p => post('/agent', p)", {"kind": "root", "project": "ws", "parent": f"tab-{agent}"}))
         page.evaluate("id => post('/term/rename', {id: +id, name: 'my shell'})", shell)
         page.evaluate("id => post('/term/describe', {id: +id, desc: 'checks the restart'})", agent)
         type_line(shell, "echo pre-$((50+5))")

@@ -81,6 +81,6 @@ SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async
 }});
 setInterval(() => { if (view === 'settings') draw(); }, 3000);
 const aiAct = (path, body) => post(path, body).then(r => { handle(r); for (const f of document.querySelectorAll('#view form[data-dirty]')) delete f.dataset.dirty; draw(true); });
-$('#view').addEventListener('click', e => { const c = e.target.closest('[data-aiag]'); if (c && !c.classList.contains('on')) aiAct('/ai/agent', {agent: c.dataset.aiag}); });
+$('#view').addEventListener('click', e => { const c = e.target.closest('[data-aiag]'); if (c && !c.classList.contains('on')) aiAct('/agent/use', {agent: c.dataset.aiag}); });
 $('#view').addEventListener('submit', e => { const f = e.target.closest('form[data-form=cmd]'); if (f) { e.preventDefault(); f.elements.cmd.blur(); aiAct('/ai/cmd', {agent: f.dataset.aicmd, cmd: f.elements.cmd.value}); } });
 $('#view').addEventListener('change', e => { if (e.target.matches('[data-aimcp]')) aiAct('/ai/mcp', {agent: e.target.dataset.aimcp, on: e.target.checked}); });

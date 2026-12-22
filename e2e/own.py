@@ -79,7 +79,7 @@ class Dash:
             stdout=self.log,
             stderr=subprocess.STDOUT,
         )
-        if not wait_url(self.url + "/whoami"):
+        if not wait_url(self.url + "/projects"):
             self.stop()
             raise RuntimeError(
                 "dashboard did not start:\n" + (self.root / "server.log").read_text()

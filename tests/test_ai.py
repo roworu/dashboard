@@ -349,9 +349,6 @@ class Routes(unittest.TestCase):
     def test_routes(self) -> None:
         self.assertIs(ai.GET["/ai/status"], ai.status)
         self.assertIs(ai.POST["/ai/cmd"], ai.save_cmd)
-        with mock.patch.object(terminals, "use_agent", return_value={"ok": 1}) as ua:
-            self.assertEqual(ai.POST["/ai/agent"]({"agent": "pi"}), {"ok": 1})
-        ua.assert_called_once_with("pi")
         with mock.patch.object(ai, "mcp_set", return_value={"ok": 2}) as ms:
             self.assertEqual(ai.POST["/ai/mcp"]({"agent": "pi", "on": 1}), {"ok": 2})
         ms.assert_called_once_with("pi", True)

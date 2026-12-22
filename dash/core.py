@@ -725,8 +725,6 @@ class Handler(BaseHTTPRequestHandler):
         elif path in GET:
             r = GET[path](q)  # JSON, or (bytes, content type) for a raw file
             self.send(200, *r) if isinstance(r, tuple) else self.send(200, json.dumps(r).encode(), "application/json")
-        elif path == "/whoami":  # run.sh and tests check what serves this port
-            self.send(200, json.dumps({"dashboard": True, "pid": os.getpid()}).encode(), "application/json")
         elif path == "/events" and secrets.compare_digest(q.get("token", [""])[0], TOKEN):
             self.events()
         elif path.startswith("/vendor/") and (f := static_file(path[8:])):

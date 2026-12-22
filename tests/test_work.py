@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import mock
 
 from dash import core
-from dash.ext import repos as repos_mod
 from dash.ext import work
 from tests import HOME, WS
 
@@ -912,7 +911,7 @@ class Routes(Base):
 
     def test_post(self) -> None:
         rel = f"{T}/open/a.md"
-        p = self.write(rel, "- [ ] a\n")
+        self.write(rel, "- [ ] a\n")
         P = work.POST
         self.assertEqual(
             P["/item/check"]({"path": rel, "line": "0", "checked": 1}), {"items": True}

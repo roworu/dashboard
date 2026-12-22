@@ -16,12 +16,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from dash.core import COND, TOOLS, bump, conf, ident, notify, project_of, run, target, toast
+from dash.core import COND, STATE_DIR, TOOLS, bump, conf, ident, notify, project_of, run, target, toast
 
 CONF = conf(__name__)
 CONTAINERFILE = TOOLS / "templates" / "vscode.Containerfile"
 # the setup saved in Settings, machine-wide like the image and the volume; over [vscode]
-SAVED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "vscode.json"
+SAVED = STATE_DIR / "vscode.json"
 SWITCHES = ("ssh_agent", "known_hosts", "gitconfig", "gh_token")
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9.+-]*")  # an apt package name
 EDITOR_FILE = "/home/workspace/.openvscode-server/data/Machine/settings.json"

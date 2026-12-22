@@ -12,7 +12,6 @@ import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from dash.core import (
     AGENTS,
@@ -26,10 +25,8 @@ from dash.core import (
     setting,
     toast,
 )
-from dash.ext import terminals
 
-# Agent commands are per machine, like the agents' own settings (state.json is per workspace).
-SETTINGS_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "dashboard" / "ai.json"
+SETTINGS_FILE = STATE_DIR / "ai.json"  # agent commands and added MCP servers, per machine like the agents' own settings
 ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")  # a leading NAME=value of a command line
 MCP_FILE = STATE_DIR / "mcp.json"  # the agents' last MCP lists (mcp_last)
 MCP_TTL = 300  # seconds before the MCP view checks the lists again
@@ -247,7 +244,7 @@ SOURCES = {
     "mcp": Source(lambda o: mcp_servers(o["fresh"]), every=1),  # MCP servers of each agent: the last list, checked in the background
 }
 GET = {"/ai/status": status}
-POST = {"/ai/agent": lambda q: terminals.use_agent(str(q.get("agent", ""))), "/ai/cmd": save_cmd,
+POST = {"/ai/cmd": save_cmd,
         "/ai/mcp": lambda q: mcp_set(str(q.get("agent", "")), bool(q.get("on"))),
         "/ai/mcp/add": mcp_add, "/ai/mcp/del": lambda q: mcp_del(str(q.get("name", ""))),
         "/ai/mcp/use": lambda q: mcp_use(str(q.get("agent", "")), str(q.get("server", "")), bool(q.get("on")))}

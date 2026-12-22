@@ -17,7 +17,7 @@ class SettingsTest(PageTest):
 
     def setUp(self) -> None:
         super().setUp()
-        self.addCleanup(lambda: self.post("/ai/agent", {"agent": "claude"}))
+        self.addCleanup(lambda: self.post("/agent/use", {"agent": "claude"}))
         self.addCleanup(lambda: self.post("/ai/mcp", {"agent": "claude", "on": True}))
         self.page.click("#bar a[data-v=settings]")
 
@@ -58,7 +58,7 @@ class CommandTest(OwnDashTest):
         page.locator(".aipanel button.primary").click()
         expect(page.locator("#msg")).to_contain_text("pi command saved")
         expect(page.locator(".aiag[data-aiag=pi]")).to_contain_text("PI_OFFLINE=1 pi --thinking high")
-        res = page.evaluate("post('/agent', {kind: 'free', project: 'ws'}).then(r => (handle(r), r))")
+        res = page.evaluate("post('/agent', {kind: 'root', project: 'ws'}).then(r => (handle(r), r))")
         self.assertIn("Started pi", res["toast"]["title"])
         out = subprocess.run(["tmux", "-L", d.tmux_sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
                              capture_output=True, text=True, check=False).stdout

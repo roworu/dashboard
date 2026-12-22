@@ -32,7 +32,6 @@ without touching Python. Field lists marked "see" are long: the named function i
 | route | answer |
 |---|---|
 | `GET /` | the page |
-| `GET /whoami` | `{dashboard: true, pid}` |
 | `GET /events?token=` | the event stream (see Events) |
 | `GET /vendor/<path>` | static files listed in an extension's `STATIC` |
 | `GET /data?src=<id>[&fresh=1]` | data of one view (see View data) |
@@ -72,7 +71,7 @@ answer may be `{error}`.
 |---|---|
 | `GET /ai/status` | agent, agents and their state and command line, the Claude account (ai.status) |
 | `POST /ai/cmd` `{agent, cmd}` | an agent's command line for new tabs: env vars, program, flags |
-| `POST /ai/agent` `{agent}`, `/ai/mcp` `{agent, on}` | pick the agent; dashboard tools on or off |
+| `POST /ai/mcp` `{agent, on}` | dashboard tools on or off |
 | `POST /ai/mcp/add` `{name, cmd}`, `/ai/mcp/del` `{name}`, `/ai/mcp/use` `{agent, server, on}` | add (or replace) a server for dashboard tabs, remove it; an added server on or off in an agent's dashboard tabs |
 | `GET /claude/outside` | `[{sid, agent, name, status, ...}]` (claude.outside_json) |
 | `POST /claude/stop` `{sid}` | stop a session outside the dashboard |
@@ -111,7 +110,7 @@ answer may be `{error}`.
 | `hello` | `{build, web}` | on connect, and when `web/` changes; the page reloads if either differs from `BUILD`/`WEB` |
 | `notice` | `{kind, title, body}` | a toast for every page |
 | `projects` | `[project]` (as `GET /projects`) | on connect, and when a project is opened, closed or removed |
-| `term` | `{id, title, cwd, tmux, agent, tag, project}` | a terminal tab appeared |
+| `term` | `{id, title, cwd, agent, project, session, parent}` | a terminal tab appeared |
 | `status` | `{id, st, cmd, path, shells, subagents, name}` | a terminal's state changed |
 | `size` | `{id, cols, rows}` | another page resized a terminal |
 | `out` | `{id, b64}` | terminal output (base64) |

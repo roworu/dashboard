@@ -71,9 +71,9 @@ class SideTest(PageTest):
         return p.relative_to(DATA).as_posix()
 
     def open_agent(self, kind: str = "repo") -> str:
-        """Start an agent tab in the repo (or the project folder with "free") and show it; return its id."""
+        """Start an agent tab in the repo (or the project folder with "root") and show it; return its id."""
         before = set(self.page.evaluate("Object.keys(terms)"))
-        body = {"kind": kind, "project": "ws"} if kind == "free" else {"kind": kind, "name": "ws/" + self.name}
+        body = {"kind": kind, "project": "ws"} if kind == "root" else {"kind": kind, "name": "ws/" + self.name}
         self.page.evaluate("b => post('/agent', b).then(handle)", body)
         self.page.wait_for_function(
             "n => Object.keys(terms).some(i => !n.includes(i))", arg=list(before)
@@ -93,7 +93,7 @@ class SideTest(PageTest):
         )
 
     def test_agent_tabs_only(self) -> None:
-        self.open_agent("free")  # the project folder: the project's tasks
+        self.open_agent("root")  # the project folder: the project's tasks
         expect(self.page.locator(f"{SHOWN} [data-side]")).to_have_count(2)
         self.page.locator(f"{SHOWN} [data-side=tasks]").click()
         expect(self.page.locator(f"{SHOWN} .side h3")).to_have_text("ws · tasks")

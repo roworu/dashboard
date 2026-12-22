@@ -596,12 +596,6 @@ class HttpTest(unittest.TestCase):
             )
             self.assertEqual(self.req("GET", "/t/raw")[1:], ("text/plain", b"RAW"))
 
-    def test_whoami(self) -> None:
-        self.assertEqual(
-            json.loads(self.req("GET", "/whoami")[2]),
-            {"dashboard": True, "pid": os.getpid()},
-        )
-
     def test_static(self) -> None:
         s, ct, body = self.req("GET", "/vendor/xterm.css")
         self.assertEqual((s, ct), (200, "text/css"))

@@ -49,7 +49,7 @@ if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({id: 'ai', 
   '<select data-set=agent>' + Object.entries(AGENTS).map(([k, a]) => opt(k, a.label, AGENT?.name)).join('') + '</select>'))});
 SETTERS.agent = el => post('/agent/use', {agent: el.value}).then(handle);
 
-const newAgent = project => post('/agent', {kind: 'free', project}).then(handle), newShell = project => post('/shell', {project}).then(handle);
+const newAgent = project => post('/agent', {kind: 'root', project}).then(handle), newShell = project => post('/shell', {project}).then(handle);
 PROJ_BTNS.push(slug => (AGENT ? `<button data-term-new=agent title="new ${esc(AGENT.label)} tab in this project">${agentIcon()}</button>` : '')
   + `<button data-term-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
 PROJ_MENU.push(slug => AGENT && ['New ' + AGENT.label, () => newAgent(slug)], slug => ['New shell', () => newShell(slug)]);
@@ -78,14 +78,14 @@ function urlAt(term, e) {
 }
 function addTerm(m) {
   const key = 'term:' + m.id, old = terms[m.id];
-  if (old) { old.term.reset(); if (m.tmux) old.term.write(TMUX_MODES); old.done = false; if (view === key) show(key); return; }
+  if (old) { old.term.reset(); old.term.write(TMUX_MODES); old.done = false; if (view === key) show(key); return; }
   const el = document.createElement('div'); el.className = 'term'; el.hidden = true; $('#terms').append(el);
   const term = new Terminal({scrollback: 10000, cursorBlink: true, macOptionClickForcesSelection: true, allowProposedApi: true, ...termOpts(),
     linkHandler: {activate: (e, uri) => { if (IS_MAC ? e.metaKey : e.ctrlKey) open(uri, '_blank', 'noopener'); }}});  // OSC 8 links: no confirm box
   const fit = new FitAddon.FitAddon();
   const col = Object.assign(document.createElement('div'), {className: 'tcol'}), tx = Object.assign(document.createElement('div'), {className: 'tx'});
   col.append(tx); el.append(col);
-  term.loadAddon(fit); term.open(tx); if (m.tmux) term.write(TMUX_MODES);
+  term.loadAddon(fit); term.open(tx); term.write(TMUX_MODES);
   // Cmd/Ctrl + click on a URL opens it; caught before xterm and tmux, so it never turns into a click or a selection there.
   let eat = false;
   tx.addEventListener('mousedown', e => {

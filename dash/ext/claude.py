@@ -66,7 +66,7 @@ MOVED: dict[str, tuple[str, str, tuple[str, ...]]] = {}  # sid -> (cwd, name, re
 
 
 def dash_panes() -> set[int]:
-    """Pane pids of dashboard tabs on every tmux socket, so tabs of other workspaces are not "outside" either."""
+    """Pane pids of dashboard tabs on every tmux socket, so tabs of other projects are not "outside" either."""
     pids = set()
     for sock in TMUX_DIR.glob("*"):
         out = run(["tmux", "-S", str(sock), "list-panes", "-a", "-F", "#{pane_pid} #{@title}"], timeout=5)[1]

@@ -130,7 +130,7 @@ addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.prevent
 let side = {projects: {}, repos: {}, open: {}};
 // An agent tab's scope: its repo, its project in the project folder, else undefined (no panel).
 const sideScope = t => {
-  if (!t.agent || t.tag) return undefined;
+  if (!t.agent) return undefined;
   const inside = d => t.cwd === d || t.cwd?.startsWith(d + '/');
   return Object.keys(side.repos).find(n => inside(side.repos[n])) ?? Object.keys(side.projects).find(n => inside(side.projects[n]));
 };

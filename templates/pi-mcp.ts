@@ -7,6 +7,6 @@ export default function (pi: any) {
     const s = pi.getFlag("dashboard-mcp");
     for (const [name, cfg] of Object.entries(s ? JSON.parse(s) : {}))
       pi.registerMcpServer(name, name !== "dashboard" ? cfg : {  // direct: six small tools the model should see without a search
-        ...(cfg as object), exposure: "direct", description: "Tasks and knowledge base pages of this dashboard workspace" });
+        ...(cfg as object), exposure: "direct", description: "Tasks and knowledge base pages of this dashboard project" });
   });
 }

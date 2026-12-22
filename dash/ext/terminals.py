@@ -71,7 +71,6 @@ class Term:
     cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
     agent: str = ""  # agent the tab started (core.AGENTS key); "" for a shell tab
     name: str = ""  # name the user gave the tab; "" = automatic
-    tag: str = ""  # "<kind>:<value>" set by the extension that opened the tab
     project: str = ""  # the project it belongs to (core.PROJECTS key)
     parent: str = ""  # tmux session of the agent tab that started it (MCP tab_new); shown under it in the page
     path: str = ""  # tmux pane_current_path, ~ for home
@@ -142,8 +141,7 @@ def tmux(project: str, *args: str) -> tuple[int, str]:
         return 1, str(e)
 
 
-def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = "", tag: str = "", project: str | None = None,
-          parent: str = "", desc: str = "") -> int:
+def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", project: str | None = None, parent: str = "") -> int:
     """Start cmd in a new tmux session of a project (default: the one cwd is in); return the terminal id. Ids are unique over all projects. parent: the tmux session of the tab that started it."""
     project = project if project is not None else project_of(cwd)
     if project not in PROJECTS:
@@ -157,10 +155,10 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
     code, out = tmux(project, "new-session", "-d", "-s", session, *env, "-x", "120", "-y", "40", "-c", str(cwd), *cmd)
     if code:
         raise RuntimeError(f"tmux: {out}")
-    for k, v in (("@title", title), ("@agent", agent or "-"), ("@name", name), ("@tag", tag), ("@parent", parent), ("@desc", desc)):
+    for k, v in (("@title", title), ("@agent", agent or "-"), ("@parent", parent)):
         tmux(project, "set-option", "-t", session, k, v)
-    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, name, tag, project, parent,
-                   born=int(time.time()), desc=desc)
+    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, project=project, parent=parent,
+                   born=int(time.time()))
     print("new tab:" + attach_line(TERMS[tid])[1:], flush=True)
     return tid
 
@@ -168,25 +166,25 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", name: str = ""
 def adopt(project: str) -> None:
     """Attach to a project's tmux sessions of earlier runs (after a restart, crash or Ctrl+C). A tab keeps its session
     number as id unless a tab of another project has it."""
-    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@tag}\t#{@parent}"
+    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@parent}"
                      "\t#{session_created}\t#{@active}\t#{@desc}")
     if code:
         return  # no tmux server yet
     known = {(t.project, t.session) for t in TERMS.values()}
     for line in out.splitlines():
-        name, title, cwd, ag, label, tag, parent, born, active, desc = (line.split("\t") + [""] * 9)[:10]
+        name, title, cwd, ag, label, parent, born, active, desc = (line.split("\t") + [""] * 8)[:9]
         ag = "" if ag == "-" else ag
         m = re.fullmatch(rf"{re.escape(PREFIX)}(\d+)", name)
         if m and (project, name) not in known:
             with COND:
                 tid = int(m[1]) if int(m[1]) not in TERMS else _state["seq"] + 1
                 _state["seq"] = max(_state["seq"], tid)
-            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, ag, label, tag, project, parent,
+            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, ag, label, project, parent,
                      born=float(born or 0), active=float(active or 0), desc=desc)
 
 
-def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", agent: str = "", name: str = "", tag: str = "",
-             project: str = "", parent: str = "", born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
+def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", agent: str = "", name: str = "", project: str = "",
+             parent: str = "", born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
     """Run cmd (a tmux attach client) in a new PTY under id tid and stream its output."""
     master, slave = os.openpty()
     tty = os.ttyname(slave)
@@ -207,7 +205,7 @@ def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "",
     )
     os.close(slave)
     with COND:
-        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, agent=agent, name=name, tag=tag, project=project, parent=parent,
+        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, agent=agent, name=name, project=project, parent=parent,
                  born=born, active=active, desc=desc)
         TERMS[t.id] = t
         bump()
@@ -229,16 +227,16 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     ag = AGENTS.get(which) or agent()
     if not ag:
         return toast("err", "No coding agent extension is enabled")
-    if kind in ("free", "root") and not name:  # the project's folder: the one asked for, else the first
+    if kind == "root" and not name:  # the project's folder: the one asked for, else the first
         name = project if project in PROJECTS else next(iter(PROJECTS), "")
     try:
-        t = target("root" if kind == "free" else kind, name)
+        t = target(kind, name)
     except ValueError as e:
         return toast("err", str(e))
     project = project_of(t.cwd) or (project if project in PROJECTS else next(iter(PROJECTS), None))
     if project is None:
         return toast("err", "Open a project first")
-    title = ag.name if kind in ("free", "root") else t.name or t.title
+    title = ag.name if kind == "root" else t.name or t.title
     cwd = t.cwd or PROJECTS[project]
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
     cmd = [*ag.cmd(title, prompt), *t.args]
@@ -411,7 +409,6 @@ def status_loop() -> None:
             if ag and ag.title and st and (not t.titled or st == "idle" and t.status == "busy"):
                 auto = ag.title(pid)
                 t.titled, t.pane = True, pid
-                auto = "" if auto in (t.title, t.name) else auto  # a tab of older runs: its session is named after the tab
                 if auto != t.auto:
                     with COND:
                         t.auto = auto
@@ -430,7 +427,7 @@ def term_events(
     msgs = []
     for t in TERMS.values():
         if t.id not in sent:
-            msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "tmux": bool(t.session), "agent": t.agent, "tag": t.tag,
+            msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "agent": t.agent,
                                   "project": t.project, "session": t.session, "parent": t.parent}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
         now = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name, t.desc, t.auto, t.born, t.active, bool(t.pane))

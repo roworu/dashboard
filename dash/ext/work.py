@@ -124,7 +124,7 @@ def project_path(rel_: str) -> str:
 
 
 def item_scope(rel: str) -> str | None:
-    """Scope of a task path ("" = workspace), or None if rel is not one."""
+    """Scope of a task path ("" = the project in single mode), or None if rel is not one."""
     m = ITEM.fullmatch(rel or "")
     return next((sc for sc, d in scopes().items() if m[1] == d), None) if m else None
 
