@@ -174,6 +174,8 @@ class Translator:
     def _system(self, m: dict) -> None:
         if m.get("subtype") == "init":
             self.tr.init(m.get("session_id", ""), m.get("model", ""), m.get("permissionMode", ""))
+        elif m.get("subtype") == "background_tasks_changed":
+            self.tr.set_bg(m.get("tasks") or [])
         elif m.get("subtype") == "compact_boundary":
             self.tr.note("The conversation was compacted to make room.")
 

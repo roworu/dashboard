@@ -191,6 +191,7 @@ def on_exit(c: Chat, code: int, err: str) -> None:
     """The adapter's process ended by itself."""
     with c.lock:
         with COND:
+            c.tr.bg = []  # they ended with the process
             if c.tr.turn or c.tr.asks:
                 c.tr.abort(f"The agent stopped ({code}). {err[-400:]}".strip())
             elif code and err:
@@ -522,7 +523,7 @@ def meta(c: Chat) -> dict:
     ag = AGENTS.get(c.agent)
     return {"id": c.id, "project": c.project, "cwd": str(c.cwd), "agent": c.agent, "title": c.title, "session": c.session, "parent": c.parent,
             "name": c.name, "desc": c.desc, "st": c.tr.state, "alive": bool(c.adapter and c.adapter.alive), "born": c.born, "active": c.active,
-            "model": c.tr.model, "pick": {"model": c.model, "effort": c.effort}, "ctx": c.tr.context and {k: c.tr.context[k] for k in ("used", "size", "percent")}, "mode": c.tr.mode, "queue": list(c.queue), "modes": list(ag.modes) if ag else []}
+            "model": c.tr.model, "pick": {"model": c.model, "effort": c.effort}, "ctx": c.tr.context and {k: c.tr.context[k] for k in ("used", "size", "percent")}, "bg": c.tr.bg, "mode": c.tr.mode, "queue": list(c.queue), "modes": list(ag.modes) if ag else []}
 
 
 def sse(client: dict) -> list[tuple[str, dict]]:

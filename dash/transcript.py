@@ -43,6 +43,7 @@ class Transcript:
         self.mode = ""  # permission mode
         self.context: dict | None = None  # how full the agent's context window is, and what fills it (set_context)
         self.stopping = False  # the user stopped this turn
+        self.bg: list[dict] = []  # tasks the agent runs in the background now [{id, text, kind, start}]: not kept, they end with its process
         self._tools: dict[str, int] = {}  # tool call id -> item index
         self._live: dict[str, int] = {}  # "text" / "thinking" -> index of the item streaming now
 
@@ -187,6 +188,11 @@ class Transcript:
         self.context = {"used": max(int(used), 0), "size": int(size), "percent": round(100 * max(int(used), 0) / int(size), 1),
                         "categories": [{k: c.get(k) for k in ("id", "name", "tokens", "kind")} for c in categories or []],
                         "files": [{k: f.get(k) for k in ("path", "type", "tokens")} for f in files or []]}
+
+    def set_bg(self, tasks: list[dict]) -> None:
+        """The agent's background tasks as they are now (each report is the whole list)."""
+        self.bg = [{"id": str(t.get("task_id", "")), "text": str(t.get("description") or ""), "kind": str(t.get("task_type") or ""), "start": t.get("start_time")}
+                   for t in tasks if isinstance(t, dict)]
 
     def end_turn(self, error: str = "") -> None:
         """The agent's turn is over: what still streams, runs or waits ends; error says how a failed turn did."""

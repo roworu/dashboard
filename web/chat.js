@@ -208,9 +208,15 @@ function chatPick(t) {  // the model and how hard it thinks: what the agent list
     + (efforts.length ? `<select data-chat-effort title="how hard it thinks">${(at.effort ? [] : [['', 'default effort']]).concat(efforts.map(x => [x, x])).map(([v, l]) => opt(v, l, eff)).join('')}</select>` : '');
 }
 const CLAWD = '<svg viewBox="0 0 16 12" width=16 height=12 aria-hidden=true><g class=cw-b><rect x=2 y=1 width=12 height=7 fill=#d97757 /><rect x=0 y=4 width=2 height=2 fill=#d97757 /><rect x=14 y=4 width=2 height=2 fill=#d97757 /><rect x=4 y=3 width=1.5 height=2 fill=#2b1d17 /><rect x=10.5 y=3 width=1.5 height=2 fill=#2b1d17 /></g><g fill=#d97757><rect class=cw-l x=3 y=8 width=1.5 height=3 /><rect class=cw-r x=5.5 y=8 width=1.5 height=3 /><rect class=cw-l x=9 y=8 width=1.5 height=3 /><rect class=cw-r x=11.5 y=8 width=1.5 height=3 /></g></svg>';  // the Claude mascot, shown by the status while a Claude chat is open
+function chatBg(t) {  // a chip while the agent has tasks running in the background: click it for the list
+  const bg = t.m.bg || [];
+  if (!bg.length) { t.bgOpen = false; return ''; }
+  return `<button type=button class="cbgb${t.bgOpen ? ' on' : ''}" data-chat-bg title="tasks the agent runs in the background"><i class=spin></i>${bg.length} running</button>`
+    + (t.bgOpen ? `<div class=cbg>${bg.map(x => `<div class=cbgr><span class=cbgt>${esc(x.text || x.id)}</span><span class=dim>${esc(x.kind.replace(/^local_/, ''))}</span></div>`).join('')}</div>` : '');
+}
 function chatFoot(t) {  // under the box, as Void has them: how it stands, then the model, the effort and what it asks first, as quiet words
   const m = t.m, modes = (m.modes || []).length ? m.modes.concat(m.mode && !m.modes.includes(m.mode) ? [m.mode] : []) : [];  // an agent without modes has no menu
-  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}${t.agent === 'claude' ? ' mas' : ''}">${t.agent === 'claude' ? CLAWD : ''}${esc(t.state())}</span><span class=cpills>` + chatPick(t)
+  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}${t.agent === 'claude' ? ' mas' : ''}">${t.agent === 'claude' ? CLAWD : ''}${esc(t.state())}</span>${chatBg(t)}<span class=cpills>` + chatPick(t)
     + (modes.length ? `<select data-chat-mode title="what the agent asks you before it runs a tool">${modes.map(x => opt(x, CHAT_MODES[x] || x.charAt(0).toUpperCase() + x.slice(1), m.mode)).join('')}</select>` : '') + '</span>';
   const foot = t.el.querySelector('.cfoot');
   if (t.html !== html) foot.innerHTML = t.html = html;  // only when it changed: a menu the user has open stays
@@ -337,6 +343,7 @@ $('#terms').addEventListener('click', e => {
   const t = chatOf(e), b = t && e.target.closest('button'); if (!b) return;
   const d = b.dataset, perm = b.closest('[data-chat-req]'), req = perm?.dataset.chatReq;
   if ('chatStop' in d) post('/chat/stop', {id: t.id});
+  else if ('chatBg' in d) { t.bgOpen = !t.bgOpen; chatFoot(t); }
   else if (d.chatRun !== undefined || d.chatRow !== undefined || d.chatThink !== undefined) {  // a line of a reply opens and shuts
     const k = d.chatRun !== undefined ? 'run:' + d.chatRun : d.chatRow !== undefined ? 'row:' + d.chatRow : 'think:' + d.chatThink;
     t.open.has(k) ? t.open.delete(k) : t.open.add(k); t.ov++; chatRender(t);
