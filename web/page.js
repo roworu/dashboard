@@ -99,13 +99,15 @@ SETTINGS.push({id: 'about', label: 'About', icon: 'info', order: 920, html: () =
 // ---- link bar on top, tabs in the left column ----
 let view = sessionStorage.getItem('liteView') || '';
 const viewOf = id => VIEWS.find(v => v.id === id);
+let tabsLast = '';
 function bar() {
   const link = (k, label, icon) => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}>${icon}${esc(label)}</a>`;
   if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="fold the tabs column to icons, or unfold it">${ic('sidebar')}</button>`
     + '<span class=mid><span class=views></span></span><span class="right upd"></span>';
   $('#bar .views').innerHTML = VIEWS.map(v => link(v.id, v.label, ic(v.icon))).join('');
   $('#bar .upd').innerHTML = updHtml();
-  $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
+  const tabs = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
+  if (tabs !== tabsLast) $('#tabs').innerHTML = tabsLast = tabs;  // a rebuild between press and release eats the click
   favicon();
 }
 // ---- the tabs column can fold to a rail of icons (localStorage 'liteSidebar') ----
@@ -138,12 +140,16 @@ $('#bar').addEventListener('click', e => {
   });
   else if (e.target.closest('[data-sidebar]')) sidebar(!document.body.classList.contains('notabs'));
 });
+$('#tabs').addEventListener('pointerdown', e => {  // switch on press: a redraw can come before the release
+  const a = e.target.closest('a.tab[data-v]');
+  if (a && e.button === 0 && !e.target.closest('[data-tab-close], [data-tf]')) show(a.dataset.v);
+});
 for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-tab-close]')) return TABS[a.dataset.v]?.close();
   if (e.target.closest('[data-tf]')) { const k = a.dataset.v; TFOLD.has(k) ? TFOLD.delete(k) : TFOLD.add(k); localStorage.setItem('liteTabFold', JSON.stringify([...TFOLD])); return bar(); }
-  show(a.dataset.v);
+  if (a.dataset.v !== view) show(a.dataset.v);
 });
 
 // ---- tabs: pinned ones first (localStorage 'liteTabs'); right-click a tab to pin or rename it ----
