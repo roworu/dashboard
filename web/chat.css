@@ -121,10 +121,14 @@
 .chat .cst::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.5}
 .chat .cst.mas::before{display:none}
 .chat .cst svg{flex:none;overflow:visible}
-.chat .cst.warn .cw-b{animation:cwbob .5s ease-in-out infinite}
-.chat .cst.warn .cw-l{animation:cwleg .5s steps(1) infinite}.chat .cst.warn .cw-r{animation:cwleg .5s steps(1) infinite reverse}
-@keyframes cwbob{50%{transform:translateY(-1px)}}@keyframes cwleg{50%{transform:translateY(-1px)}}
-@media (prefers-reduced-motion:reduce){.chat .cst.warn svg *{animation:none}}
+.chat .cst svg *{transform-box:fill-box;transform-origin:center}
+.chat .cst .cw-e{animation:cwblink 4s ease-in-out infinite}
+.chat .cst.warn .cw-b{transform-origin:50% 100%;animation:cwbob .6s ease-in-out infinite}
+.chat .cst.warn .cw-l,.chat .cst.warn .cw-r{animation:cwleg .6s ease-in-out infinite}.chat .cst.warn .cw-r{animation-delay:-.3s}
+@keyframes cwbob{0%,100%{transform:translateY(0) scale(1.03,.94)}50%{transform:translateY(-1.2px) scale(.98,1.04)}}
+@keyframes cwleg{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.2px)}}
+@keyframes cwblink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@media (prefers-reduced-motion:reduce){.chat .cst svg *{animation:none!important}}
 .chat .cst.ok::before{background:var(--ok);opacity:1}.chat .cst.warn::before{background:var(--busy,var(--warn));opacity:1}.chat .cst.ask::before{background:var(--busy,#fd7e14);opacity:1}
 .chat .cfoot{position:relative}
 .chat .cbgb{display:inline-flex;align-items:center;gap:6px;height:24px;margin-left:8px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:12px;cursor:pointer}
