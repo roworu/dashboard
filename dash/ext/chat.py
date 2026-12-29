@@ -353,6 +353,9 @@ def read_file(path: str) -> str:
         return ""
 
 
+LOAD_ORDER = ["Managed", "User", "Project", "Local", "AutoMem", "TeamMem"]  # the types of Claude's memory files, as it loads them
+
+
 def chat_context(c: Chat, fresh: bool) -> dict:
     """How full the chat's context window is and what fills it (Transcript.set_context), None if the agent has not said; fresh: ask the agent
     now (it can only while its process runs)."""
@@ -363,7 +366,8 @@ def chat_context(c: Chat, fresh: bool) -> dict:
     if not x:
         return {"context": None}
     ctx = context(c)
-    files = [{**f, "text": read_file(f["path"])} for f in x.get("files") or []]
+    rank = lambda f: LOAD_ORDER.index(f["type"]) if f.get("type") in LOAD_ORDER else len(LOAD_ORDER)
+    files = [{**f, "text": read_file(f["path"])} for f in sorted(x.get("files") or [], key=rank)]  # a stable sort: the agent's own order holds inside a type
     if ctx.system:  # what the dashboard adds to the agent is not a file to it, so it is not in its list
         files.insert(0, {"path": str(ctx.system_file or "system prompt"), "type": "Dashboard", "text": ctx.system[:FILE_SHOWN], "tokens": len(ctx.system) // 4, "approx": True})  # a guess: 4 characters a token
     return {"context": {**x, "files": files}}
