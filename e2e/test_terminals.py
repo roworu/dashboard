@@ -1,15 +1,14 @@
-import json
 import re
 import time
 import uuid
 
-from e2e import HOME, TMP, WS, PageTest, expect, tmux
+from e2e import TMP, PageTest, expect, tmux
 
 # The xterm buffer as text; wrapped rows are joined (long agent command lines wrap).
 SCREEN_JS = r"""const b = terms[id].term.buffer.active; let s = '';
   for (let i = 0; i < b.length; i++) { const l = b.getLine(i); s += (l.isWrapped || !i ? '' : '\n') + l.translateToString(true); }
   return s;"""
-WAIT = 15_000  # ms: status comes from a 2 s tmux poll, and busy is held a moment after it ends
+WAIT = 15_000  # ms
 
 
 def server_starts() -> int:
@@ -161,93 +160,6 @@ class ShellTabTest(TermTest):
         self.wait_screen(tid, "before-42")  # tmux repaints the screen on redraw
         self.type_line(tid, "echo after-$((40+3))")
         self.wait_screen(tid, "after-43")
-
-
-class AgentTabTest(TermTest):
-    """Agent tabs: command line, status from the screen, a notice when it asks while you look elsewhere."""
-
-    def test_args(self) -> None:
-        """The agent gets the system prompt file (the main prompt, then the project's notes), and no name: Claude Code then titles the session."""
-        rules = HOME / ".local" / "state" / "dashboard" / "agent-prompts" / "ws.md"
-        self.post("/project/notes", {"slug": "ws", "text": "Our notes."})
-        self.addCleanup(lambda: self.post("/project/notes", {"slug": "ws", "text": ""}))
-        tid = self.open_new("agent")
-        self.wait_screen(tid, "fake-agent")
-        line = next(l for l in self.screen(tid).splitlines() if "fake-agent" in l)
-        self.assertIn(f"--append-system-prompt-file {rules}", line)
-        self.assertNotIn(" -n ", line)
-        text = rules.read_text()
-        self.assertTrue(text.startswith("# ws project"))
-        self.assertTrue(text.endswith("## Notes for this project\n\nOur notes.\n"))
-        self.assertEqual(sorted(p.name for p in WS.iterdir()), ["README.md"])  # nothing in the project
-
-    def test_status(self) -> None:
-        """idle, working, asks you, idle again: in the tab's dot and right-click menu."""
-        tid = self.open_new("agent")
-        dot = self.tab(tid).locator(".tdot")
-        self.wait_screen(tid, "fake-agent")
-        self.wait_state(tid, "idle")
-        self.type_line(tid, "busy")
-        self.wait_state(tid, "working")
-        expect(dot).to_have_class(re.compile(r"\bbusy\b"))
-        self.tab(tid).click(button="right")
-        expect(self.page.locator("#menu .tinfo")).to_contain_text("Claude · working")
-        self.page.evaluate("menu.hidden = true")
-        self.wait_state(tid, "idle")
-        self.type_line(tid, "ask")
-        self.wait_state(tid, "asks you")
-        expect(dot).to_have_class(re.compile(r"\bask\b"))
-        expect(self.tab(tid)).to_have_class(re.compile(r"\bneeds\b"))
-        self.type_line(tid, "fine")
-        self.wait_state(tid, "idle")
-
-    def test_ask_while_away_notifies(self) -> None:
-        """An agent that asks while another view shows: a notice that opens its tab."""
-        tid = self.open_new("agent")
-        self.wait_screen(tid, "fake-agent")
-        self.page.evaluate("id => terms[id].term.focus()", tid)
-        self.page.keyboard.type("ask")
-        self.page.click("#bar a[data-v=tasks]")  # look elsewhere, then the agent asks
-        self.page.evaluate(
-            "id => post('/term/input', {id: +id, data: '\\r', cid: CID})", tid
-        )
-        msg = self.page.locator(f"#msg[data-tab='term:{tid}']")
-        expect(msg).to_contain_text("asks you", timeout=WAIT)
-        msg.click()
-        self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
-        expect(msg).to_be_hidden()
-
-
-class AgentPickerTest(TermTest):
-    """Settings picks the agent; it is saved in state.json, starts the next tab and other pages follow."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.addCleanup(lambda: self.post("/agent/use", {"agent": "claude"}))
-
-    def test_pick_pi(self) -> None:
-        """The pi card makes pi the agent of the project's agent button and of new tabs."""
-        other = self.ctx.new_page()
-        other.goto(self.srv.url + "/")
-        agent = self.page.locator("[data-term-new=agent]")
-        expect(agent).to_have_attribute("title", "new Claude tab in this project")
-        self.page.click("#bar a[data-v=settings]")
-        self.page.click(".aiag[data-aiag=pi]")
-        expect(self.page.locator(".aiag.on")).to_have_attribute(
-            "data-aiag", "pi", timeout=WAIT
-        )
-        expect(agent).to_have_attribute("title", "new pi tab in this project")
-        expect(other.locator("[data-term-new=agent]")).to_have_attribute("title", "new pi tab in this project")
-        state = json.loads((HOME / ".local" / "state" / "dashboard" / "state.json").read_text())
-        self.assertEqual(state["agent"], "pi")
-        self.page.reload()
-        expect(agent).to_have_attribute("title", "new pi tab in this project")
-        tid = self.open_new("agent")
-        self.wait_screen(tid, "fake-agent")
-        line = next(l for l in self.screen(tid).splitlines() if "fake-agent" in l)
-        self.assertIn("--append-system-prompt", line)
-        self.assertIn("-n pi", line)
-        self.assertEqual(self.page.evaluate("id => terms[id].agent", tid), "pi")
 
 
 class ReloadTest(TermTest):

@@ -2,7 +2,7 @@
 # Every project shares these settings.
 
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "links", "claude", "pi", "terminals", "vscode", "ai"]
+extensions = ["work", "repos", "github", "links", "claude", "codex", "acp", "chat", "terminals", "vscode", "ai"]
 agent = "claude"  # default agent until one is picked in the page (Settings; saved in ~/.local/state/dashboard/state.json)
 
 [ui]
@@ -26,15 +26,12 @@ user = ""  # expected gh login; warn when gh uses another account
 tmux_socket = ""  # each project's tabs run on the tmux socket <this>-<project>; default "dashboard"
 session_prefix = ""  # tmux session names: <prefix><tab id>; default "tab-"
 
-[claude]
-# args = []  # extra arguments for every agent tab (each agent table takes this); Claude writes its own status
-# subagents = "..."  # regex on its screen; each matching line is a running subagent (the tab shows "waiting on N agents")
+[agents]
+extra_path = ["~/.local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"]  # where an agent's program is looked for besides PATH: where installers put programs
 
-[pi]
-# busy = '^─+ [\u2800-\u28ff] \S'  # the screen while it works: the spinner in the editor's top border
-# args = ["--thinking", "high"]
-# Settings → AI agent → Command sets each agent's command line on this machine (env vars, program, flags), e.g.
-# `PI_OFFLINE=1 pi --thinking high`; models and providers stay in the agent's own settings.
+[claude]
+# permission_mode = ""  # what a new chat asks for: default, acceptEdits, plan (a chat's menu changes it); empty: Claude's own default
+# args = []  # extra arguments for every agent tab (each agent table takes this)
 
 [vscode]
 label = ""  # each project's editors carry the container label <this>-<project>; default "dashboard"
@@ -57,8 +54,6 @@ gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in 
 [timing]  # tests set these low
 watch_every = 2  # seconds between looks at the code (restart on a change) and at the task and page folders
 status_every = 2  # seconds between checks of a quiet tab's agent status
-session_stop = 5  # seconds to wait for an outside agent session to stop before it moves into a tab
-outside_every = 5  # seconds between the page's looks for agent sessions outside the dashboard
 
 [links]
 items = []  # {icon = "github.ico", name = "...", url = "...", note = "..."}; icons from ~/.config/dashboard/icons/ or vendor/icons/; links added in the page go to <store>/links.json

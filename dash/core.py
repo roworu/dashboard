@@ -223,7 +223,7 @@ def enabled(name: str) -> bool:
 def local_host(h: str | None) -> bool:
     """True if the Host header names this machine; any port, so an ssh -L tunnel works. Blocks DNS rebinding."""
     return re.sub(r":\d+$", "", h or "") in LOCAL_HOSTS
-CACHE_TTL = 120  # seconds; gh and `claude mcp list` / `pi mcp list` are slow
+CACHE_TTL = 120  # seconds; gh and `claude mcp list` are slow
 # Lines holding a credential-looking value are never sent to the page (the access checklist had some).
 # Matches values, not words: `token: x`, long mixed-case runs, long hex, known token prefixes. URLs are skipped.
 SECRET_RES = [
@@ -392,7 +392,6 @@ class Target:
     title: str  # tab title
     prompt: str = ""  # first message for the agent
     name: str = ""  # agent session name and tab title, if not title
-    args: tuple[str, ...] = ()  # extra arguments for the agent command (e.g. --resume <id>)
 
 
 def root_target(name: str) -> Target:
@@ -412,28 +411,23 @@ def target(kind: str, name: str) -> Target:
     return TARGETS[kind](name)
 
 
-# ---- coding agents (Claude Code, pi, ...): each is an extension with AGENT = Agent(...) ----
+# ---- coding agents (Claude Code, Codex, ACP agents): extensions with AGENT = Agent(...) or AGENT_LIST = [Agent(...)] ----
 
 
 @dataclass
 class Agent:
-    name: str  # extension name, e.g. "claude"
+    name: str  # its id, e.g. "claude"
     label: str  # shown on buttons, e.g. "Claude"
-    cmd: Callable[[str, str], list[str]]  # (title, prompt) -> command that starts it in a terminal tab
-    commands: tuple[str, ...]  # foreground process names (tmux pane_current_command) while it runs
-    busy: str = ""  # regex on the screen while it works ("" = unknown)
-    ask: str = ""  # regex on the screen while it waits for you
-    shells: str = ""  # regex on the command line of its child processes that run tool commands (background shells, monitors)
-    subagents: str = ""  # regex on the screen; each matching line is a subagent it runs
+    make: Callable | None = None  # (agents.Ctx, agents.Link) -> agents.Adapter: runs a chat's turns (dash/agents/)
+    program: tuple[str, ...] = ()  # the programs it is, looked for on PATH and where installers put programs
     icon: str = ""  # svg path for its tabs and buttons
     color: str = ""  # its icon color
-    resume: tuple[str, ...] = ()  # args that continue its newest session in the folder (moving a session started outside)
-    rules: tuple[str, ...] = ()  # args that add the project's system prompt file (rules()) to its system prompt; "{}" = the file
-    mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, ok, detail}], or an error text (ai.py block)
-    tools: Callable[[dict], list[str]] | None = None  # args that add MCP servers {name: mcp.json entry} for one run (mcp_server())
-    title: Callable[[str], str] | None = None  # (its pid) -> the short title it gave its session, "" if none yet
-    state: Callable[[str], str] | None = None  # (its pid) -> busy, ask, idle ("" = unknown) as it writes them; used over busy / ask
-    stamp: Callable[[str], float] | None = None  # (its pid) -> when its state last changed (file mtime), so a change is read at once
+    modes: tuple[str, ...] = ()  # the permission modes its chats offer (what it asks before a tool)
+    how: str = ""  # how it is signed in, for Settings ("Claude plan")
+    login: str = ""  # what signs it in, run in a shell tab ("claude auth login")
+    recommended: bool = False  # offered even where it is not installed (Claude Code, Codex)
+    mcp: Callable[[], list[dict] | str] | None = None  # its MCP servers [{name, st, detail, where}], or an error text (ai.py)
+    models: Callable | None = None  # (agents.Ctx) -> [agents.model_entry(...)]: what the account offers; raises RpcError if it cannot say
 
 
 AGENTS: dict[str, Agent] = {}  # from the loaded extensions, in config order
@@ -474,8 +468,8 @@ def forget(src: str) -> None:
 
 
 def agent() -> Agent | None:
-    """The agent every AI action uses: picked in the page, else config `agent`, else the first one; None without terminals."""
-    if not enabled("terminals") or not AGENTS:
+    """The agent every AI action uses: picked in the page, else config `agent`, else the first one; None without agents."""
+    if not AGENTS:
         return None
     return AGENTS.get(setting("agent", "")) or AGENTS.get(CFG.get("agent", "")) or next(iter(AGENTS.values()))
 
@@ -565,6 +559,8 @@ def load() -> None:
         STATIC.update(getattr(m, "STATIC", {}))
         if hasattr(m, "AGENT"):
             AGENTS[m.AGENT.name] = m.AGENT
+        for ag in getattr(m, "AGENT_LIST", []):
+            AGENTS[ag.name] = ag
         SOURCES.update({f"{short(m)}.{k}": v for k, v in getattr(m, "SOURCES", {}).items()})
     GET["/data"] = lambda q: source_data(q.get("src", [""])[0], "fresh" in q)
 

@@ -47,6 +47,7 @@ from dash.core import (
     toast,
 )
 from dash.ext.repos import repo_dir, repos, repos_dir
+from dash.ext.chat import CHATS
 from dash.ext.terminals import TERMS
 
 CONF = conf(__name__)
@@ -92,7 +93,7 @@ PROMPTS = {  # prompts/<name> files Settings → Prompts edits: what each is for
 _write_lock = threading.Lock()
 WATCH_EVERY = conf("timing").get("watch_every", 2)  # seconds between looks at the task and doc folders
 _files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look; n counts the changes seen
-SIDE_VIEWS = ("tasks", "notes")  # what the side panel of a repo agent tab shows
+SIDE_VIEWS = ("tasks", "notes", "context")  # what the side panel of an agent tab shows (context: a chat's only)
 
 
 def spaces(project: str | None = None) -> dict[str, tuple[str, str]]:
@@ -592,14 +593,19 @@ def main_prompt(project: str) -> str:
     ) + "\n"
 
 
-def agent_rules(project: str) -> Path:
-    """Write the system prompt for a new agent tab: the main prompt, then the project's notes if it has any. It is a copy
-    outside the project (core.rules), made again at each start, so edits reach the next tab."""
+def agent_system(project: str) -> str:
+    """The system prompt of a project's agent tabs: the main prompt, then the project's notes if it has any."""
     nf = notes_file(project)
     notes = nf.read_text().strip() if nf.is_file() else ""
+    return main_prompt(project) + (f"\n## Notes for this project\n\n{notes}\n" if notes else "")
+
+
+def agent_rules(project: str) -> Path:
+    """Write the system prompt for a new agent tab as a file: a copy outside the project (core.rules), made again at each
+    start, so edits reach the next tab (Claude takes its system prompt by file)."""
     p = rules(project)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(main_prompt(project) + (f"\n## Notes for this project\n\n{notes}\n" if notes else ""))
+    p.write_text(agent_system(project))
     return p
 
 
@@ -723,11 +729,13 @@ def side_info() -> dict:
             "open": setting("side", {})}
 
 
-def side_set(tid: int, view: str) -> dict:
-    """Show a tab's side panel (tasks or notes), or hide it (""); closed tabs are dropped from state.json."""
-    d = {k: v for k, v in setting("side", {}).items() if int(k) in TERMS and k != str(tid)}
-    if view in SIDE_VIEWS and tid in TERMS:
-        d[str(tid)] = view
+def side_set(tab: int | str, view: str) -> dict:
+    """Show a tab's side panel (tasks or notes), or hide it (""); closed tabs are dropped from state.json. A tab is a
+    terminal's id ("12") or a chat's ("c3")."""
+    key, live = str(tab), {str(i) for i in TERMS} | {f"c{i}" for i in CHATS}
+    d = {k: v for k, v in setting("side", {}).items() if k in live and k != key}
+    if view in SIDE_VIEWS and key in live and (view != "context" or key.startswith("c")):
+        d[key] = view
     set_setting("side", d)
     return {}
 
@@ -735,25 +743,7 @@ def side_set(tid: int, view: str) -> dict:
 THREADS = [watch_loop]
 
 
-def hit_lines(q: str, rels: list[str]) -> dict[str, str]:
-    """For the search menu: the first line of each task or page (project paths) with every word of q, else with one."""
-    words, out = q.lower().split(), {}
-    for r in rels[:40]:
-        try:
-            p = path(r)
-            ok = p.suffix == ".md" and p.resolve().is_relative_to(home(split(r)[0]).resolve()) and p.is_file()
-            text = p.read_text(errors="replace") if ok and words else ""
-        except (OSError, ValueError):
-            continue
-        lines = [l.strip() for l in clean(text).splitlines()[front(text)[1]:] if l.strip() and not l.startswith("# ")]
-        best = next((l for l in lines if all(w in l.lower() for w in words)), None) or next((l for l in lines if any(w in l.lower() for w in words)), "")
-        if best:
-            out[r] = best[:160]
-    return out
-
-
 GET = {
-    "/work/lines": lambda q: hit_lines(q.get("q", [""])[0], q.get("p", [])),
     "/api/items": lambda q: items_json(),
     "/api/scopes": lambda q: list(scopes()),
     "/api/docs": lambda q: docs_json(),
@@ -782,7 +772,7 @@ POST = {
         str(q.get("scope", "")), str(q.get("name", "")), str(q.get("b64", ""))
     ),
     "/kb/remove": lambda q: doc_remove(q.get("path", "")),
-    "/side": lambda q: side_set(int(q["id"]), str(q.get("view", ""))),
+    "/side": lambda q: side_set(q["id"], str(q.get("view", ""))),
     "/store": save_store,
     "/prompts": prompt_save,
     "/project/notes": notes_save,

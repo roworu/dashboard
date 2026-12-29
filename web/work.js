@@ -72,21 +72,6 @@ VIEWS.push({id: 'pages', label: 'Pages', icon: 'pages', order: 40, async draw() 
     + (list.length ? '' : '<p class=dim>No pages yet.</p>') + `</nav><article>${doc ? `<div class=ah><span class="dim path">${esc(doc)}</span>${acts}</div>` : ''}${body}</article></div>`;
 }, after: el => { for (const c of el.querySelectorAll('article input[type=checkbox]')) c.disabled = true; }});  // pages are read-only but in the editor
 
-// Search: tasks and pages with every word; the first line that has them under the title (/work/lines reads the files).
-const workGo = (x, fn) => () => { if (!inProj(x.scope)) W.project = ''; fn(); };
-async function workHits(w, list) {
-  const top = list.sort((a, b) => hit(b.title || b.name, w) - hit(a.title || a.name, w)).slice(0, 8);
-  const lines = top.length ? await getJSON('/work/lines?q=' + encodeURIComponent(w.join(' ')) + top.map(x => '&p=' + encodeURIComponent(x.path)).join('')).catch(() => ({})) : {};
-  return top.map(x => [x, lines[x.path] || '']);
-}
-SEARCH.push({id: 'tasks', label: 'Tasks', find: async w => { await loadWork();
-  return (await workHits(w, items.filter(i => hit(i.text, w)))).map(([i, l]) => ({icon: 'tasks', label: i.title,
-    sub: [i.id ? '#' + i.id : '', i.state, i.scope, l].filter(Boolean).join(' · '), go: workGo(i, () => { focusItem = i.path; show('tasks'); })}));
-}});
-SEARCH.push({id: 'pages', label: 'Pages', find: async w => { await loadWork();
-  return (await workHits(w, docs.filter(d => hit(d.text + ' ' + d.name, w)))).map(([d, l]) => ({icon: 'pages', label: d.title || d.name,
-    sub: [d.scope, l].filter(Boolean).join(' · '), go: workGo(d, () => { doc = d.path; show('pages'); })}));
-}});
 HANDLERS.push(r => {
   if (r.open && !inProj(r.open)) W.project = '';  // show the project of the task or page it opens
   if (r.open) { if (r.items) { focusItem = r.open; show('tasks'); } else { doc = r.open; show('pages'); } }
@@ -138,17 +123,19 @@ function sideBtns(t, id) {  // the tasks and notes switches at the right edge of
   const sc = sideScope(t); let b = t.el.querySelector('.sbtns');
   if (sc === undefined) { b?.remove(); return; }
   if (!b) { b = Object.assign(document.createElement('div'), {className: 'sbtns'}); t.el.append(b); }
-  b.innerHTML = ['tasks', 'notes'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'tasks' ? 'tasks' : 'pages'} of ${esc(sc || 'the project')}">${ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');
+  b.innerHTML = ['tasks', 'notes', ...(t.m ? ['context'] : [])].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'context' ? chatCtxTitle(t) : (v === 'tasks' ? 'tasks' : 'pages') + ' of ' + esc(sc || 'the project')}">${v === 'context' ? chatCtxIcon(t) : ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');  // a chat's third: how full its context is (chat.js)
 }
+const sideKey = k => k.startsWith('chat:') ? 'c' + k.slice(5) : k.slice(5);  // a tab's key in the panel state: a terminal's id, "c<id>" for a chat
+const sideTab = () => { const t = TABS[view]; return t?.agent && t.el && t.fit ? t : null; };  // the agent tab shown (terminal or chat)
 $('#terms').addEventListener('click', e => {
   const b = e.target.closest('[data-side]'); if (!b) return;
-  const id = view.slice(5), v = side.open[id] === b.dataset.side ? '' : b.dataset.side;
+  const id = sideKey(view), v = side.open[id] === b.dataset.side ? '' : b.dataset.side;
   if (v) side.open[id] = v; else delete side.open[id];
-  post('/side', {id: +id, view: v}); sideRender();
+  post('/side', {id, view: v}); sideRender();
 });
 async function sideRender() {
-  const t = activeTerm(), id = view.slice(5), v = t && side.open[id], repo = t && sideScope(t);
-  for (const x of Object.values(terms)) if (x !== t) x.el.classList.remove('hasside');
+  const t = sideTab(), id = sideKey(view), v = t && side.open[id], repo = t && sideScope(t);
+  for (const x of Object.values(TABS)) if (x !== t) x.el?.classList.remove('hasside');
   if (!t) return;
   sideBtns(t, id);
   let p = t.el.querySelector('.side');
@@ -158,6 +145,7 @@ async function sideRender() {
     p.before(Object.assign(document.createElement('div'), {className: 'sidesize', title: 'drag to resize the panel; double-click: default width'}));
   }
   t.el.classList.add('hasside'); t.fit.fit();
+  if (v === 'context') { p.innerHTML = `<h3>${esc(repo || 'project')} · context</h3>` + chatCtxPanel(t); chatCtxLoad(t); return; }
   await loadWork();
   const sd = p.dataset.sideDoc && docs.find(d => d.path === p.dataset.sideDoc);
   const mine = items.filter(i => i.scope === repo), of = s => mine.filter(i => s === 'open' ? i.state !== 'done' : i.state === s);

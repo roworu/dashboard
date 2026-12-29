@@ -1,7 +1,7 @@
 """E2E harness: the real dashboard with one throwaway project (WS, slug "ws"), driven by Chromium (Playwright).
 
 One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket prefix and fake
-claude / pi / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
+claude / codex / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
 Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
 Run: e2e/run.sh (the files in parallel; it makes .venv here with Playwright and Chromium), or after it:
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright .venv/bin/python -m unittest discover -s e2e -t .
@@ -36,31 +36,14 @@ shutil.copytree(SRC, CODE, symlinks=True, ignore=shutil.ignore_patterns("tests",
 if (SRC / "assets").exists():
     (CODE / "assets").symlink_to(SRC / "assets")  # fonts: big, read only
 SOCKET = f"dash-e2e-{os.getpid()}"  # [terminals] tmux_socket: the project's tabs run on <SOCKET>-ws
-# Fake agent. It re-execs as `claude` / `pi` (tmux reads argv[0], so the tab gets an agent status) and redraws the
-# screen like a TUI: prints its args, then echoes each line; "busy" shows Claude's working line for 3 s without a
-# child process, "ask" its question. Like Claude Code it writes its status to ~/.claude/sessions/<pid>.json.
-AS = TMP / "as"  # bash copies named like the agents: tmux shows a process's own name (macOS ignores exec -a)
-FAKE_AGENT = r"""#!/bin/bash
-[ -z "$FAKE_AS" ] && FAKE_AS=1 exec "@AS@/$(basename "$0")" "$0" "$@"
-case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac
-st() { mkdir -p "$HOME/.claude/sessions"; printf '{"pid": %d, "status": "%s"}' $$ "$1" > "$HOME/.claude/sessions/$$.json"; }
-st idle
-echo "fake-agent $*"
-while IFS= read -r l; do
-  printf '\033[2J\033[H'
-  case "$l" in
-    busy) st busy; printf '✻ Thinking… (1s · esc to interrupt)'; end=$((SECONDS + 3)); while ((SECONDS < end)); do :; done
-          printf '\r\033[2Kdone\n'; st idle;;
-    ask) st waiting; echo "Do you want to proceed?";;
-    *) st idle; echo "got: $l";;
-  esac
-done
-""".replace("@AS@", str(AS))
+# Fake agents (tests/fake_claude.py, fake_acp.py, fake_codex.py) speak what the real ones do; as `claude` the first also answers
+# `mcp list` and `auth status` with "{}". Tests put the others in place with fake().
+FAKE_CLAUDE = (SRC / "tests" / "fake_claude.py").read_text()
 FAKE_FAIL = "#!/bin/sh\necho 'not available in e2e' >&2\nexit 1\n"
 PICK = TMP / "pick"  # the folder the fake folder picker (zenity) answers; none: cancelled
 FAKE_PICK = f"#!/bin/sh\n[ -s '{PICK}' ] || exit 1\ncat '{PICK}'\n"
 PY_COV = TMP / "pycov"
-TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\nsession_stop = 1\noutside_every = 0.5\n"  # short waits: see defaults.toml
+TIMING = "[timing]\nwatch_every = 0.3\nstatus_every = 0.3\n"  # short waits: see defaults.toml
 
 
 COV_RUN = """import os, runpy, sys
@@ -95,6 +78,12 @@ def fake(name: str, script: str) -> callable:
     return lambda: write(path, old, exe=True) if old is not None else path.unlink(missing_ok=True)
 
 
+def said(page: Page, cid: int, timeout_ms: int = 15_000) -> str:
+    """What a chat holds once it has something: its messages and the agent's words, one per line."""
+    page.wait_for_function("id => chats[id] && Object.keys(chats[id].items).length", arg=cid, timeout=timeout_ms)
+    return page.evaluate("id => Object.values(chats[id].items).filter(i => i.k === 'user' || i.k === 'text').map(i => i.text).join('\\n')", cid)
+
+
 def py_report() -> None:
     """Combine the servers' coverage data and write the report."""
     if not PY_COV.is_dir():
@@ -123,13 +112,8 @@ def write(path: Path, text: str, exe: bool = False) -> Path:
     return path
 
 
-AS.mkdir(parents=True)
-for _n in ("claude", "pi"):  # written once: a test's fake() set before the first server() stays
-    write(BIN / _n, FAKE_AGENT, exe=True)
-    shutil.copyfile("/bin/bash", AS / _n)
-    (AS / _n).chmod(0o755)
-    if sys.platform == "darwin":  # a copied system binary runs only signed again
-        subprocess.run(["codesign", "-f", "-s", "-", str(AS / _n)], capture_output=True, check=True)
+write(BIN / "claude", FAKE_CLAUDE, exe=True)  # written once: a test's fake() set before the first server() stays
+write(BIN / "codex", (SRC / "tests" / "fake_codex.py").read_text(), exe=True)  # the second agent, installed
 for _n in ("gh", "docker", "podman"):
     write(BIN / _n, FAKE_FAIL, exe=True)
 for _n in ("zenity", "osascript"):  # never the real picker (macOS: osascript)
@@ -142,18 +126,20 @@ def tmux(*args: str) -> subprocess.CompletedProcess:
 
 
 class Server:
-    """The dashboard process under test."""
+    """The dashboard process under test. Its agent is Claude: a chat tab, and the fake `claude` in BIN speaks JSON lines like the
+    real one (tests/fake_claude.py)."""
 
     def __init__(self) -> None:
-        write(HOME / ".config" / "dashboard" / "config.toml", f'[terminals]\ntmux_socket = "{SOCKET}"\n' + TIMING)
+        write(HOME / ".config" / "dashboard" / "config.toml", f'[agents]\nextra_path = []\n[terminals]\ntmux_socket = "{SOCKET}"\n' + TIMING)
         write(WS / "README.md", "e2e project\n")  # not empty: VS Code checks the folder mount on a folder with files
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
+        self.logfile = TMP / "server.log"
         env = {**os.environ, "HOME": str(HOME), "XDG_CONFIG_HOME": str(HOME / ".config"),
                "XDG_STATE_HOME": str(HOME / ".local" / "state"), "PATH": f"{BIN}:{os.environ['PATH']}"}
         env.pop("DASHBOARD_TOKEN", None)
         env.pop("TMUX", None)
-        self.log = open(TMP / "server.log", "w")  # noqa: SIM115 (open for the whole run)
+        self.log = open(self.logfile, "w")  # noqa: SIM115 (open for the whole run)
         self.proc = subprocess.Popen([*python(), str(CODE / "dashboard.py"), str(WS), str(self.port)],
                                      cwd=WS, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(100):
@@ -164,7 +150,7 @@ class Server:
             except OSError:
                 time.sleep(0.1)
         self.stop()
-        raise RuntimeError("dashboard did not start:\n" + (TMP / "server.log").read_text())
+        raise RuntimeError("dashboard did not start:\n" + self.logfile.read_text())
 
     def stop(self) -> None:
         """End the server and the test tmux server."""
@@ -265,10 +251,13 @@ def _cleanup() -> None:
 
 
 class PageTest(unittest.TestCase):
-    """Base: a fresh browser page on the dashboard per test; fails on page JS errors."""
+    """Base: a fresh browser page on the dashboard per test; fails on page JS errors. server_fn: which server (a test file
+    with its own can set it)."""
+
+    server_fn = staticmethod(server)
 
     def setUp(self) -> None:
-        self.srv = server()
+        self.srv = self.server_fn()
         self.ctx = browser().new_context(viewport={"width": 1400, "height": 900})
         self.page: Page = self.ctx.new_page()
         track(self.page)
@@ -289,4 +278,4 @@ class PageTest(unittest.TestCase):
         return self.page.evaluate("([p, b]) => post(p, b)", [path, body or {}])
 
 
-__all__ = ["PICK", "BIN", "CODE", "FAKE_AGENT", "free_port", "HOME", "SRC", "TMP", "WS", "browser", "fake", "python", "PageTest", "expect", "server", "tmux", "track", "write"]
+__all__ = ["said", "PICK", "BIN", "CODE", "free_port", "HOME", "SRC", "TMP", "WS", "browser", "fake", "python", "PageTest", "expect", "server", "tmux", "track", "write"]

@@ -1,9 +1,9 @@
 """MCP server (stdio, JSON-RPC lines) with the task and note tools of one project: dashboard.py --mcp <project folder>.
 
-Agent tabs get it (core.Agent.tools: claude --mcp-config, pi templates/pi-mcp.ts). The tools are the actions in
+Agent chats get it (every adapter in dash/agents/ passes it to its agent as an MCP server). The tools are the actions in
 dash/notes.py. The scope defaults to the repo the agent runs in (its folder), else the project. tab_new asks the
 running server (core.SERVER_FILE) to start another agent tab under this one; a tab started so gets report_back, which
-sends its results to that tab. The agent's tmux session sets DASHBOARD_TAB and DASHBOARD_PARENT (terminals.spawn)."""
+sends its results to that tab. The chat gives the server DASHBOARD_TAB and DASHBOARD_PARENT (chat.context)."""
 
 import json
 import os
@@ -89,7 +89,8 @@ def tab_new(kind: str, name: str, task: str, done_when: str, context: str = "") 
     message = core.prompt("handoff.md", task=task.strip(), done_when=done_when.strip(), context=context.strip() or "None.")
     res = server("/agent", {"kind": kind, "name": name, "extra": message, "parent": os.environ.get("DASHBOARD_TAB", "")})
     t = res.get("toast", {})
-    return f"{t.get('title')} (tab {res.get('term')}, {t.get('body')}). It calls report_back when done: its report arrives here as a message."
+    tab = f"chat {res['chat']}" if res.get("chat") is not None else f"tab {res.get('term')}"  # a chat or a terminal tab
+    return f"{t.get('title')} ({tab}, {t.get('body')}). It calls report_back when done: its report arrives here as a message."
 
 
 def report_back(message: str) -> str:

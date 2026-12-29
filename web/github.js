@@ -59,14 +59,6 @@ function prSeen(k) {  // a PR (or all with '*') as seen now
   localStorage.setItem('prSeen', JSON.stringify(seen)); prMark(prLast); draw(); bar();
 }
 HEALTH.push(() => Object.entries(prChanged).map(([k, w]) => ({text: `PR ${k}: ${w.join(', ')}`, key: 'prs'})));
-// Search: your PRs by name, title, branch and author (each once); the last item searches all of GitHub in the PRs view.
-SEARCH.push({id: 'prs', label: 'PRs', find: async w => {
-  const ps = new Map(((prLast || await getJSON('/data?src=github.prs')).groups || []).flatMap(g => g.prs || []).map(p => [p.name, p]));
-  const q = w.join(' ');
-  return [...[...ps.values()].filter(p => hit(`${p.name} ${p.title} ${p.head} ${p.who}`, w)).slice(0, 7)
-    .map(p => ({icon: 'prs', label: p.title, sub: `${p.name} · ${p.who} · ${p.head}`, go: () => open(p.url, '_blank')})),
-    {icon: 'prs', label: `Search GitHub for “${q}”`, sub: prMine ? 'PRs view · only mine' : 'PRs view', last: true, go: () => { prQ = q; show('prs'); prRun(); }}];
-}});
 VIEWS.push({id: 'prs', label: 'PRs', icon: 'prs', order: 20, src: 'github.prs', draw(d) {
   prLast = d; prMark(d); bar();
   const n = Object.keys(prChanged).length;

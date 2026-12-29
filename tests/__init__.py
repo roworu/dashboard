@@ -32,3 +32,4 @@ from dash import core  # noqa: E402
 
 core.single(WS)
 core.load()  # every extension in defaults.toml, like a real start (without start() side effects)
+core.AGENTS["second"] = core.Agent("second", "Second", program=("second-agent",), recommended=True, how="a stand-in second agent, for tests that need two")

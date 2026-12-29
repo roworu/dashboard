@@ -76,7 +76,7 @@ class ViewsTest(PageTest):
         p.evaluate("draw(true)")  # skip the server cache: other tests may have filled it with fake PR data
         expect(p.locator("#view .err")).to_contain_text("gh: not available in e2e")
         p.click("#bar a[data-v=mcp]")
-        expect(p.locator("#view pre.err")).to_have_text(["{}", "{}"])  # both fake agents answer "{}"
+        expect(p.locator("#view pre.err")).to_have_text(["{}"])  # the agent that lists MCP servers (Claude) answers "{}" in e2e
         p.click("#bar a[data-v=links]")
         expect(p.locator("#view")).to_contain_text("no links")
         p.click("[data-proj=ws] [data-pmenu]")

@@ -20,6 +20,7 @@ class Base(unittest.TestCase):
         p = [
             mock.patch.object(ai, "SETTINGS_FILE", self.file),
             mock.patch.dict(terminals.TERMS, clear=True),
+            mock.patch.object(ai, "here", lambda a: a.name == "second"),  # not what happens to be installed on this machine
         ]
         for x in p:
             x.start()
@@ -106,7 +107,7 @@ class Status(Base):
     """status() reports the agent, each agent's command line and the Claude account."""
 
     def test_status(self) -> None:
-        ai.write(commands={"pi": "PI_OFFLINE=1 pi"})
+        ai.write(commands={"second": "SECOND_FLAG=1 second"})
         with (
             mock.patch.object(ai, "agent", return_value=core.AGENTS["claude"]),
             mock.patch.object(ai, "claude_account", return_value={"loggedIn": True}) as acct,
@@ -115,11 +116,11 @@ class Status(Base):
         acct.assert_called_once_with(True)
         self.assertEqual((d["agent"], d["account"]), ("claude", {"loggedIn": True}))
         self.assertEqual({a["name"]: (a["account"], a["cmd"]) for a in d["agents"]},
-                         {"claude": (True, ""), "pi": (False, "PI_OFFLINE=1 pi")})
+                         {"claude": (True, ""), "codex": (False, ""), "second": (False, "SECOND_FLAG=1 second")})  # the recommended ones, and the ones installed
 
     def test_no_claude(self) -> None:
         with (
-            mock.patch.dict(core.AGENTS, {"pi": core.AGENTS["pi"]}, clear=True),
+            mock.patch.dict(core.AGENTS, {"second": core.AGENTS["second"]}, clear=True),
             mock.patch.object(ai, "agent", return_value=None),
             mock.patch.object(ai, "claude_account") as acct,
         ):
@@ -133,12 +134,12 @@ class Split(unittest.TestCase):
     """split() parts leading env vars from the program and its flags."""
 
     def test_split(self) -> None:
-        self.assertEqual(ai.split("A=1 B='x y' pi --t C=2"), (["A=1", "B=x y"], ["pi", "--t", "C=2"]))
-        self.assertEqual(ai.split("pi"), ([], ["pi"]))
+        self.assertEqual(ai.split("A=1 B='x y' second --t C=2"), (["A=1", "B=x y"], ["second", "--t", "C=2"]))
+        self.assertEqual(ai.split("second"), ([], ["second"]))
         self.assertEqual(ai.split("A=1"), (["A=1"], []))
         self.assertEqual(ai.split(""), ([], []))
         with self.assertRaises(ValueError):
-            ai.split("pi 'open")
+            ai.split("second 'open")
 
 
 class SaveCmd(Base):
@@ -147,16 +148,16 @@ class SaveCmd(Base):
     def test_save_and_clear(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text(json.dumps({"presets": [], "commands": {"claude": "claude --x"}}))
-        r = ai.save_cmd({"agent": "pi", "cmd": " PI_OFFLINE=1 pi --thinking high "})
+        r = ai.save_cmd({"agent": "second", "cmd": " SECOND_FLAG=1 second --thinking high "})
         self.assertEqual(r["toast"]["kind"], "ok")
-        self.assertEqual(ai.commands(), {"claude": "claude --x", "pi": "PI_OFFLINE=1 pi --thinking high"})
-        ai.save_cmd({"agent": "pi", "cmd": ""})
+        self.assertEqual(ai.commands(), {"claude": "claude --x", "second": "SECOND_FLAG=1 second --thinking high"})
+        ai.save_cmd({"agent": "second", "cmd": ""})
         self.assertEqual(ai.commands(), {"claude": "claude --x"})
         self.assertEqual(ai.saved()["presets"], [])  # other keys stay
 
     def test_rejected(self) -> None:
-        for q in ({"agent": "nope", "cmd": "x"}, {"agent": "pi", "cmd": "pi\n--x"}, {"agent": "pi", "cmd": "pi 'x"},
-                  {"agent": "pi", "cmd": "A=1"}, {"agent": "pi", "cmd": "x" * 2001}):
+        for q in ({"agent": "nope", "cmd": "x"}, {"agent": "second", "cmd": "second\n--x"}, {"agent": "second", "cmd": "second 'x"},
+                  {"agent": "second", "cmd": "A=1"}, {"agent": "second", "cmd": "x" * 2001}):
             self.assertEqual(ai.save_cmd(q)["toast"]["kind"], "err", q)
         self.assertEqual(ai.commands(), {})
 
@@ -174,20 +175,20 @@ class AgentCmd(Base):
         self.assertIs(ai.agent_cmd("claude", cmd), cmd)
 
     def test_env_program_flags(self) -> None:
-        ai.write(commands={"pi": "PI_OFFLINE=1 X='a b' ~/bin/pi --thinking high"})
-        out = ai.agent_cmd("pi", ["pi", "-e", "x.ts", "-n", "t", "go"])
-        self.assertEqual(out, ["/usr/bin/env", "PI_OFFLINE=1", "X=a b", str(Path.home() / "bin" / "pi"),
-                               "--thinking", "high", "-e", "x.ts", "-n", "t", "go"])
+        ai.write(commands={"second": "SECOND_FLAG=1 X='a b' ~/bin/second --thinking high"})
+        out = ai.agent_cmd("second", ["second", "-n", "t", "go"])
+        self.assertEqual(out, ["/usr/bin/env", "SECOND_FLAG=1", "X=a b", str(Path.home() / "bin" / "second"),
+                               "--thinking", "high", "-n", "t", "go"])
 
     def test_no_env(self) -> None:
         ai.write(commands={"claude": "claude --model opus"})
         self.assertEqual(ai.agent_cmd("claude", ["claude", "-n", "t"]), ["claude", "--model", "opus", "-n", "t"])
 
     def test_bad_line_ignored(self) -> None:
-        cmd = ["pi", "-n", "t"]
-        for line in ("pi 'open", "A=1"):
-            ai.write(commands={"pi": line})
-            self.assertIs(ai.agent_cmd("pi", cmd), cmd)
+        cmd = ["second", "-n", "t"]
+        for line in ("second 'open", "A=1"):
+            ai.write(commands={"second": line})
+            self.assertIs(ai.agent_cmd("second", cmd), cmd)
 
 
 class McpSet(Base):
@@ -199,29 +200,27 @@ class McpSet(Base):
             mock.patch.object(ai, "setting", side_effect=lambda k, d=None: saved.get(k, d)),
             mock.patch.object(ai, "set_setting", side_effect=saved.__setitem__),
         ):
-            r = ai.mcp_set("pi", False)
-            self.assertEqual(saved["mcp_off"], ["pi"])
-            self.assertEqual(r["toast"]["title"], "Dashboard tools off for pi")
+            r = ai.mcp_set("second", False)
+            self.assertEqual(saved["mcp_off"], ["second"])
+            self.assertEqual(r["toast"]["title"], "Dashboard tools off for Second")
             ai.mcp_set("claude", False)
-            ai.mcp_set("pi", False)  # twice: listed once
-            self.assertEqual(saved["mcp_off"], ["claude", "pi"])
-            self.assertEqual(ai.mcp_set("pi", True)["toast"]["title"], "Dashboard tools on for pi")
+            ai.mcp_set("second", False)  # twice: listed once
+            self.assertEqual(saved["mcp_off"], ["claude", "second"])
+            self.assertEqual(ai.mcp_set("second", True)["toast"]["title"], "Dashboard tools on for Second")
             self.assertEqual(saved["mcp_off"], ["claude"])
             self.assertEqual(ai.mcp_set("nope", True)["toast"]["kind"], "err")
-            with mock.patch.object(core.AGENTS["pi"], "tools", None):
-                self.assertEqual(ai.mcp_set("pi", True)["toast"]["kind"], "err")
 
     def test_status(self) -> None:
         with (
-            mock.patch.object(ai, "setting", return_value=["pi"]),
+            mock.patch.object(ai, "setting", return_value=["second"]),
             mock.patch.object(ai, "claude_account", return_value={}),
         ):
             d = ai.status({})
-        self.assertEqual(d["mcp_off"], ["pi"])
-        self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "pi": True})
+        self.assertEqual(d["mcp_off"], ["second"])
+        self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "codex": True, "second": True})
 
 
-NO = {"hidden": [], "tools": False}  # an agent that cannot get the dashboard's servers, none off
+NO = {"hidden": [], "tools": True, "dashboard": True}  # every agent gets the dashboard's servers, none off
 
 
 class McpOwn(Base):
@@ -245,8 +244,8 @@ class McpOwn(Base):
         ai.mcp_add({"name": "ex", "cmd": "ex"})
         self.assertEqual(ai.mcp_use("claude", "fs", False)["toast"]["kind"], "err")  # the agent's own: only listed
         self.assertEqual(ai.mcp_use("claude", "ex", False)["toast"]["kind"], "info")
-        ai.mcp_use("pi", "ex", False)
-        self.assertEqual(ai.mcp_hidden(), {"claude": ["ex"], "pi": ["ex"]})
+        ai.mcp_use("second", "ex", False)
+        self.assertEqual(ai.mcp_hidden(), {"claude": ["ex"], "second": ["ex"]})
         self.assertEqual(ai.agent_mcp("claude"), {})
         self.assertEqual(ai.agent_mcp("other"), {"ex": {"command": "ex", "args": []}})
         ai.mcp_del("ex")
@@ -254,13 +253,11 @@ class McpOwn(Base):
         self.assertNotIn("mcp", ai.saved())
         ai.mcp_add({"name": "ex", "cmd": "ex"})
         self.assertEqual(ai.mcp_use("nope", "ex", False)["toast"]["kind"], "err")
-        with mock.patch.object(core.AGENTS["pi"], "tools", None):
-            self.assertEqual(ai.mcp_use("pi", "ex", False)["toast"]["kind"], "err")
 
     def test_routes(self) -> None:
         with mock.patch.object(ai, "mcp_use", return_value={"ok": 1}) as mu:
-            ai.POST["/ai/mcp/use"]({"agent": "pi", "server": "fs", "on": 0})
-        mu.assert_called_once_with("pi", "fs", False)
+            ai.POST["/ai/mcp/use"]({"agent": "second", "server": "fs", "on": 0})
+        mu.assert_called_once_with("second", "fs", False)
         self.assertIs(ai.POST["/ai/mcp/add"], ai.mcp_add)
         self.assertIn(ai.agent_mcp, core.hook("agent_mcp"))
 
@@ -269,7 +266,7 @@ class Mcp(unittest.TestCase):
     """mcp_servers: one entry per installed agent that lists MCP servers."""
 
     def agents(self, **res) -> dict:
-        return {n: core.Agent(n, n.title(), lambda t, p: [], (n,), mcp=(lambda r=r: r)) for n, r in res.items()}
+        return {n: core.Agent(n, n.title(), program=(n,), mcp=(lambda r=r: r)) for n, r in res.items()}
 
     def setUp(self) -> None:
         d = Path(tempfile.mkdtemp())
@@ -280,7 +277,7 @@ class Mcp(unittest.TestCase):
 
     def data(self, ags: dict, have=("a", "b"), fresh: bool = True) -> dict:
         """The view's data once the background check is done."""
-        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", side_effect=lambda c: c in have):
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "here", side_effect=lambda a: a.name in have):
             ai.mcp_servers(fresh)
             for _ in range(200):
                 if not ai._mcp["busy"]:
@@ -301,13 +298,13 @@ class Mcp(unittest.TestCase):
         self.data(ags)
         calls = []
         ags["a"].mcp = lambda: calls.append(1) or []
-        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", return_value=True):
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "here", return_value=True):
             self.assertFalse(ai.mcp_servers()["checking"])  # fresh enough: the kept list, no new check
             self.assertEqual(calls, [])
         ai.MCP_FILE.unlink()
         gate = threading.Event()
         ags["a"].mcp = lambda: gate.wait(5) and []
-        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "installed", return_value=True):
+        with mock.patch.dict(ai.AGENTS, ags, clear=True), mock.patch.object(ai, "here", return_value=True):
             d = ai.mcp_servers()  # nothing kept: a check starts, the answer comes at once
             self.assertTrue(d["checking"])
             self.assertEqual(d["agents"], [{"name": "a", "label": "A"} | NO])
@@ -316,13 +313,9 @@ class Mcp(unittest.TestCase):
 
     def test_dashboard(self) -> None:
         ags = self.agents(a=[], b="boom")
-        for ag in ags.values():
-            ag.tools = lambda s: []
         with mock.patch.object(ai, "setting", return_value=["b"]):
             d = self.data(ags)
-        on = NO | {"tools": True}
-        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "dashboard": True, "servers": []} | on,
-                                       {"name": "b", "label": "B", "dashboard": False, "error": "boom"} | on])
+        self.assertEqual(d["agents"], [{"name": "a", "label": "A", "servers": []} | NO, NO | {"name": "b", "label": "B", "dashboard": False, "error": "boom"}])
 
     def test_error_and_none(self) -> None:
         self.assertEqual(self.data(self.agents(a="boom"))["agents"], [{"name": "a", "label": "A", "error": "boom"} | NO])
@@ -350,8 +343,8 @@ class Routes(unittest.TestCase):
         self.assertIs(ai.GET["/ai/status"], ai.status)
         self.assertIs(ai.POST["/ai/cmd"], ai.save_cmd)
         with mock.patch.object(ai, "mcp_set", return_value={"ok": 2}) as ms:
-            self.assertEqual(ai.POST["/ai/mcp"]({"agent": "pi", "on": 1}), {"ok": 2})
-        ms.assert_called_once_with("pi", True)
+            self.assertEqual(ai.POST["/ai/mcp"]({"agent": "second", "on": 1}), {"ok": 2})
+        ms.assert_called_once_with("second", True)
         self.assertIn("/ai/status", core.GET)
 
 

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PwTimeout
 
-from e2e import DATA, HOME, WS, PageTest, expect
-from e2e.test_tasks import agent_screen, until
+from e2e import DATA, HOME, WS, PageTest, expect, said
+from e2e.test_tasks import until
 
 DOCS = DATA / "docs"
 PNG = base64.b64decode(
@@ -269,8 +269,6 @@ class SpacesTest(KbTest):
         self.pick(mine)
         with self.page.expect_response("**/agent") as r:
             self.reader.locator("[data-work-agent]").click()
-        tid = r.value.json()["term"]
-        self.addCleanup(self.post, "/term/close", {"id": tid})
-        self.assertIn(
-            "Read the knowledge base page", agent_screen(tid).replace("\n", "")
-        )
+        tid = r.value.json()["chat"]
+        self.addCleanup(self.post, "/chat/close", {"id": tid})
+        self.assertIn("Read the knowledge base page", said(self.page, tid).replace("\n", ""))

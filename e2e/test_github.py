@@ -1,12 +1,11 @@
 import json
-import time
 import re
 import subprocess
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from e2e import TMP, WS, PageTest, expect, fake, server, tmux
+from e2e import TMP, WS, PageTest, expect, fake, said, server
 from e2e.own import Dash, OwnPageTest, offline
 
 # Fake gh: answers from files in its data folder, logs each call. A file starting with "ERR:" fails with that text.
@@ -146,7 +145,7 @@ def view(
 
 def prbar(page, tid: str):
     """The PR bar inside a tab's own element."""
-    page.evaluate("id => terms[id].el.dataset.e2e = id", tid)
+    page.evaluate("id => chats[id].el.dataset.e2e = id", tid)
     return page.locator(f"[data-e2e='{tid}'] .prbar")
 
 
@@ -356,14 +355,14 @@ class PrTabTest(GhTest):
     """A PR's agent button opens an agent tab with the PR bar: state, review, checks, description."""
 
     def open_tab(self, name: str, click: bool = False) -> str:
-        before = set(self.page.evaluate("Object.keys(terms)"))
+        before = set(self.page.evaluate("Object.keys(chats)"))
         if click:
             self.row(name).locator("button[data-post='/agent']").click()
         else:
             self.page.evaluate("n => post('/agent', {kind: 'pr', name: n}).then(handle)", name)
-        self.page.wait_for_function("n => Object.keys(terms).some(i => !n.includes(i))", arg=list(before))
-        tid = next(i for i in self.page.evaluate("Object.keys(terms)") if i not in before)
-        self.addCleanup(lambda: self.post("/term/close", {"id": int(tid)}))
+        self.page.wait_for_function("n => Object.keys(chats).some(i => !n.includes(i))", arg=list(before))
+        tid = next(i for i in self.page.evaluate("Object.keys(chats)") if i not in before)
+        self.addCleanup(lambda: self.post("/chat/close", {"id": int(tid)}))
         return tid
 
     def test_row_button_opens_tab(self) -> None:
@@ -375,7 +374,7 @@ class PrTabTest(GhTest):
             {"context": "lint", "state": "SUCCESS"}]))
         self.refresh()
         tid = self.open_tab(f"acme/app#{n}", click=True)
-        expect(self.page.locator(f"#tabs a.tab[data-v='term:{tid}']")).to_contain_text(f"app #{n}")
+        expect(self.page.locator(f"#tabs a.tab[data-v='chat:{tid}']")).to_contain_text(f"app #{n}")
         bar = prbar(self.page, tid)
         s = bar.locator("summary")
         expect(s.locator("b").first).to_have_text("Fix things")
@@ -383,10 +382,7 @@ class PrTabTest(GhTest):
             expect(s).to_contain_text(t)
         s.click()
         expect(bar.locator(".doc b")).to_have_text("bold")
-        end = time.time() + 15  # the agent got the PR prompt: tmux's copy of the pane (the browser's may show a redraw at a wrap)
-        while "gh pr view" not in tmux("capture-pane", "-p", "-J", "-S", "-", "-t", f"tab-{tid}").stdout.replace("\n", ""):
-            self.assertLess(time.time(), end)
-            time.sleep(0.2)
+        self.assertIn("gh pr view", said(self.page, int(tid)).replace("\n", ""))  # the agent got the PR prompt as its first message
 
     def test_states(self) -> None:
         """Draft, merged and closed PRs; failed and running checks; no description; errors."""
@@ -416,7 +412,7 @@ class PrTabTest(GhTest):
         self.addCleanup(subprocess.run, ["rm", "-rf", str(repo)], check=False)
         self.gh.set(f"view-{self.n}.json", view())
         tid = self.open_tab(f"acme/{name}#{self.n}")
-        self.assertEqual(self.page.evaluate("id => terms[id].cwd", tid), str(repo))  # a cloned repo is the folder
+        self.assertEqual(self.page.evaluate("id => chats[id].cwd", tid), str(repo))  # a cloned repo is the folder
         r = self.post("/agent", {"kind": "pr", "name": "no-owner#1"})  # no org set: the owner is needed
         self.assertEqual(r["toast"]["kind"], "err")
         self.assertIn("bad PR", r["toast"]["title"])
@@ -446,10 +442,10 @@ class OrgUserTest(OwnPageTest):
         expect(self.page.locator("#view .prc[data-pr='acme/app#7']")).to_be_visible()
         qs = [x for c in self.gh.calls() for x in c if x.startswith("q=")]
         self.assertTrue(all(q.startswith("q=org:acme ") for q in qs), qs)
-        before = set(self.page.evaluate("Object.keys(terms)"))
+        before = set(self.page.evaluate("Object.keys(chats)"))
         self.page.evaluate("post('/agent', {kind: 'pr', name: 'app#7'}).then(handle)")
-        self.page.wait_for_function("n => Object.keys(terms).some(i => !n.includes(i))", arg=list(before))
-        tid = next(i for i in self.page.evaluate("Object.keys(terms)") if i not in before)
-        self.addCleanup(lambda: self.post("/term/close", {"id": int(tid)}))
-        expect(self.page.locator(f"#tabs a.tab[data-v='term:{tid}']")).to_contain_text("app #7")
+        self.page.wait_for_function("n => Object.keys(chats).some(i => !n.includes(i))", arg=list(before))
+        tid = next(i for i in self.page.evaluate("Object.keys(chats)") if i not in before)
+        self.addCleanup(lambda: self.post("/chat/close", {"id": int(tid)}))
+        expect(self.page.locator(f"#tabs a.tab[data-v='chat:{tid}']")).to_contain_text("app #7")
         expect(prbar(self.page, tid).locator("summary b").first).to_have_text("Fix things")

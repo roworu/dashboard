@@ -1,37 +1,12 @@
-import fcntl
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import termios
 import time
-import uuid
 from urllib.parse import unquote
 
-import e2e
-from e2e import (
-    CODE,
-    HOME,
-    WS,
-    PageTest,
-    expect,
-    write,
-)
+from e2e import CODE, PageTest, expect
 from e2e.test_terminals import WAIT, TermTest, server_starts
-
-MCP_AUTH = 'case "$1 $2" in "mcp list"|"auth status") echo "{}"; exit 0;; esac'
-# The harness fake agent plus screens for the tab status: "sub" lists two running subagents under the prompt
-# (and the main one, which does not count), "shell" starts a tool command like Claude's Bash tool, "noshell" ends it.
-FAKE_SCREENS = e2e.FAKE_AGENT.replace(
-    '    ask) st waiting; echo "Do you want to proceed?";;',
-    """    ask) st waiting; echo "Do you want to proceed?";;
-    sub) printf '  ● main  this session\\n  ◯ general-purpose  Sleep test agent\\n❯ ◯ Explore  Find files\\n';;
-    shell) bash -c 'sleep 120; : /.claude/shell-snapshots/snap-e2e' & kid=$!;;
-    noshell) kill "$kid" 2>/dev/null; echo "shell ended";;""",
-)
-
 
 def fake_claude(mcp: str = "", auth: str = "") -> str:
     """The fake claude with custom `mcp list` and `auth status` output."""
@@ -42,7 +17,7 @@ def fake_claude(mcp: str = "", auth: str = "") -> str:
         + auth
         + "\nEOF\nexit 0;; esac"
     )
-    return FAKE_SCREENS.replace(MCP_AUTH, case)
+    return "#!/bin/sh\n" + case + "\n"
 
 
 def favicon(page) -> str:
@@ -50,68 +25,62 @@ def favicon(page) -> str:
     return unquote(page.evaluate("document.querySelector('link[rel=icon]').href"))
 
 
-class ScreenTest(TermTest):
-    """Agent tab states from its screen: subagents and shells it waits on, the favicon, the bell when it ends."""
+class ScreenTest(PageTest):
+    """The favicon and the notice of a chat that finishes while another view shows."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        self.fake("claude", FAKE_SCREENS)
+    def chat(self) -> str:
+        """A new chat; its tab key. It is closed after the test."""
+        self.page.click("[data-chat-new]")
+        self.page.wait_for_function("view.startsWith('chat:')", timeout=WAIT)
+        key = self.page.evaluate("view")
+        self.addCleanup(lambda: self.post("/chat/close", {"id": int(key.split(":")[1])}))
+        return key
 
-    def agent(self) -> str:
-        """An idle agent tab."""
-        tid = self.open_new("agent")
-        self.wait_screen(tid, "fake-agent")
-        self.wait_state(tid, "idle")
-        return tid
-
-    def test_subagents_and_shells(self) -> None:
-        """Running subagents and tool shells count as work."""
-        tid = self.agent()
-        self.type_line(tid, "shell")
-        self.addCleanup(subprocess.run, ["pkill", "-f", "snap-e2e"], check=False)
-        self.wait_state(tid, "waiting on 1 shell")
-        expect(self.tab(tid).locator(".tdot")).to_have_class(re.compile(r"\bbusy\b"))
-        self.type_line(tid, "sub")
-        self.wait_state(tid, "waiting on 2 agents, 1 shell")  # "● main" is not one
-        self.type_line(
-            tid, "noshell"
-        )  # the fake clears its screen on each line: list the subagents again
-        self.wait_state(tid, "idle")
-        self.type_line(tid, "sub")
-        self.wait_state(tid, "waiting on 2 agents")
-        self.type_line(tid, "clear")
-        self.wait_state(tid, "idle")
+    def say(self, text: str) -> None:
+        box = self.page.locator(".chat:not([hidden]) textarea")
+        box.fill(text)
+        box.press("Enter")
 
     def test_favicon(self) -> None:
-        """The favicon is a gray dot when idle, amber while it works and blue while it asks."""
-        tid = self.agent()
+        """The favicon is a gray dot when idle, amber while a chat works and blue while it asks."""
+        self.chat()
         has = "c => decodeURIComponent(document.querySelector('link[rel=icon]').href).includes(c)"
         self.assertNotIn("#f59e0b", favicon(self.page))
         self.assertNotIn("#3b82f6", favicon(self.page))
         self.assertIn("#a1a1aa", favicon(self.page))
-        self.type_line(tid, "busy")
+        self.say("slow one")
         self.page.wait_for_function(has, arg="#f59e0b", timeout=WAIT)
-        self.wait_state(tid, "idle")
-        self.page.wait_for_function(f"c => !({has})(c)", arg="#f59e0b")
-        self.type_line(tid, "ask")
+        self.page.wait_for_function(f"c => !({has})(c)", arg="#f59e0b", timeout=WAIT)
+        self.say("tool")
         self.page.wait_for_function(has, arg="#3b82f6", timeout=WAIT)
-        self.type_line(tid, "ok")
-        self.wait_state(tid, "idle")
+        self.page.click("[data-chat-allow]")
+        expect(self.page.locator(".chat:not([hidden]) .cst")).to_have_text("idle", timeout=WAIT)
+        self.assertIn("#a1a1aa", favicon(self.page))
 
     def test_finished_while_away_rings(self) -> None:
         """Work that ends while another view shows: a notice and a bell until you look."""
-        tid = self.agent()
-        self.type_line(tid, "busy")
-        self.wait_state(tid, "working")
+        key = self.chat()
+        self.say("slow one")
+        expect(self.page.locator(".chat:not([hidden]) .cst")).to_have_text("working", timeout=WAIT)
         self.page.click("#bar a[data-v=tasks]")
-        msg = self.page.locator(f"#msg[data-tab='term:{tid}']")
+        msg = self.page.locator(f"#msg[data-tab='{key}']")
         expect(msg).to_contain_text("finished", timeout=WAIT)
-        self.wait_state(tid, "finished")
-        expect(self.tab(tid)).to_have_class(re.compile(r"\bneeds\b"))
-        self.tab(tid).click()  # looking at it clears the bell
-        expect(self.tab(tid)).not_to_have_class(re.compile(r"\bneeds\b"))
-        self.wait_state(tid, "idle")
+        tab = self.page.locator(f"#tabs a.tab[data-v='{key}']")
+        expect(tab).to_have_class(re.compile(r"\bneeds\b"))
+        tab.click()  # looking at it clears the bell
+        expect(tab).not_to_have_class(re.compile(r"\bneeds\b"))
 
+    def test_an_ask_while_away_notifies_and_the_notice_opens_the_tab(self) -> None:
+        key = self.chat()
+        self.page.click("#bar a[data-v=tasks]")  # look elsewhere, then the agent asks
+        self.post("/chat/send", {"id": int(key.split(":")[1]), "text": "tool"})
+        msg = self.page.locator(f"#msg[data-tab='{key}']")
+        expect(msg).to_contain_text("asks you", timeout=WAIT)
+        msg.click()
+        self.page.wait_for_function("k => view === k", arg=key)
+        expect(msg).to_be_hidden()
+        self.page.click("[data-chat-deny]")
+        expect(self.page.locator(".chat:not([hidden]) .cst")).to_have_text("idle", timeout=WAIT)
 
 class KeyTest(TermTest):
     """Terminal keys: Shift+Enter sends ESC CR, Alt+digit is the browser's, Ctrl+Shift+C copies the selection."""
@@ -252,6 +221,7 @@ class ClaudeInfoTest(PageTest):
         self.fake("claude", fake_claude(auth=auth))
         self.page.evaluate("fetch('/ai/status?fresh=1')")  # the account is cached
         self.page.click("#bar a[data-v=settings]")
+        self.page.click(".aiag[data-aiag=claude]")  # the account shows for the picked agent
         return self.page.locator(".aipanel")
 
     def test_account_logged_in(self) -> None:
@@ -283,149 +253,6 @@ class ClaudeInfoTest(PageTest):
         p = self.account("Error: not logged in")
         expect(p.locator(".badge.bad")).to_have_text("Not logged in")
         expect(p).to_contain_text("Error: not logged in")
-
-
-class OutsideTest(TermTest):
-    """Agent sessions running outside any dashboard: a count in the bar, its menu moves one into a tab here."""
-
-    def session(
-        self,
-        argv0: str = "claude",
-        status: str = "idle",
-        ignore_term: bool = False,
-        json_file: bool = True,
-    ) -> tuple[subprocess.Popen, str, str]:
-        """A process named argv0 on a terminal of its own; with json_file, a Claude session file for it."""
-        name = f"out-{uuid.uuid4().hex[:6]}"
-        cwd = WS / name
-        cwd.mkdir()
-        self.addCleanup(shutil.rmtree, cwd, ignore_errors=True)
-        master, slave = os.openpty()
-        trap = "trap '' TERM; " if ignore_term else ""
-        p = subprocess.Popen(
-            ["bash", "-c", f"{trap}exec -a {argv0} sleep 600"],
-            stdin=slave,
-            stdout=slave,
-            stderr=slave,
-            cwd=cwd,
-            start_new_session=True,  # with TIOCSCTTY the PTY is its terminal (no setsid binary on macOS)
-            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
-        )
-        os.close(slave)
-
-        def end() -> None:
-            if p.poll() is None:
-                p.kill()
-            p.wait()
-            os.close(master)
-
-        self.addCleanup(end)
-        sid = f"e2e-{uuid.uuid4().hex[:8]}"
-        if json_file:
-            now = int(time.time() * 1000)
-            f = write(
-                HOME / ".claude" / "sessions" / f"{p.pid}.json",
-                json.dumps(
-                    {
-                        "pid": p.pid,
-                        "sessionId": sid,
-                        "kind": "interactive",
-                        "name": name,
-                        "status": status,
-                        "cwd": str(cwd),
-                        "startedAt": now - 60_000,
-                        "updatedAt": now,
-                    }
-                ),
-            )
-            self.addCleanup(f.unlink, missing_ok=True)
-        else:
-            sid = f"{argv0}:{p.pid}"
-        return p, name, sid
-
-    def row(self, name: str):
-        return self.page.locator(
-            "#menu .orow", has=self.page.locator(f"b:text-is('{name}')")
-        )
-
-    def open_list(self, name: str) -> None:
-        """Open the bar's outside menu once it lists name (polled every 5 s)."""
-        self.page.wait_for_function(
-            "n => outs.some(s => s.name === n)", arg=name, timeout=WAIT
-        )
-        self.page.click("[data-outs]")
-        expect(self.row(name)).to_be_visible()
-
-    def test_list_and_move(self) -> None:
-        """Junk session files are skipped; Move stops it there and resumes it in a tab."""
-        for junk, text in (
-            ("junk.json", "{not json"),
-            ("nopid.json", '{"kind": "interactive"}'),
-        ):
-            f = write(HOME / ".claude" / "sessions" / junk, text)
-            self.addCleanup(f.unlink, missing_ok=True)
-        p, name, sid = self.session()
-        self.open_list(name)
-        expect(self.row(name).locator("small")).to_contain_text("Claude")
-        expect(self.page.locator("[data-outs]")).to_contain_text("outside")
-        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
-        p.wait(10)  # stopped there
-        self.wait_screen(tid, "fake-agent")
-        self.assertIn(f"--resume {sid}", self.screen(tid))
-        expect(self.tab(tid)).to_contain_text(name, timeout=WAIT)
-        self.page.wait_for_function(
-            "n => !outs.some(s => s.name === n)", arg=name, timeout=WAIT
-        )
-
-    def test_move_busy_asks_first(self) -> None:
-        p, name, sid = self.session(status="busy")
-        self.open_list(name)
-        expect(self.row(name).locator("small")).to_contain_text("busy")
-        self.page.once("dialog", lambda d: d.dismiss())
-        self.row(name).locator("[data-claude-move]").click()
-        self.page.wait_for_timeout(300)
-        self.assertIsNone(p.poll())
-        self.page.click("[data-outs]")
-        self.page.once("dialog", lambda d: d.accept())
-        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
-        p.wait(10)
-        self.wait_screen(tid, f"--resume {sid}")
-
-    def test_move_pi(self) -> None:
-        p, name, _ = self.session(argv0="pi", json_file=False)
-        self.open_list(name)  # named after its folder
-        expect(self.row(name).locator("small")).to_contain_text("pi")
-        tid = self.new_tab(lambda: self.row(name).locator("[data-claude-move]").click())
-        p.wait(10)
-        self.wait_screen(tid, "fake-agent")
-        self.assertIn("--continue", self.screen(tid))
-        self.assertEqual(self.page.evaluate("id => terms[id].agent", tid), "pi")
-
-    def test_move_fails(self) -> None:
-        """A session gone meanwhile, or one that does not stop, says so."""
-        p, name, _ = self.session()
-        self.open_list(name)
-        p.kill()
-        p.wait()
-        self.row(name).locator("[data-claude-move]").click()
-        expect(self.page.locator("#msg")).to_contain_text("Session not found")
-        q, name, _ = self.session(ignore_term=True)
-        self.open_list(name)
-        self.row(name).locator("[data-claude-move]").click()
-        expect(self.page.locator("#msg")).to_contain_text(
-            "Session did not stop", timeout=WAIT
-        )
-        self.assertIsNone(q.poll())
-
-    def test_unknown_agent_and_session(self) -> None:
-        self.page.evaluate("post('/agent/use', {agent: 'nope'}).then(handle)")
-        expect(self.page.locator("#msg")).to_contain_text("unknown agent: nope")
-        self.page.evaluate(
-            "post('/agent', {kind: 'claude-session', name: 'no-such-sid'}).then(handle)"
-        )
-        expect(self.page.locator("#msg")).to_contain_text(
-            "unknown session: no-such-sid"
-        )
 
 
 class UpdatedTest(TermTest):

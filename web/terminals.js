@@ -1,4 +1,4 @@
-// Terminal tabs (agents and shells): xterm on /events output; keys as in web/terminals.js. Tab key: 'term:<id>'.
+// Terminal tabs (shells): xterm on /events output; keys as in web/terminals.js. Tab key: 'term:<id>'. Agents are chats (web/chat.js).
 PATHS.shell = 'M4 17l6-6-6-6M12 19h8';
 const CID = Math.random().toString(36).slice(2);  // this page's id: the page in use sets a terminal's size
 const TMUX_MODES = '\x1b[?1049h\x1b[?1h\x1b=\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h';  // see web/terminals.js
@@ -45,18 +45,12 @@ SETTERS.term = el => {
   saveSet(); applyTermOpts();
 };
 $('#view').addEventListener('click', e => { if (e.target.closest('[data-termreset]')) { SET.term = TERM_DEFAULTS(); saveSet(); applyTermOpts(); draw(); } });
-if (Object.keys(AGENTS).length && !EXT.includes('ai')) SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: () => '<h3>AI agent</h3>' + group(setRow('Agent', 'for every AI button and new agent tabs, on all pages',
-  '<select data-set=agent>' + Object.entries(AGENTS).map(([k, a]) => opt(k, a.label, AGENT?.name)).join('') + '</select>'))});
-SETTERS.agent = el => post('/agent/use', {agent: el.value}).then(handle);
-
-const newAgent = project => post('/agent', {kind: 'root', project}).then(handle), newShell = project => post('/shell', {project}).then(handle);
-PROJ_BTNS.push(slug => (AGENT ? `<button data-term-new=agent title="new ${esc(AGENT.label)} tab in this project">${agentIcon()}</button>` : '')
-  + `<button data-term-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
-PROJ_MENU.push(slug => AGENT && ['New ' + AGENT.label, () => newAgent(slug)], slug => ['New shell', () => newShell(slug)]);
+const newShell = project => post('/shell', {project}).then(handle);
+PROJ_BTNS.push(slug => `<button data-term-new=shell title="new shell tab in this project">${ic('shell')}</button>`);
+PROJ_MENU.push(slug => ['New shell', () => newShell(slug)]);
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-term-new]'); if (!b) return;
-  const slug = b.closest('[data-proj]').dataset.proj;
-  if (b.dataset.termNew === 'agent') newAgent(slug); else newShell(slug);
+  newShell(b.closest('[data-proj]').dataset.proj);
 });
 
 function claim(t, id) { t.fit.fit(); post('/term/resize', {id: +id, cols: t.term.cols, rows: t.term.rows, cid: CID}); }
@@ -99,27 +93,21 @@ function addTerm(m) {
   try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => gl.dispose()); term.loadAddon(gl); } catch {}
   let selTimer;  // copy once the selection settles
   term.onSelectionChange(() => { clearTimeout(selTimer); selTimer = setTimeout(() => { if (term.hasSelection()) copy(term.getSelection()); }, 150); });
-  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, st: '', bell: false, title: m.title, name: m.title, agent: m.agent || '', cwd: m.cwd, project: m.project, session: m.session, parent: m.parent,
-    state() {  // what the tab does now, in words
-      return this.done ? 'exited' : this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : this.st === 'busy' ? 'working'
-        : this.shells || this.subagents ? 'waiting on ' + [[this.subagents, 'agent'], [this.shells, 'shell']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? 's' : ''}`).join(', ') : 'idle';
-    },
-    busy() { return !this.done && (this.st === 'busy' || this.shells > 0 || this.subagents > 0); },
-    needs() { return !this.done && (this.st === 'ask' ? 'asks you' : this.bell ? 'finished' : ''); },
+  const t = terms[m.id] = TABS[key] = {term, fit, el, done: false, title: m.title, name: m.title, cwd: m.cwd, project: m.project, session: m.session,
+    state() { return this.done ? 'exited' : 'running'; },  // what the tab does now, in words
     tip() {
       const when = s => s ? new Date(s * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
-      return [['', this.desc], ['Status', `${AGENTS[this.agent]?.label || 'shell'} · ${this.state()}`], ['Folder', this.path || this.cwd],
+      return [['', this.desc], ['Status', `shell · ${this.state()}`], ['Folder', this.path || this.cwd],
         ['Started', when(this.born)], ['Last message', when(this.active)]].filter(([, v]) => v);
     },
     bar() {
-      const st = this.done ? 'done' : this.needs() ? 'ask' : this.busy() ? 'busy' : '';
-      return `<span class="tdot ${st}">${ic(this.agent ? AGENTS[this.agent]?.icon || 'spark' : 'shell', AGENTS[this.agent]?.color)}</span>`
+      return `<span class="tdot${this.done ? ' done' : ''}">${ic('shell')}</span>`
         + `<span class=tname><span>${esc(this.name)}</span></span>`;
     },
     rename: n => post('/term/rename', {id: +m.id, name: n}).then(handle),
     describe: d => post('/term/describe', {id: +m.id, desc: d}).then(handle),
     close: () => { if (t.done || confirm('Stop and close this tab?')) post('/term/close', {id: +m.id}).then(handle); },
-    show() { t.bell = false; fit.fit(); claim(t, m.id); term.focus(); if (!t.done) post('/term/redraw', {id: +m.id}); }};
+    show() { fit.fit(); claim(t, m.id); term.focus(); if (!t.done) post('/term/redraw', {id: +m.id}); }};
   let pend = '', sending = false;  // one input POST at a time, the rest goes out together next
   const flush = () => { const d = pend; pend = ''; sending = true;
     post('/term/input', {id: m.id, data: d, cid: CID}).finally(() => { sending = false; if (pend) flush(); }); };
@@ -141,20 +129,11 @@ function addTerm(m) {
   for (const f of TERM_ADD) f(t, m);
   if (!t.hide) tabAdded(key); else delete TABS[key];  // a hidden tab (the AI server's output) is not in the bar
 }
-// Search: tabs whose text (an agent's chat, a shell's output) has the words; the newest matching line under the name.
-SEARCH.push({id: 'terms', label: 'Tab text', find: async w => ((await getJSON('/term/search?q=' + encodeURIComponent(w.join(' ')))).hits || []).filter(h => TABS['term:' + h.id])
-  .map(h => ({icon: 'msg', label: TABS['term:' + h.id].name, sub: (h.line || 'in its text') + (h.n > 1 ? ` (+${h.n - 1})` : ''), go: () => show('term:' + h.id)}))});
-on('agent', d => { if (d.name && AGENTS[d.name]) { AGENT = {name: d.name, label: AGENTS[d.name].label}; bar(); if (view === 'settings') draw(); } });
 on('term', addTerm);
 on('out', m => terms[m.id]?.term.write(Uint8Array.from(atob(m.b64), c => c.charCodeAt(0))));
 on('status', m => {
-  const t = terms[m.id], key = 'term:' + m.id; if (!t) return;
-  const away = view !== key || document.hidden, done = m.st === 'idle' && !m.shells && !m.subagents, was = t.busy();
-  const note = what => say({kind: what === 'asks you' ? 'warn' : 'ok', title: `${AGENTS[t.agent]?.label || 'Agent'} ${what}: ${t.name}`}, key);
-  if (away && m.st === 'ask' && t.st !== 'ask') note('asks you');
-  else if (was && done) { if (view !== key) t.bell = true; if (away) note('finished'); }
-  if (m.st === 'busy' || m.st === 'ask') t.bell = false;
-  Object.assign(t, {st: m.st, shells: m.shells || 0, subagents: m.subagents || 0, path: m.path, name: m.name || t.title, desc: m.desc || '', born: m.born || 0, active: m.active || 0}); bar();
+  const t = terms[m.id]; if (!t) return;
+  Object.assign(t, {path: m.path, name: m.name || t.title, desc: m.desc || '', born: m.born || 0, active: m.active || 0}); bar();
 });
 on('size', m => { const t = terms[m.id]; if (t && (t.term.cols !== m.cols || t.term.rows !== m.rows)) { t.remote = true; t.term.resize(m.cols, m.rows); t.remote = false; } });
 on('exit', m => { const t = terms[m.id]; if (t) { t.done = true; t.term.write(`\r\n\x1b[90m[exited with code ${m.code}]\x1b[0m\r\n`); bar(); } });

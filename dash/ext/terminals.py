@@ -1,6 +1,5 @@
-"""Terminals: coding agent and shell tabs. Each runs in tmux, is shown with xterm.js, keeps working over restarts, and
-shows the agent's state (working, asks you, idle) in its tab.
-The agents themselves (claude, pi) are extensions that define core.Agent; buttons start core.agent()."""
+"""Terminals: shell tabs. Each runs in tmux, is shown with xterm.js and keeps working over restarts. Coding agents are not
+terminals: they run as chats (ext/chat.py, dash/agents/)."""
 
 import base64
 import fcntl
@@ -12,27 +11,10 @@ import subprocess
 import termios
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dash.core import (
-    AGENTS,
-    COND,
-    PROJECTS,
-    TOOLS,
-    agent,
-    bump,
-    conf,
-    hook,
-    ident,
-    mcp_server,
-    project_of,
-    set_setting,
-    setting,
-    target,
-    toast,
-)
+from dash.core import COND, PROJECTS, TOOLS, bump, conf, ident, project_of, toast
 
 CONF = conf(__name__)
 TERM_BUFFER = 2_000_000  # bytes of output kept per tab for the pages to read
@@ -62,35 +44,23 @@ class Term:
     proc: subprocess.Popen | None = None
     session: str = ""  # tmux session
     tty: str = ""  # PTY slave path = tmux client name
-    status: str = ""  # agent state read from the tmux screen: busy, ask, idle
-    shells: int = 0  # tool commands the agent runs (Agent.shells); idle with shells > 0 is shown as waiting, not idle
-    subagents: int = 0  # subagents it runs (Agent.subagents); counted like shells
     size: tuple[int, int] = (0, 0)  # cols, rows last set by a page; all pages draw at this size
     owner: str = ""  # page in use (last resize); only its automatic terminal replies reach the PTY
     mouse: bool = False  # the last input was the mouse: a tmux selection may hold the pane in copy mode
-    cmd: str = ""  # tmux pane_current_command (claude, zsh, less, ...)
-    agent: str = ""  # agent the tab started (core.AGENTS key); "" for a shell tab
+    cmd: str = ""  # tmux pane_current_command (zsh, less, ...)
     name: str = ""  # name the user gave the tab; "" = automatic
     project: str = ""  # the project it belongs to (core.PROJECTS key)
-    parent: str = ""  # tmux session of the agent tab that started it (MCP tab_new); shown under it in the page
     path: str = ""  # tmux pane_current_path, ~ for home
     last_out: float = 0.0  # time of the last output; the status check follows output
     checked: float = 0.0
-    idle_since: float = 0.0  # first check that saw idle after work; idle is reported only once it holds IDLE_HOLD s
     born: float = 0.0  # start time (tmux session_created)
-    active: float = 0.0  # last message: the user pressed Enter, or the agent finished (busy -> idle); tmux @active
-    desc: str = ""  # short note on what the tab is about, set by the user or by Refresh; tmux @desc
-    auto: str = ""  # the agent's own title for its session (Agent.title); shown when desc is empty
-    titled: bool = False  # auto was read once; then again each time the agent finishes
-    pane: str = ""  # tmux pane_pid: the agent's pid in an agent tab
+    active: float = 0.0  # last message: the user pressed Enter; tmux @active
+    desc: str = ""  # short note on what the tab is about, set by the user; tmux @desc
 
 
 TERMS: dict[int, Term] = {}
-# Between a tool result and the next thinking spinner the screen shows neither busy nor ask for a moment.
-IDLE_HOLD = 3.0
-STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between checks of a quiet tab
+STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between looks at a quiet tab's command and folder
 _state = {"seq": 0}
-_kids: dict = {"at": 0.0, "map": {}}  # the last ps (status_loop): its time, and ppid -> args of its child processes
 
 
 def set_size(fd: int, rows: int, cols: int) -> None:
@@ -141,8 +111,8 @@ def tmux(project: str, *args: str) -> tuple[int, str]:
         return 1, str(e)
 
 
-def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", project: str | None = None, parent: str = "") -> int:
-    """Start cmd in a new tmux session of a project (default: the one cwd is in); return the terminal id. Ids are unique over all projects. parent: the tmux session of the tab that started it."""
+def spawn(title: str, cwd: Path, cmd: list[str], project: str | None = None) -> int:
+    """Start cmd in a new tmux session of a project (default: the one cwd is in); return the terminal id. Ids are unique over all projects."""
     project = project if project is not None else project_of(cwd)
     if project not in PROJECTS:
         raise ValueError(f"no open project for {cwd}")
@@ -150,15 +120,11 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", project: str |
         _state["seq"] += 1
         tid = _state["seq"]
     session = f"{PREFIX}{tid}"
-    # The MCP server (dash/mcp.py) reads these: tab_new records this tab as the parent, report_back writes to the parent.
-    env = ["-e", f"DASHBOARD_TAB={session}", "-e", f"DASHBOARD_PARENT={parent}"]
-    code, out = tmux(project, "new-session", "-d", "-s", session, *env, "-x", "120", "-y", "40", "-c", str(cwd), *cmd)
+    code, out = tmux(project, "new-session", "-d", "-s", session, "-x", "120", "-y", "40", "-c", str(cwd), *cmd)
     if code:
         raise RuntimeError(f"tmux: {out}")
-    for k, v in (("@title", title), ("@agent", agent or "-"), ("@parent", parent)):
-        tmux(project, "set-option", "-t", session, k, v)
-    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, agent, project=project, parent=parent,
-                   born=int(time.time()))
+    tmux(project, "set-option", "-t", session, "@title", title)
+    tid = open_pty(tid, title, cwd, [*tmux_cmd(project), "attach", "-t", session], session, project=project, born=int(time.time()))
     print("new tab:" + attach_line(TERMS[tid])[1:], flush=True)
     return tid
 
@@ -166,25 +132,23 @@ def spawn(title: str, cwd: Path, cmd: list[str], agent: str = "", project: str |
 def adopt(project: str) -> None:
     """Attach to a project's tmux sessions of earlier runs (after a restart, crash or Ctrl+C). A tab keeps its session
     number as id unless a tab of another project has it."""
-    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@agent}\t#{@name}\t#{@parent}"
-                     "\t#{session_created}\t#{@active}\t#{@desc}")
+    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@name}\t#{session_created}\t#{@active}\t#{@desc}")
     if code:
         return  # no tmux server yet
     known = {(t.project, t.session) for t in TERMS.values()}
     for line in out.splitlines():
-        name, title, cwd, ag, label, parent, born, active, desc = (line.split("\t") + [""] * 8)[:9]
-        ag = "" if ag == "-" else ag
+        name, title, cwd, label, born, active, desc = (line.split("\t") + [""] * 6)[:7]
         m = re.fullmatch(rf"{re.escape(PREFIX)}(\d+)", name)
         if m and (project, name) not in known:
             with COND:
                 tid = int(m[1]) if int(m[1]) not in TERMS else _state["seq"] + 1
                 _state["seq"] = max(_state["seq"], tid)
-            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, ag, label, project, parent,
+            open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, label, project,
                      born=float(born or 0), active=float(active or 0), desc=desc)
 
 
-def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", agent: str = "", name: str = "", project: str = "",
-             parent: str = "", born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
+def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", name: str = "", project: str = "",
+             born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
     """Run cmd (a tmux attach client) in a new PTY under id tid and stream its output."""
     master, slave = os.openpty()
     tty = os.ttyname(slave)
@@ -205,7 +169,7 @@ def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "",
     )
     os.close(slave)
     with COND:
-        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, agent=agent, name=name, project=project, parent=parent,
+        t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, name=name, project=project,
                  born=born, active=active, desc=desc)
         TERMS[t.id] = t
         bump()
@@ -218,59 +182,6 @@ def start_shell(project: str) -> dict:
     if project not in PROJECTS:
         return toast("err", f"unknown project: {project}")
     return {"term": spawn("shell", PROJECTS[project], [os.environ.get("SHELL", "bash")], project=project)}
-
-
-def start_agent(kind: str, name: str, extra: str, which: str = "", project: str = "", parent: str = "") -> dict:
-    """Start an agent tab (the default agent, or `which`) for a target; every call starts a new instance. The tab
-    belongs to the project its folder is in, else to `project` or the first one (a PR whose repo is not cloned).
-    parent: the tmux session of the agent tab that asked for it (MCP tab_new)."""
-    ag = AGENTS.get(which) or agent()
-    if not ag:
-        return toast("err", "No coding agent extension is enabled")
-    if kind == "root" and not name:  # the project's folder: the one asked for, else the first
-        name = project if project in PROJECTS else next(iter(PROJECTS), "")
-    try:
-        t = target(kind, name)
-    except ValueError as e:
-        return toast("err", str(e))
-    project = project_of(t.cwd) or (project if project in PROJECTS else next(iter(PROJECTS), None))
-    if project is None:
-        return toast("err", "Open a project first")
-    title = ag.name if kind == "root" else t.name or t.title
-    cwd = t.cwd or PROJECTS[project]
-    prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
-    cmd = [*ag.cmd(title, prompt), *t.args]
-    for f in hook("agent_rules"):  # work: the main prompt and the project's notes, as a file outside the project
-        cmd[1:1] = [a.replace("{}", str(f(project))) for a in ag.rules]
-    servers = {} if ag.name in setting("mcp_off", []) else {"dashboard": mcp_server(project)}  # Settings → AI agent: "Dashboard tools"
-    for f in hook("agent_mcp"):  # ai: servers added in the MCP view
-        servers |= f(ag.name)
-    if ag.tools and servers:
-        cmd[1:1] = ag.tools(servers)
-    for f in hook("agent_cmd"):  # e.g. ai: the agent's command line from Settings
-        cmd = f(ag.name, cmd)
-    tid = spawn(title, cwd, cmd, ag.name, project=project, parent=parent)
-    return toast("info", f"Started {ag.label}: {title}", str(cwd), term=tid)
-
-
-def report(project: str, frm: str, to: str, message: str) -> dict:
-    """Paste a child tab's report (MCP report_back) into its parent agent tab and press Enter."""
-    p = next((t for t in TERMS.values() if t.project == project and t.session == to and t.code is None), None)
-    c = next((t for t in TERMS.values() if t.project == project and t.session == frm), None)
-    if not p:
-        return toast("err", "The tab that started this one is closed")
-    if p.status == "ask":  # the Enter below would answer its permission prompt
-        return toast("err", "The tab that started this one waits for the user's answer; report again later")
-    who = f"{c.name or c.title} (tab {c.id})" if c else frm
-    buf = f"dash-report-{frm}"
-    # A bracketed paste keeps the lines of the report in one message; Enter then sends it (or queues it while the agent works).
-    for args in (("set-buffer", "-b", buf, f"Report from {who}:\n{message}"), ("paste-buffer", "-p", "-d", "-b", buf, "-t", to)):
-        code, out = tmux(project, *args)
-        if code:
-            return toast("err", "Report not delivered", out)
-    time.sleep(0.3)
-    tmux(project, "send-keys", "-t", to, "Enter")
-    return toast("info", f"Reported to {p.name or p.title}")
 
 
 # Replies xterm.js sends by itself to terminal queries (DA1/DA2, DECRPM, cursor position, OSC colors, DCS).
@@ -363,65 +274,23 @@ def term_close(tid: int) -> dict:
     return {}
 
 
-def changed(t: Term) -> bool:
-    """The agent of a tab wrote its state since the tab's last check."""
-    ag = AGENTS.get(t.agent)
-    return bool(t.pane and ag and ag.stamp and ag.stamp(t.pane) > t.checked)
-
-
-def status_loop() -> None:
-    """Keep each tmux tab's agent status, command and folder current: check soon after output, else every STATUS_EVERY.
-
-    Agents rarely change the window title while they work, so the screen (Agent.busy / Agent.ask) is the signal."""
+def refresh_loop() -> None:
+    """Keep each tmux tab's command and folder current: look soon after output, else every STATUS_EVERY."""
     home = str(Path.home())
     while True:
         now = time.time()
-        due = [t for t in list(TERMS.values()) if t.code is None
-               and (t.last_out > t.checked or now - t.checked > STATUS_EVERY or changed(t))]
-        if due:
-            panes = {}
-            for project in {t.project for t in due}:
-                for line in tmux(project, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}")[1].splitlines():
-                    name, cmd, path, pid = (line.split("\t") + ["", "", ""])[:4]
-                    panes[(project, name)] = (cmd, "~" + path[len(home):] if path.startswith(home) else path, pid)
-            # ps takes ~40 ms: once per STATUS_EVERY, not on every pass while a tab prints
-            if any(AGENTS.get(t.agent) and AGENTS[t.agent].shells for t in due) and now - _kids["at"] > STATUS_EVERY:
-                kids: dict[str, list[str]] = {}  # agent tabs: pane pid = agent pid
-                for line in subprocess.run(["ps", "-Ao", "ppid=,args="], capture_output=True, text=True, check=False).stdout.splitlines():
-                    ppid, _, args = line.strip().partition(" ")
-                    kids.setdefault(ppid, []).append(args)
-                _kids.update(at=now, map=kids)
+        due = [t for t in list(TERMS.values()) if t.code is None and (t.last_out > t.checked or now - t.checked > STATUS_EVERY)]
+        panes = {}
+        for project in {t.project for t in due}:
+            for line in tmux(project, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_command}\t#{pane_current_path}")[1].splitlines():
+                name, cmd, path = (line.split("\t") + ["", ""])[:3]
+                panes[(project, name)] = (cmd, "~" + path[len(home):] if path.startswith(home) else path)
         for t in due:
             t.checked = time.time()
-            cmd, path, pid = panes.get((t.project, t.session), (t.cmd, t.path, ""))
-            ag, st, n, sub = AGENTS.get(t.agent), "", 0, 0
-            if ag and cmd in ag.commands:  # the agent is in front, not a shell or another program
-                code, screen = tmux(t.project, "capture-pane", "-p", "-t", t.session) if ag.busy or ag.ask or ag.subagents else (0, "")
-                if ag.state:  # it writes its own status
-                    st = ag.state(pid)
-                else:
-                    ask, busy = ag.ask and re.search(ag.ask, screen, re.MULTILINE), ag.busy and re.search(ag.busy, screen, re.MULTILINE)
-                    st = "" if code else "ask" if ask else "busy" if busy else "idle"
-                n = sum(bool(ag.shells and re.search(ag.shells, a)) for a in _kids["map"].get(pid, []))
-                sub = len(re.findall(ag.subagents, screen, re.MULTILINE)) if ag.subagents and not code else 0
-                if st == "idle" and t.status == "busy" and not ag.state:  # screen only: it shows neither for a moment
-                    t.idle_since = t.idle_since or t.checked
-                    if t.checked - t.idle_since < IDLE_HOLD:
-                        st, t.checked = "busy", t.checked - 1.5  # keep busy; check again in 0.5 s
-                else:
-                    t.idle_since = 0.0
-            if st == "idle" and t.status == "busy":
-                mark_active(t)  # the agent finished its answer
-            if ag and ag.title and st and (not t.titled or st == "idle" and t.status == "busy"):
-                auto = ag.title(pid)
-                t.titled, t.pane = True, pid
-                if auto != t.auto:
-                    with COND:
-                        t.auto = auto
-                        bump()
-            if (st, cmd, path, n, sub) != (t.status, t.cmd, t.path, t.shells, t.subagents):
+            cmd, path = panes.get((t.project, t.session), (t.cmd, t.path))
+            if (cmd, path) != (t.cmd, t.path):
                 with COND:
-                    t.status, t.cmd, t.path, t.shells, t.subagents = st, cmd, path, n, sub
+                    t.cmd, t.path = cmd, path
                     bump()
         time.sleep(0.25)
 
@@ -433,13 +302,12 @@ def term_events(
     msgs = []
     for t in TERMS.values():
         if t.id not in sent:
-            msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "agent": t.agent,
-                                  "project": t.project, "session": t.session, "parent": t.parent}))
+            msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "project": t.project, "session": t.session}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
-        now = (t.status, t.cmd, t.path, t.shells, t.subagents, t.name, t.desc, t.auto, t.born, t.active, bool(t.pane))
+        now = (t.cmd, t.path, t.name, t.desc, t.born, t.active)
         if status.get(t.id) != now:
-            msgs.append(("status", {"id": t.id, "st": t.status, "cmd": t.cmd, "path": t.path, "shells": t.shells, "subagents": t.subagents, "name": t.name,
-                                    "desc": t.desc or t.auto, "born": t.born, "active": t.active}))
+            msgs.append(("status", {"id": t.id, "cmd": t.cmd, "path": t.path, "name": t.name,
+                                    "desc": t.desc, "born": t.born, "active": t.active}))
             status[t.id] = now
         if t.size[0] and sizes.get(t.id) != t.size:
             msgs.append(("size", {"id": t.id, "cols": t.size[0], "rows": t.size[1]}))
@@ -469,24 +337,9 @@ def term_events(
 
 
 def sse(client: dict) -> list[tuple[str, dict]]:
-    """Terminal events for one page, and the active agent when it changed; COND held."""
-    msgs = term_events(client.setdefault("sent", {}), client.setdefault("exited", set()),
+    """Terminal events for one page; COND held."""
+    return term_events(client.setdefault("sent", {}), client.setdefault("exited", set()),
                        client.setdefault("status", {}), client.setdefault("sizes", {}))
-    ag = agent()
-    if client.get("agent") != (ag and ag.name):
-        client["agent"] = ag and ag.name
-        msgs.append(("agent", {"name": client["agent"]}))
-    return msgs
-
-
-def use_agent(name: str) -> dict:
-    """Make `name` the agent for every AI action; all open pages follow."""
-    if name not in AGENTS:
-        return toast("err", f"unknown agent: {name}")
-    set_setting("agent", name)
-    with COND:
-        bump()
-    return toast("info", f"{AGENTS[name].label} is now the agent for all AI actions")
 
 
 def stop() -> None:
@@ -517,7 +370,7 @@ def project_close(project: str) -> None:
 
 def attach_line(t: Term) -> str:
     """Command to open a tab from any terminal, then its label."""
-    return f"  {' '.join(tmux_cmd(t.project)[:3])} attach -t {t.session}   # {t.name or t.title}{' (' + t.agent + ')' if t.agent else ''}"
+    return f"  {' '.join(tmux_cmd(t.project)[:3])} attach -t {t.session}   # {t.name or t.title}"
 
 
 def project_open(project: str) -> None:
@@ -528,37 +381,9 @@ def project_open(project: str) -> None:
         print(f"{project} tabs, if the page fails (detach: Ctrl+b d):\n" + "\n".join(map(attach_line, tabs)), flush=True)
 
 
-def term_text(t: Term) -> str:
-    """What a tab shows and has scrolled past: its tmux history."""
-    code, text = tmux(t.project, "capture-pane", "-p", "-J", "-S", "-", "-t", t.session)
-    return text if code == 0 else ""
-
-
-def term_search(q: str) -> dict:
-    """Tabs whose text (the chat of an agent, a shell's output) has every word of q: {hits: [{id, line, n}]}, the
-    newest matching line and how many lines match."""
-    words = q.lower().split()
-    if not words:
-        return {"hits": []}
-    ts = list(TERMS.values())
-    with ThreadPoolExecutor(8) as ex:
-        texts = list(ex.map(term_text, ts))
-    hits = []
-    for t, text in zip(ts, texts):
-        lines = [l.strip() for l in text.splitlines() if all(w in l.lower() for w in words)]
-        if lines or all(w in text.lower() for w in words):
-            hits.append({"id": t.id, "line": (lines[-1] if lines else "")[:200], "n": len(lines)})
-    return {"hits": hits}
-
-
-THREADS = [status_loop]
-GET = {"/term/search": lambda q: term_search(q.get("q", [""])[0])}
+THREADS = [refresh_loop]
 POST = {
-    "/agent": lambda q: start_agent(q.get("kind", ""), q.get("name", ""), q.get("extra", ""), q.get("agent", ""), str(q.get("project", "")),
-                                    str(q.get("parent", ""))),
-    "/agent/report": lambda q: report(str(q["project"]), str(q["from"]), str(q["to"]), str(q["message"])),
     "/shell": lambda q: start_shell(str(q.get("project", ""))),
-    "/agent/use": lambda q: use_agent(str(q.get("agent", ""))),
     "/term/input": lambda q: term_input(int(q["id"]), str(q["data"]), str(q.get("cid", ""))),
     "/term/resize": lambda q: term_resize(int(q["id"]), int(q["cols"]), int(q["rows"]), str(q.get("cid", ""))),
     "/term/close": lambda q: term_close(int(q["id"])),
@@ -570,7 +395,6 @@ ADDONS = ["addon-fit.js", "addon-webgl.js", "addon-clipboard.js", "addon-unicode
 STATIC = {"xterm.js": "text/javascript", "xterm.css": "text/css"} | dict.fromkeys(ADDONS, "text/javascript")
 ASSETS = ["xterm.css", "xterm.js", *ADDONS]
 HELP = [
-    ["New line in an agent", "Shift + Enter", "Shift + Enter"],
     ["Copy (select copies; plain drag = tmux selection)", "Option + drag", "Shift + drag, Ctrl + Shift + C"],
     ["Paste", "Cmd + V", "Ctrl + Shift + V"],
     ["Open a link", "Cmd + click", "Ctrl + click"],
