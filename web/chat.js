@@ -186,7 +186,8 @@ function chatRender(t) {
   const ask = order.filter(it => it.k === 'tool' && it.perm?.state === 'pending').map(chatAsk).join(''), slot = t.el.querySelector('.cask');  // what waits on you: centered over the box, not in the reply
   if (slot._html !== ask) { slot.innerHTML = slot._html = ask; slot.hidden = !ask; }
   const last = order[order.length - 1], act = t.el.querySelector('.cact');  // the line at the end while it works and nothing else shows it
-  act.hidden = t.m.st !== 'busy' || !!last?.live || (last?.k === 'tool' && !last.status);
+  const tail = segs[segs.length - 1]?.run;  // the last run's own line already spins while any of its calls goes
+  act.hidden = t.m.st !== 'busy' || !!last?.live || !!tail?.some(it => !it.status);
 }
 
 // ---- the tab ----
