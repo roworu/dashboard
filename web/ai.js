@@ -89,13 +89,13 @@ const provPane = (a, d) => {
       `<input name=cmd value="${esc(a.cmd)}" placeholder="${esc(AI_EG[a.name] || a.name)}">`)
     + '<div class="srow end"><span class=cact><button class=primary>Save</button></span></div></form>';
 };
-const provPick = d => `<div class=psearch><input id=psearch placeholder="Search providers" autocomplete=off value="${esc(P.q)}">`
+const provPick = d => `<div class=pickbox><div class=psearch><input id=psearch placeholder="Search providers" autocomplete=off value="${esc(P.q)}">`
   + `<button type=button class=pbtn data-pprov="" title=close>${ic('x')}</button></div><div class=plist>`
   + d.agents.map(a => `<button type=button class=pitem data-pprov="${esc(a.name)}" data-n="${esc(a.label.toLowerCase())}"${a.label.toLowerCase().includes(P.q.trim().toLowerCase()) ? '' : ' hidden'}>`
-    + `${esc(a.label)}<small class=dim>${a.installed ? 'Installed' : 'Recommended'}</small></button>`).join('') + '</div>';
+    + `${esc(a.label)}<small class=dim>${a.installed ? 'Installed' : 'Recommended'}</small></button>`).join('') + '</div></div>';
 SETTINGS.push({id: 'ai', label: 'Providers', icon: 'spark', order: 0, html: async () => {
   const d = await getJSON('/ai/status'), cur = d.agents.find(a => a.name === P.pane);
-  return '<h3>Providers</h3><div class="group prov">' + (cur ? provPane(cur, d) : P.pane === 'add' ? provPick(d)
+  return '<h3 class=ph3>Providers</h3><div class="group prov">' + (cur ? provPane(cur, d) : P.pane === 'add' ? provPick(d)
     : d.agents.filter(a => a.installed).flatMap(a => a.account && d.logins ? d.logins.map(l => provRow(a, d, l)) : [provRow(a, d, null)]).join('')
       + d.agents.filter(a => !a.installed).map(a => provRow(a, d, null)).join('')
       + `<button type=button class=padd data-pprov=add>${ic('plus')}Add a provider</button>`) + '</div>';

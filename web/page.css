@@ -119,7 +119,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 #menu .tinfo dl{display:grid;grid-template-columns:84px 1fr;gap:10px;margin:0 0 2px}#menu .tinfo dd{margin:0;color:var(--text)}
 
 /* the shown view */
-#view{min-height:calc(100vh - 44px);box-sizing:border-box;padding:6px 24px 24px;background:var(--surface)}
+#view{min-height:calc(100vh - var(--top,44px));box-sizing:border-box;padding:6px 24px 24px;background:var(--surface)}
 .vh{display:flex;align-items:baseline;gap:12px;margin:14px 0 12px}
 .vh h2{font-size:18px;font-weight:600;margin:0;display:flex;align-items:center}
 .vh h2 .ic{width:18px;height:18px;color:var(--muted)}
@@ -198,3 +198,37 @@ kbd{border:1px solid var(--border);background:var(--surface)}
 .group>label>input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h3.gh{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}h3.gh:hover{color:var(--text)}
 h3.gh .ic{width:13px;height:13px;transition:transform .1s}h3.gh.fold .ic{transform:rotate(-90deg)}
+
+/* tabs in the style of Void: plain text, no icons; the one shown is a pill; a started tab sits indented under its parent; status is a dot on the right */
+body:not(.notabs) #tabs{padding:10px 8px;gap:2px}
+body:not(.notabs) #tabs a.tab{height:34px;padding:0 8px 0 calc(30px + var(--d,0) * 22px);border-radius:10px;font-size:14.5px;color:var(--text);gap:6px}
+body:not(.notabs) #tabs a.tab:has(.tname){min-height:34px;padding-top:0;padding-bottom:0}
+body:not(.notabs) #tabs .tname{flex:0 1 auto}
+body:not(.notabs) #tabs .tname>*{-webkit-line-clamp:1}
+body:not(.notabs) #tabs .tdot{order:2;margin:0 0 0 auto;padding:0;width:8px;height:8px;border-radius:50%;background:none}
+body:not(.notabs) #tabs .tdot .ic{display:none}
+body:not(.notabs) #tabs .tdot.busy{background:#f59e0b;animation:tpulse 1.2s ease-in-out infinite}body:not(.notabs) #tabs .tdot.ask{background:#3b82f6;animation:tpulse 1s ease-in-out infinite}
+body:not(.notabs) #tabs .tdot.tf{order:1;margin:0;width:14px;height:14px;background:none;outline:0;animation:none}  /* a parent: a chevron after its name folds the tabs under it */
+body:not(.notabs) #tabs .tdot.tf::before{content:"";width:6px;height:6px;margin:2px 0 0 3px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+body:not(.notabs) #tabs .tdot.tf.fold::before{transform:rotate(-45deg);margin:4px 0 0 1px}
+body:not(.notabs) #tabs .tdot.tf:is(.busy,.ask)::before{border-color:#f59e0b}body:not(.notabs) #tabs .tdot.tf.ask::before{border-color:#3b82f6}
+body:not(.notabs) #tabs a.tab.on{background:var(--active)}
+body:not(.notabs) #tabs .tclose,body:not(.notabs) #tabs .tpin{order:3;margin-left:2px}
+body:not(.notabs) #tabs .tname{order:0}
+body:not(.notabs) #tabs .ph{height:34px;padding:0 8px;font-size:14.5px;text-transform:none;letter-spacing:0;border-radius:10px;gap:0}
+body:not(.notabs) #tabs .pn{flex:0 1 auto;font-weight:400}
+body:not(.notabs) #tabs .pf{order:2;margin-left:8px}body:not(.notabs) #tabs .pf .ic{margin:0}
+body:not(.notabs) #tabs .pb{order:3;margin-left:auto}
+body:not(.notabs) #tabs .ph .count{order:2}
+body:not(.notabs) #tabs .proj{margin-bottom:8px}
+body:not(.notabs) #tabs .pe{margin-left:30px;font-size:13px}
+body:not(.notabs) #tabs button.padd{height:34px;padding:0 8px;font-size:14.5px;border-radius:10px}
+#strip{position:sticky;top:44px;z-index:2;display:flex;align-items:center;gap:6px;height:44px;box-sizing:border-box;padding:6px 12px;overflow-x:auto;background:var(--surface);border-bottom:1px solid var(--border)}
+#strip[hidden]{display:none}
+#strip a.stab{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:10px;color:var(--text);font-size:14.5px;white-space:nowrap}
+#strip a.stab:hover{background:var(--hover);text-decoration:none}#strip a.stab.on{background:var(--active)}
+#strip a.stab i{width:8px;height:8px;border-radius:50%}#strip a.stab:not(.busy):not(.ask) i{display:none}
+#strip a.stab.busy i{background:#f59e0b;animation:tpulse 1.2s ease-in-out infinite}#strip a.stab.ask i{background:#3b82f6;animation:tpulse 1s ease-in-out infinite}
+#strip button{width:32px;height:32px;padding:0;justify-content:center;border:0;background:none;color:var(--muted);border-radius:10px;flex:none}
+#strip button:hover{background:var(--hover);color:var(--text)}#strip button .ic{margin:0;width:16px;height:16px}
+body.strip{--top:88px}

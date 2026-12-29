@@ -108,6 +108,7 @@ function bar() {
   $('#bar .upd').innerHTML = updHtml();
   const tabs = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
   if (tabs !== tabsLast) $('#tabs').innerHTML = tabsLast = tabs;  // a rebuild between press and release eats the click
+  strip();
   favicon();
 }
 // ---- the tabs column can fold to a rail of icons (localStorage 'liteSidebar') ----
@@ -144,7 +145,9 @@ $('#tabs').addEventListener('pointerdown', e => {  // switch on press: a redraw 
   const a = e.target.closest('a.tab[data-v]');
   if (a && e.button === 0 && !e.target.closest('[data-tab-close], [data-tf]')) show(a.dataset.v);
 });
-for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
+for (const el of [$('#bar'), $('#tabs'), $('#strip')]) el.addEventListener('click', e => {
+  const n = e.target.closest('[data-strip-new]');
+  if (n) return post('/agent', {kind: 'root', project: TABS[n.dataset.stripNew].project, parent: TABS[n.dataset.stripNew].session}).then(handle);
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
   if (e.target.closest('[data-tab-close]')) return TABS[a.dataset.v]?.close();
@@ -184,6 +187,16 @@ const tabHtml = (k, i) => { const t = TABS[k], d = tabUp(k).length, kids = tabKi
     + `${d ? ` style="--d:${d}"` : ''} title="${esc(t.name + (i < 9 ? `\n${TAB_MOD}${i + 1}` : ''))}">`
     + (kids.length ? parentDot(k, fold) : t.bar())
     + (fold ? `<span class=count>${kids.length}</span>` : '') + `${TS.pin.includes(k) ? `<span class=tpin title="pinned (right-click to unpin)">${ic('pin')}</span>` : t.close ? `<span class=tclose data-tab-close title="close this tab">${ic('x')}</span>` : ''}</a>`; };
+// The strip under the link bar, like Void's: the tab shown with the tabs it started (or, for a started tab, its parent's family); the shown one is a pill; + starts one under it.
+let stripLast = '';
+function strip() {
+  const t = TABS[view], root = t && (tabParent(view) || view), el = $('#strip');
+  const html = !t ? '' : [root, ...tabKids(root)].map(c => `<a href="#" data-v="${esc(c)}" class="stab${c === view ? ' on' : ''}${TABS[c].needs?.() ? ' ask' : TABS[c].busy?.() ? ' busy' : ''}">`
+    + `<span>${esc(TABS[c].name)}</span><i></i></a>`).join('') + `<button data-strip-new="${esc(root)}" title="new ${AGENT ? esc(AGENT.label) : 'agent'} chat under ${esc(TABS[root].name)}">${ic('plus')}</button>`;
+  if (html === stripLast) return;
+  stripLast = html; el.innerHTML = html; el.hidden = !t;
+  document.body.classList.toggle('strip', !!t); dispatchEvent(new Event('resize'));  // terminals and chats fit the height that is left
+}
 const initials = n => (n.match(/[A-Za-z0-9]+/g) || [n]).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2);  // the folded column's project label
 const tabsHtml = () => { const order = tabOrder();
   return openProjects().map(p => { const fold = FOLD.has(p.slug), ks = order.filter(k => tabProject(k) === p.slug);

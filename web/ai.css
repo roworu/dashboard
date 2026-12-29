@@ -1,26 +1,32 @@
-/* Providers in the style of Void: one rounded card of rows */
-.group.prov{margin:12px 0}
-.prow{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--border);min-height:28px}
+/* Providers in the style of Void: one big rounded card of rows with inset dividers */
+.form h3.ph3{font-size:20px;font-weight:500;margin:6px 0 14px}
+.group.prov{margin:0;padding:0 12px;border-radius:20px;background:var(--hover);font-size:15px}
+.prow{display:flex;align-items:center;gap:14px;padding:16px 0 16px 0;border-top:1px solid var(--border);min-height:28px}
 .prow:first-child{border-top:0}
-.prow .ic{flex:none;width:18px;height:18px}
-.prow.pick{cursor:pointer}.prow.pick:hover{background:var(--hover)}
-.pname{font-size:14.5px;white-space:nowrap}
+.prow .ic{flex:none;width:20px;height:20px;margin:0 0 0 2px}
+.pname{font-size:15px;white-space:nowrap;margin-left:-2px}
 .pabout{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pabout code{font-size:12px}
-.pacts{display:flex;gap:2px;flex:none;margin-left:auto}
-button.pbtn{width:28px;height:28px;padding:0;justify-content:center;border:0;background:none;color:var(--muted)}
-button.pbtn:hover{background:var(--active);color:var(--text)}.pbtn .ic{width:16px;height:16px;margin:0}
-button.padd,button.pback{width:100%;height:auto;border:0;background:none;border-radius:0;gap:10px;padding:12px 14px;color:var(--text);justify-content:flex-start}
-button.padd{border-top:1px solid var(--border);border-radius:0 0 var(--R) var(--R)}button.padd:first-child{border-top:0}
-button.padd .ic,button.pback .ic{width:16px;height:16px;color:var(--muted)}
-button.pback{font-size:14.5px;font-weight:500;border-radius:var(--R) var(--R) 0 0}button.pback .ic{transform:rotate(90deg)}
-.prov>p{margin:0;padding:0 14px 10px}
-.prov>form.loginadd{display:flex;gap:8px;padding:0 14px 14px}.prov>form.loginadd input{flex:1;min-width:0}
-.prov>form.group{margin:0 14px 14px}
-.psearch{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--border)}.psearch input{flex:1;min-width:0;height:34px}
-.plist{display:flex;flex-direction:column;padding:6px;max-height:420px;overflow:auto}
-button.pitem{height:36px;border:0;background:none;gap:10px;padding:0 10px;border-radius:var(--r);justify-content:flex-start;font-size:14px}
-button.pitem:hover{background:var(--hover)}button.pitem[hidden]{display:none}
+.pabout code{font-size:12.5px}
+.pacts{display:flex;gap:6px;flex:none;margin-left:auto}
+.prow.pick{cursor:pointer}.prow.pick:hover .pname{color:#fff}
+button.pbtn{width:32px;height:32px;padding:0;justify-content:center;border:0;background:none;color:var(--muted);border-radius:10px}
+button.pbtn:hover{background:var(--active);color:var(--text)}.pbtn .ic{width:18px;height:18px;margin:0}
+button.padd,button.pback{width:100%;height:auto;border:0;background:none;border-radius:0;gap:12px;padding:16px 2px;color:var(--text);justify-content:flex-start;font-size:15px}
+button.padd{border-top:1px solid var(--border)}button.padd:first-child{border-top:0}
+button.padd .ic,button.pback .ic{width:18px;height:18px;margin:0;color:var(--muted)}
+button.pback{font-size:15px;font-weight:500}button.pback .ic{transform:rotate(90deg)}
+.prov>p{margin:0;padding:0 2px 14px;font-size:15px}
+.prov>form.loginadd{display:flex;gap:8px;padding:0 0 16px}.prov>form.loginadd input{flex:1;min-width:0;height:36px;border-radius:10px}
+.prov button.primary,.prov .cact .primary{height:36px;padding:0 18px;border-radius:12px;background:#efede8;color:#161616;border:0;font-size:15px}
+.prov button.primary .ic{color:#161616;margin-right:6px}
+.prov>form.group{margin:0 0 14px;border-radius:14px;background:none}
+.psearch{display:flex;gap:6px;margin:12px 0 0;padding:0}.psearch input{flex:1;min-width:0;height:44px;padding:0 16px;font-size:15px;border-radius:12px;background:none}
+.pickbox{margin:12px 0;border:1px solid var(--border);border-radius:14px;padding:6px}
+.pickbox .psearch{margin:0 0 6px}
+.plist{display:flex;flex-direction:column;max-height:480px;overflow:auto}
+button.pitem{height:44px;border:0;background:none;gap:10px;padding:0 16px;border-radius:10px;justify-content:flex-start;font-size:15px}
+button.pitem small{font-size:15px}
+button.pitem:hover{background:var(--active)}button.pitem[hidden]{display:none}
 .group>.srow.end{border-top:0}
 .badge.own{background:var(--accentbg);color:var(--accent)}
 .badge.own.off{background:var(--dimbg);color:var(--muted)}
