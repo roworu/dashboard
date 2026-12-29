@@ -365,7 +365,7 @@ def chat_context(c: Chat, fresh: bool) -> dict:
     ctx = context(c)
     files = [{**f, "text": read_file(f["path"])} for f in x.get("files") or []]
     if ctx.system:  # what the dashboard adds to the agent is not a file to it, so it is not in its list
-        files.insert(0, {"path": str(ctx.system_file or "system prompt"), "type": "Dashboard", "text": ctx.system[:FILE_SHOWN]})
+        files.insert(0, {"path": str(ctx.system_file or "system prompt"), "type": "Dashboard", "text": ctx.system[:FILE_SHOWN], "tokens": len(ctx.system) // 4, "approx": True})  # a guess: 4 characters a token
     return {"context": {**x, "files": files}}
 
 
