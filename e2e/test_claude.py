@@ -238,20 +238,15 @@ class ClaudeInfoTest(PageTest):
                 }
             )
         )
-        for k, v in (
-            ("Logged in", "dev@example.com"),
-            ("Organization", "Acme"),
-            ("Plan", "max"),
-            ("Login method", "claude.ai"),
-        ):
-            expect(p.locator(".srow.kv", has_text=k)).to_contain_text(v)
+        for v in ("dev@example.com", "Acme", "max plan"):
+            expect(p.locator(".group label", has_text="Default")).to_contain_text(v)
         expect(self.page.locator(".aiag[data-aiag=claude]")).to_contain_text(
             "cloud · max plan"
         )
 
     def test_account_not_json(self) -> None:
         p = self.account("Error: not logged in")
-        expect(p.locator(".badge.bad")).to_have_text("Not logged in")
+        expect(p.locator(".badge.bad")).to_have_text("not logged in")
         expect(p).to_contain_text("Error: not logged in")
 
 

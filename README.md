@@ -144,7 +144,9 @@ against the same server, set `[ui] dir` to its folder; files it lacks come from 
 The first section of Settings. Picks the agent for the task and page buttons and new agent tabs. Each agent's card
 shows its state: Claude ready or not logged in (`claude auth status`), others ready once installed (Settings names the command that signs one in). The selected agent's
 settings open in a card below: "Dashboard tools" (on by default: new tabs of that agent get the dashboard's MCP server),
-"Command", then the Claude account (email, org, plan, login end).
+"Command", then the Claude logins. A login is a folder for Claude's sign-in (`CLAUDE_CONFIG_DIR`, default `~/.claude-<name>`); "Default"
+is Claude's own. Add one, sign in once in a shell tab (`CLAUDE_CONFIG_DIR=<folder> claude auth login`), then its switch makes new Claude
+tabs use it (open tabs keep theirs). Each login shows its account (email, org, plan). The list is in `ai.json` too.
 "Command" is one line for the agent's new tabs: env vars, the program (a path or a leading `~` works) and its flags,
 e.g. `DISABLE_TELEMETRY=1 claude --model opus`. The dashboard adds its own flags after it; empty runs the plain program. A model
 picked under the chat's box goes after it (and wins); with none picked, the command's own `--model` stands. Providers are set in each

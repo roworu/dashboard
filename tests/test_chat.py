@@ -462,6 +462,16 @@ class Picks(Base):
             chat.models(c)
             self.assertEqual(probe.call_count, 3)
 
+    def test_another_login_asks_again(self) -> None:
+        c = self.start()
+        probe = mock.Mock(wraps=core.AGENTS["claude"].models)
+        with mock.patch.object(core.AGENTS["claude"], "models", probe):
+            chat.models(c)
+            with mock.patch.object(chat, "custom_cmd", lambda a, argv: ["env", "CLAUDE_CONFIG_DIR=/x", *argv]):
+                chat.models(c)
+                chat.models(c)
+            self.assertEqual(probe.call_count, 2)
+
     def test_asking_for_the_models_runs_no_chat_and_costs_no_message(self) -> None:
         c = self.start()
         chat.models(c)

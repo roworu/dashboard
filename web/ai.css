@@ -5,6 +5,14 @@ button.aiag{gap:10px;height:auto;padding:10px 14px;border-radius:var(--R);text-a
 .aiag.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .aiag .ic{width:20px;height:20px}
 .grow{flex:1}
+/* logins and the settings nav in the style of Void: pills, one blue for the one in use */
+.group>label:has([data-ailoginuse]){border-radius:6px;margin:2px}.group>label:has([data-ailoginuse]):hover{background:var(--hover)}
+.group>label>button[data-ailogindel]{flex:none;width:24px;height:24px;padding:0;justify-content:center;border:0;background:none;color:var(--muted);opacity:0;margin-left:auto}
+.group>label:hover>button[data-ailogindel]{opacity:1}
+.group>label>button[data-ailogindel]:hover{background:var(--active);color:var(--text)}.group>label>button[data-ailogindel] .ic{margin:0}
+.group>label>input[data-ailoginuse]{margin-left:0}
+.ailname{display:flex;align-items:center;gap:8px}
+.loginadd{gap:8px}.loginadd input{flex:1;min-width:0}
 .group>.srow.end{border-top:0}
 .badge.own{background:var(--accentbg);color:var(--accent)}
 .badge.own.off{background:var(--dimbg);color:var(--muted)}

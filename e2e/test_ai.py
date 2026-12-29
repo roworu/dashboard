@@ -29,7 +29,7 @@ class SettingsTest(PageTest):
         expect(p.locator(".aiag[data-aiag=codex]")).to_contain_text("ready")
         panel = p.locator(".aipanel")
         expect(panel.locator("h4").first).to_have_text("Claude settings")  # only the selected agent's settings
-        expect(panel).to_contain_text("Not logged in")
+        expect(panel).to_contain_text("not logged in")
         ck = panel.locator("[data-aimcp]")
         expect(ck).to_be_checked()  # on by default
         ck.click()
@@ -88,12 +88,24 @@ class AccountTest(OwnDashTest):
         p = self.account("#!/bin/sh\necho '" + json.dumps({"loggedIn": True, "email": "dev@example.com", "orgName": "Acme",
                          "subscriptionType": "max", "authMethod": "claude.ai", "apiProvider": "firstParty",
                          "loginExpiresAt": "2030-01-02T03:04:05Z"}) + "'\n")
-        for k, v in (("Logged in", "dev@example.com"), ("Organization", "Acme"), ("Plan", "max"), ("Valid until", "2030"),
-                     ("Login method", "claude.ai"), ("Provider", "firstParty")):
-            expect(p.locator(".srow.kv", has_text=k)).to_contain_text(v)
+        for v in ("dev@example.com", "Acme", "max plan", "in use"):
+            expect(p.locator(".group label", has_text="Default")).to_contain_text(v)
         expect(p.page.locator(".aiag[data-aiag=claude]")).to_contain_text("ready")
+
+    def test_logins_add_switch_remove(self) -> None:
+        p = self.account("#!/bin/sh\necho '" + json.dumps({"loggedIn": True, "email": "dev@example.com"}) + "'\n")
+        p.locator("form[data-form=ailoginadd] input[name=name]").fill("Work")
+        p.locator("form[data-form=ailoginadd] button").click()
+        work = p.locator(".group label", has_text="Work")
+        expect(work).to_contain_text(".claude-work")
+        work.locator("input[data-ailoginuse]").check()
+        expect(work).to_contain_text("in use")
+        expect(p.locator(".group label", has_text="Default")).not_to_contain_text("in use")
+        work.locator("[data-ailogindel]").click(force=True)
+        expect(p.locator(".group label", has_text="Work")).to_have_count(0)
+        expect(p.locator(".group label", has_text="Default")).to_contain_text("in use")  # back to the default
 
     def test_unreadable_answer(self) -> None:
         p = self.account("#!/bin/sh\necho 'boom: no json'\nexit 3\n")
-        expect(p).to_contain_text("Not logged in")
+        expect(p).to_contain_text("not logged in")
         expect(p).to_contain_text("boom: no json")

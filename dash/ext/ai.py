@@ -63,22 +63,66 @@ def write(**kv) -> None:
     forget("ai.mcp")  # the MCP view shows the change at once
 
 
-def claude_account(fresh: bool = False) -> dict:
-    """`claude auth status`: logged in, email, org, plan."""
+def claude_account(fresh: bool = False, home: str = "") -> dict:
+    """`claude auth status` of a login (home: its CLAUDE_CONFIG_DIR, "" = Claude's own): logged in, email, org, plan."""
     def get() -> dict:
-        code, out = run(["claude", "auth", "status", "--json"], timeout=15)
+        code, out = run(["claude", "auth", "status", "--json"], timeout=15, env={"CLAUDE_CONFIG_DIR": os.path.expanduser(home)} if home else None)
         try:
             d = json.loads(out)
         except ValueError:
             return {"loggedIn": False, "error": out[-300:] or f"exit {code}"}
         return {k: d.get(k) for k in ("loggedIn", "email", "orgName", "subscriptionType", "authMethod", "apiProvider", "loginExpiresAt")}
-    return cached("ai-claude-account", get, fresh) if shutil.which("claude") else {"loggedIn": False, "error": "claude is not installed"}
+    return cached("ai-claude-account" + home, get, fresh) if shutil.which("claude") else {"loggedIn": False, "error": "claude is not installed"}
 
 
 def commands() -> dict:
     """The saved command line of each agent: {name: "ENV=1 prog --flag"}."""
     c = saved().get("commands")
     return c if isinstance(c, dict) else {}
+
+
+def logins() -> list[dict]:
+    """The Claude logins: [{id, name, dir}]. The first is Claude's own login (dir ""); the others each have a CLAUDE_CONFIG_DIR."""
+    ls = saved().get("logins")
+    return [{"id": "", "name": "Default", "dir": ""}] + [l for l in (ls if isinstance(ls, list) else []) if isinstance(l, dict) and l.get("id")]
+
+
+def login_home() -> str:
+    """The CLAUDE_CONFIG_DIR of the login new Claude tabs use ("" = Claude's own)."""
+    on = saved().get("login", "")
+    return next((l["dir"] for l in logins() if l["id"] == on), "")
+
+
+def login_add(q: dict) -> dict:
+    """Add a Claude login: a name and a folder for its sign-in (default ~/.claude-<name>)."""
+    name = str(q.get("name", "")).strip()
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not slug or len(name) > 40:
+        return toast("err", "Login not added", "give it a name of up to 40 characters")
+    home = str(q.get("dir", "")).strip() or f"~/.claude-{slug}"
+    if slug in {l["id"] for l in logins()} or home in {l["dir"] for l in logins()}:
+        return toast("err", "Login not added", "a login with this name or folder exists")
+    write(logins=[l for l in logins() if l["id"]] + [{"id": slug, "name": name, "dir": home}])
+    return toast("ok", f"Login {name} added", f"Sign in once in a shell tab: CLAUDE_CONFIG_DIR={home} claude auth login")
+
+
+def login_use(q: dict) -> dict:
+    """Switch the login new Claude tabs use; open tabs keep theirs."""
+    lid = str(q.get("id", ""))
+    lg = next((l for l in logins() if l["id"] == lid), None)
+    if not lg:
+        return toast("err", "Unknown login")
+    write(login=lid or None)
+    return toast("ok", f"Claude login: {lg['name']}", "New tabs use it; open tabs keep what they have.")
+
+
+def login_del(q: dict) -> dict:
+    """Remove a Claude login from the list (its folder stays)."""
+    lid = str(q.get("id", ""))
+    if not lid:
+        return toast("err", "The default login stays")
+    write(logins=[l for l in logins() if l["id"] and l["id"] != lid] or None, login=None if saved().get("login") == lid else saved().get("login"))
+    return toast("info", "Login removed", "Its folder stays on disk.")
 
 
 def split(line: str) -> tuple[list[str], list[str]]:
@@ -97,7 +141,11 @@ def status(q: dict) -> dict:
                     for a in AGENTS.values() if a.recommended or here(a) or a is ag],
          "mcp_off": setting("mcp_off", [])}
     if "claude" in AGENTS:
-        d["account"] = claude_account("fresh" in q)
+        on, ls = saved().get("login", ""), logins()
+        with ThreadPoolExecutor(len(ls)) as ex:
+            accts = list(ex.map(lambda l: claude_account("fresh" in q, l["dir"]), ls))
+        d["logins"] = [l | {"active": l["id"] == on, "account": a} for l, a in zip(ls, accts)]
+        d["account"] = next((l["account"] for l in d["logins"] if l["active"]), accts[0])
     return d
 
 
@@ -193,15 +241,17 @@ def agent_mcp(name: str) -> dict:
 
 def agent_cmd(name: str, cmd: list[str]) -> list[str]:
     """Run a new agent tab with its saved command line: env vars, then the program and its flags before the dashboard's."""
-    line = commands().get(name)
-    if not line:
-        return cmd
+    line, home = commands().get(name), login_home() if name == "claude" else ""
     try:
-        env, argv = split(line)
+        env, argv = split(line or "")
     except ValueError:
         return cmd
+    if home:
+        env = [x for x in env if not x.startswith("CLAUDE_CONFIG_DIR=")] + [f"CLAUDE_CONFIG_DIR={os.path.expanduser(home)}"]
     if not argv:
-        return cmd
+        if not home:
+            return cmd
+        return ["/usr/bin/env", *env, *cmd]
     out = [os.path.expanduser(argv[0]), *argv[1:], *cmd[1:]]
     return ["/usr/bin/env", *env, *out] if env else out
 
@@ -251,7 +301,7 @@ SOURCES = {
     "mcp": Source(lambda o: mcp_servers(o["fresh"]), every=1),  # MCP servers of each agent: the last list, checked in the background
 }
 GET = {"/ai/status": status}
-POST = {"/ai/cmd": save_cmd,
+POST = {"/ai/cmd": save_cmd, "/ai/login/add": login_add, "/ai/login/use": login_use, "/ai/login/del": login_del,
         "/ai/mcp": lambda q: mcp_set(str(q.get("agent", "")), bool(q.get("on"))),
         "/ai/mcp/add": mcp_add, "/ai/mcp/del": lambda q: mcp_del(str(q.get("name", ""))),
         "/ai/mcp/use": lambda q: mcp_use(str(q.get("agent", "")), str(q.get("server", "")), bool(q.get("on")))}

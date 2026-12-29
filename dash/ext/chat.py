@@ -25,6 +25,7 @@ PREFIX = "chat-"  # a chat's session name: what DASHBOARD_TAB and a child's pare
 CHATS: dict[int, "Chat"] = {}
 _next = {"id": 0}
 CATALOG: dict[str, tuple[float, list[dict]]] = {}  # agent -> (when, the models its account offers: agents.model_entry)
+CATALOG_FOR: dict[str, list[str]] = {}  # agent -> the command its list was asked with: another login lists other models
 CATALOG_TTL = 600  # seconds a list of models is kept
 _asking: dict[str, threading.Lock] = {}  # agent -> one at a time asks it for its models
 _writing = threading.Lock()  # one write of a chat's file at a time: they share a temporary file
@@ -134,6 +135,13 @@ def term_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDECODE")} | {"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 
 
+def custom_cmd(agent: str, argv: list[str]) -> list[str]:
+    """The agent's command line as Settings sets it (ai: command, login)."""
+    for f in hook("agent_cmd"):
+        argv = f(agent, argv)
+    return argv
+
+
 def context(c: Chat) -> Ctx:
     """What the chat's agent runs with: the project's system prompt, the dashboard's MCP tools and those added in the MCP
     view, the command line saved in Settings, and where it was (its session, its permission mode)."""
@@ -146,9 +154,7 @@ def context(c: Chat) -> Ctx:
         servers |= f(c.agent)
 
     def custom(argv: list[str]) -> list[str]:
-        for f in hook("agent_cmd"):  # ai: the agent's command line from Settings
-            argv = f(c.agent, argv)
-        return argv
+        return custom_cmd(c.agent, argv)
 
     env = term_env() | {"DASHBOARD_TAB": c.session, "DASHBOARD_PARENT": c.parent}
     return Ctx(ag.name, c.project, c.cwd, c.session, c.parent, system, file, servers, env, custom, c.tr.mode, c.tr.session_id, c.model, c.effort)
@@ -296,14 +302,14 @@ def models(c: Chat, fresh: bool = False) -> list[dict]:
     if not ag or not ag.models:
         return []
     with _asking.setdefault(ag.name, threading.Lock()):  # two pages asking at once ask the agent once
-        hit = CATALOG.get(ag.name)
-        if hit and not fresh and time.time() - hit[0] < CATALOG_TTL:
+        hit, how = CATALOG.get(ag.name), custom_cmd(ag.name, [ag.name])
+        if hit and not fresh and time.time() - hit[0] < CATALOG_TTL and CATALOG_FOR.get(ag.name, how) == how:
             return hit[1]
         try:
             found = ag.models(context(c))
         except (RpcError, OSError, ValueError, KeyError, TypeError) as e:
             raise ValueError(f"Cannot list the models of {ag.label}: {e}") from e
-        CATALOG[ag.name] = (time.time(), found)
+        CATALOG[ag.name], CATALOG_FOR[ag.name] = (time.time(), found), how
         return found
 
 

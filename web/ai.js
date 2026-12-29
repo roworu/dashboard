@@ -61,7 +61,15 @@ function aiCard(a, d) {  // [level, state, second line]
   if (!a.account) return ['ok', 'ready', a.cmd || a.how];
   const ac = d.account || {}; return ac.loggedIn ? ['ok', 'ready', ['cloud', ac.subscriptionType && ac.subscriptionType + ' plan'].filter(Boolean).join(' · ')] : ['bad', 'not logged in', 'cloud account'];
 }
-const kv = (k, v) => v ? infoRow(k, '', esc(v), 'kv') : '';
+// One row per Claude login (a CLAUDE_CONFIG_DIR): its account, a switch to use it in new tabs, and Remove.
+const loginRow = l => {
+  const a = l.account || {}, home = l.dir || '~/.claude', code = `CLAUDE_CONFIG_DIR=${home} claude auth login`;
+  const about = a.loggedIn ? esc([a.email, a.orgName, a.subscriptionType && a.subscriptionType + ' plan'].filter(Boolean).join(' · ')) + ` · <code>${esc(home)}</code>`
+    : `${badge('bad', 'not logged in')} run <code>${esc(l.dir ? code : 'claude auth login')}</code> in a shell tab${a.error ? ` <small class=dim>${esc(a.error)}</small>` : ''}`;
+  return `<label>${rowHead(`<span class=ailname>${esc(l.name)}${l.active ? badge('ok', 'in use') : ''}</span>`, about)}`
+    + (l.id ? `<button type=button data-ailogindel="${esc(l.id)}" title="remove from this list; its folder stays">${ic('x')}</button>` : '')
+    + `<input type=checkbox data-ailoginuse="${esc(l.id)}"${l.active ? ' checked' : ''} title="use this login in new Claude tabs"></label>`;
+};
 const AI_EG = {claude: 'DISABLE_TELEMETRY=1 claude --model opus', codex: 'CODEX_HOME=~/.codex-work codex'};  // placeholders
 SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async () => {
   const d = await getJSON('/ai/status'), sel = d.agents.find(a => a.name === d.agent), ac = d.account;
@@ -76,12 +84,15 @@ SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async
       `<input name=cmd value="${esc(sel.cmd)}" placeholder="${esc(AI_EG[sel.name] || sel.name)}">`)
     + '<div class="srow end"><span class=cact><button class=primary>Save</button></span></div></form>'
     + (!sel.account && sel.login ? '<h4>Account</h4>' + group(infoRow('Signed in with', 'sign in once, in a shell tab: it keeps the login', esc(sel.how || 'its own login') + ` · <code>${esc(sel.login)}</code>`)) : '')
-    + (ac && sel.account ? '<h4>Account</h4>' + group(ac.loggedIn ? kv('Logged in', ac.email) + kv('Organization', ac.orgName) + kv('Plan', ac.subscriptionType)
-        + kv('Valid until', ac.loginExpiresAt && new Date(ac.loginExpiresAt).toLocaleDateString()) + kv('Login method', ac.authMethod) + kv('Provider', ac.apiProvider)
-      : `<div class=srow>${badge('bad', 'Not logged in')}<span class="dim grow">${esc(ac.error || '')} Run <code>claude auth login</code> in a shell tab.</span></div>`) : '') + '</div>');
+    + (ac && sel.account ? '<h4>Logins</h4><p class="dim note">New Claude tabs use the one in use; open tabs keep theirs. Each login has its own folder (<code>CLAUDE_CONFIG_DIR</code>).</p>'
+    + group(...d.logins.map(loginRow),
+      `<form data-form=ailoginadd class="srow loginadd"><input name=name placeholder="name, e.g. Work" required><input name=dir placeholder="folder (default ~/.claude-name)"><button class=primary>${ic('plus')}Add login</button></form>`) : '') + '</div>');
 }});
 setInterval(() => { if (view === 'settings') draw(); }, 3000);
 const aiAct = (path, body) => post(path, body).then(r => { handle(r); for (const f of document.querySelectorAll('#view form[data-dirty]')) delete f.dataset.dirty; draw(true); });
 $('#view').addEventListener('click', e => { const c = e.target.closest('[data-aiag]'); if (c && !c.classList.contains('on')) aiAct('/agent/use', {agent: c.dataset.aiag}); });
 $('#view').addEventListener('submit', e => { const f = e.target.closest('form[data-form=cmd]'); if (f) { e.preventDefault(); f.elements.cmd.blur(); aiAct('/ai/cmd', {agent: f.dataset.aicmd, cmd: f.elements.cmd.value}); } });
+$('#view').addEventListener('change', e => { const c = e.target.closest('[data-ailoginuse]'); if (c) aiAct('/ai/login/use', {id: c.dataset.ailoginuse}); });
+$('#view').addEventListener('click', e => { const x = e.target.closest('[data-ailogindel]'); if (x) aiAct('/ai/login/del', {id: x.dataset.ailogindel}); });
+$('#view').addEventListener('submit', e => { const f = e.target.closest('form[data-form=ailoginadd]'); if (f) { e.preventDefault(); aiAct('/ai/login/add', {name: f.elements.name.value, dir: f.elements.dir.value}); } });
 $('#view').addEventListener('change', e => { if (e.target.matches('[data-aimcp]')) aiAct('/ai/mcp', {agent: e.target.dataset.aimcp, on: e.target.checked}); });

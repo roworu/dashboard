@@ -113,7 +113,7 @@ class Status(Base):
             mock.patch.object(ai, "claude_account", return_value={"loggedIn": True}) as acct,
         ):
             d = ai.status({"fresh": ["1"]})
-        acct.assert_called_once_with(True)
+        acct.assert_called_once_with(True, "")
         self.assertEqual((d["agent"], d["account"]), ("claude", {"loggedIn": True}))
         self.assertEqual({a["name"]: (a["account"], a["cmd"]) for a in d["agents"]},
                          {"claude": (True, ""), "codex": (False, ""), "second": (False, "SECOND_FLAG=1 second")})  # the recommended ones, and the ones installed
@@ -189,6 +189,39 @@ class AgentCmd(Base):
         for line in ("second 'open", "A=1"):
             ai.write(commands={"second": line})
             self.assertIs(ai.agent_cmd("second", cmd), cmd)
+
+
+class Logins(Base):
+    """Claude logins: each has a CLAUDE_CONFIG_DIR; the one in use goes into new tabs' command."""
+
+    def test_default_only(self) -> None:
+        self.assertEqual(ai.logins(), [{"id": "", "name": "Default", "dir": ""}])
+        self.assertEqual(ai.login_home(), "")
+
+    def test_add_use_del(self) -> None:
+        ai.login_add({"name": "Work Acct"})
+        self.assertEqual(ai.logins()[1], {"id": "work-acct", "name": "Work Acct", "dir": "~/.claude-work-acct"})
+        self.assertEqual(ai.login_add({"name": "work acct"})["toast"]["kind"], "err")  # same id
+        ai.login_use({"id": "work-acct"})
+        self.assertEqual(ai.login_home(), "~/.claude-work-acct")
+        self.assertEqual(ai.agent_cmd("claude", ["claude", "-n", "t"]),
+                         ["/usr/bin/env", f"CLAUDE_CONFIG_DIR={Path.home()}/.claude-work-acct", "claude", "-n", "t"])
+        self.assertIs(ai.agent_cmd("second", c := ["second"]), c)  # only Claude
+        ai.login_del({"id": "work-acct"})
+        self.assertEqual((ai.login_home(), len(ai.logins())), ("", 1))
+
+    def test_env_joins_the_command(self) -> None:
+        ai.write(commands={"claude": "A=1 claude --model opus"})
+        ai.login_add({"name": "b", "dir": "/x"})
+        ai.login_use({"id": "b"})
+        self.assertEqual(ai.agent_cmd("claude", ["claude", "-n", "t"]),
+                         ["/usr/bin/env", "A=1", "CLAUDE_CONFIG_DIR=/x", "claude", "--model", "opus", "-n", "t"])
+
+    def test_account_asked_with_its_dir(self) -> None:
+        core._cache.pop("ai-claude-account/x", None)
+        with mock.patch("shutil.which", return_value="/bin/claude"), mock.patch.object(ai, "run", return_value=(0, '{"loggedIn": true}')) as r:
+            ai.claude_account(True, "/x")
+        self.assertEqual(r.call_args.kwargs["env"], {"CLAUDE_CONFIG_DIR": "/x"})
 
 
 class McpSet(Base):
