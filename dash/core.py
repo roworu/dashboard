@@ -648,26 +648,72 @@ def version() -> str:
     return out.strip() if code == 0 else ""
 
 
+GIT_LOCK = threading.Lock()  # one git at a time on the dashboard's own code: two fetches at once fight over its refs and lock files
+GIT_WHY = [  # what git says -> what it means here and what to do; the first line that fits
+    ("would be overwritten", "Local changes in the dashboard code are in the way. Commit, stash or discard them there."),
+    ("not possible to fast-forward", "The dashboard code has commits the remote lacks, so it cannot fast-forward. Rebase or reset it there."),
+    ("no upstream", "The dashboard code's branch follows no remote branch. Fix: git branch --set-upstream-to=origin/main"),
+    ("does not point to a branch", "The dashboard code is on a detached HEAD. Check out its branch there."),
+    (".lock", "Another git is working in the dashboard code (or died and left a lock). Try again in a moment."),
+    ("dubious ownership", "Git does not trust the dashboard code's folder (safe.directory)."),
+    ("could not read username", "GitHub wants a login. Sign in once (gh auth login), then try again."),
+    ("authentication failed", "GitHub refused the login. Sign in again (gh auth login)."),
+    ("resolve host", "GitHub cannot be reached. Check the network."),
+    ("unable to access", "GitHub cannot be reached. Check the network."),
+    ("timed out", "GitHub did not answer in time. Try again."),
+]
+
+
+def git_why(out: str) -> str:
+    """A failed git's output in plain words, the end of the output under it."""
+    low = out.lower()
+    why = next((w for k, w in GIT_WHY if k in low), "")
+    return f"{why}\n\n{out.strip()[-400:]}".strip() if why else out.strip()[-600:] or "git failed"
+
+
+def fetch_code() -> str:
+    """Fetch the one branch the code follows (not every branch and tag of the remote), giving up on a stalled link; "" if done, else why not."""
+    code, out = run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], TOOLS, timeout=5)
+    if code:
+        return git_why(out)
+    remote, _, branch = out.partition("/")
+    quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=15"]  # no gc or stall inside a click
+    code, out = run(["git", *quiet, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}"], TOOLS, timeout=30)
+    return git_why(out) if code else ""
+
+
 def update_check() -> dict:
     """Fetch the code's remote: the commits it has that this code lacks (newest first, "<hash> <date time> <subject>")."""
-    code, out = run(["git", "fetch", "--quiet"], TOOLS, timeout=30)
-    if code:
-        return {"error": out.strip()[-300:] or "git fetch failed"}
-    code, out = run(["git", "log", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M", "HEAD..@{u}"], TOOLS, timeout=5)
-    return {"error": out.strip()[-300:]} if code else {"new": out.splitlines()}
+    if not GIT_LOCK.acquire(blocking=False):
+        return {"error": "An update is running."}
+    try:
+        if why := fetch_code():
+            return {"error": why}
+        code, out = run(["git", "log", "--format=%h %cd %s", "--date=format:%Y-%m-%d %H:%M", "HEAD..@{u}"], TOOLS, timeout=5)
+        return {"error": git_why(out)} if code else {"new": out.splitlines()}
+    finally:
+        GIT_LOCK.release()
 
 
 def update() -> dict:
-    """Pull the code (fast-forward only); watch_self() then restarts on it."""
-    old = version()
-    # Merge @{u}, not FETCH_HEAD as `git pull` does: a fetch running at once adds its lines there ("Cannot fast-forward to multiple branches").
-    code, out = run(["git", "fetch", "--quiet"], TOOLS, timeout=60)
-    if not code:
-        code, out = run(["git", "merge", "--ff-only", "--quiet", "@{u}"], TOOLS, timeout=60)
-    if code:
-        return toast("err", "Update failed", out[-1000:])
-    new = version()
-    return toast("info", "Up to date", new) if new == old else toast("info", "Updated", f"{old} → {new}. The page reloads when it is back.")
+    """Pull the code (fast-forward only). "restart" says the Python code changed: the page then restarts the server (watch_self would too, later)."""
+    if not GIT_LOCK.acquire(blocking=False):
+        return toast("err", "Update failed", "Another update is running.")
+    try:
+        old, built = version(), build()
+        # Merge @{u}, not FETCH_HEAD as `git pull` does: a fetch running at once adds its lines there ("Cannot fast-forward to multiple branches").
+        why = fetch_code()
+        if not why:
+            code, out = run(["git", "merge", "--ff-only", "--quiet", "@{u}"], TOOLS, timeout=60)
+            why = git_why(out) if code else ""
+        if why:
+            return toast("err", "Update failed", why)
+        new = version()
+        if new == old:
+            return toast("info", "Up to date", new)
+        return toast("info", "Updated", f"{old} → {new}. The page reloads when it is back.", restart=build() != built)
+    finally:
+        GIT_LOCK.release()
 
 
 def watch_self() -> None:

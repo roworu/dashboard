@@ -133,7 +133,7 @@ $('#bar').addEventListener('mouseover', e => { if (e.target.closest('.upd')) upd
 $('#bar').addEventListener('click', e => {
   if (e.target.closest('[data-upd]')) post('/update').then(r => {  // pull (fast-forward only), then restart on the code
     upd = null; updAt = 0;
-    if (r.toast?.kind === 'err') return handle(r);
+    if (r.toast?.kind === 'err' || !r.restart) return handle(r);  // no new Python code: nothing to restart (a web/ change reloads the page by itself)
     post('/reload').then(handle);
   });
   else if (e.target.closest('[data-sidebar]')) sidebar(!document.body.classList.contains('notabs'));

@@ -491,21 +491,49 @@ class ReloadTest(unittest.TestCase):
             self.assertEqual(core.version(), "")
 
     def test_update(self) -> None:
-        with mock.patch.object(core, "run", side_effect=[(0, "a 1"), (1, "no ff")]):
-            self.assertEqual(
-                core.update()["toast"],
-                {"kind": "err", "title": "Update failed", "body": "no ff"},
-            )
-        with mock.patch.object(
-            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, ""), (0, "a 1")]
-        ):
-            self.assertEqual(core.update()["toast"]["title"], "Up to date")
-        with mock.patch.object(
-            core, "run", side_effect=[(0, "a 1"), (0, ""), (0, ""), (0, "b 2")]
-        ):
-            r = core.update()["toast"]
-        self.assertEqual(r["title"], "Updated")
-        self.assertIn("a 1 → b 2", r["body"])
+        up = (0, "origin/main")
+        with mock.patch.object(core, "run", side_effect=[(0, "a 1"), up, (0, ""), (1, "fatal: Not possible to fast-forward, aborting.")]):
+            t = core.update()["toast"]
+        self.assertEqual((t["kind"], t["title"]), ("err", "Update failed"))
+        self.assertIn("cannot fast-forward", t["body"])
+        self.assertIn("Not possible to fast-forward", t["body"])  # git's own words stay under it
+        with mock.patch.object(core, "run", side_effect=[(0, "a 1"), up, (0, ""), (0, ""), (0, "a 1")]):
+            r = core.update()
+        self.assertEqual(r["toast"]["title"], "Up to date")
+        self.assertNotIn("restart", r)
+        with mock.patch.object(core, "run", side_effect=[(0, "a 1"), up, (0, ""), (0, ""), (0, "b 2")]), mock.patch.object(core, "build", side_effect=["1", "1"]):
+            r = core.update()
+        self.assertEqual(r["toast"]["title"], "Updated")
+        self.assertIn("a 1 → b 2", r["toast"]["body"])
+        self.assertFalse(r["restart"])  # only web/ files changed: the page reloads by itself
+        with mock.patch.object(core, "run", side_effect=[(0, "a 1"), up, (0, ""), (0, ""), (0, "b 2")]), mock.patch.object(core, "build", side_effect=["1", "2"]):
+            self.assertTrue(core.update()["restart"])
+
+    def test_update_fetches_one_branch(self) -> None:
+        with mock.patch.object(core, "run", side_effect=[(0, "fork/dev"), (0, "")]) as run:
+            self.assertEqual(core.fetch_code(), "")
+        argv = run.call_args[0][0]
+        self.assertIn("fetch", argv)
+        self.assertEqual(argv[-2:], ["fork", "+refs/heads/dev:refs/remotes/fork/dev"])
+        self.assertIn("--no-tags", argv)
+
+    def test_update_says_why_in_plain_words(self) -> None:
+        for out, word in [
+            ("error: Your local changes to the following files would be overwritten by merge:\n\tdash/core.py", "Local changes"),
+            ("fatal: no upstream configured for branch 'main'", "follows no remote"),
+            ("fatal: Unable to create '.git/index.lock': File exists.", "Another git"),
+            ("fatal: unable to access 'https://github.com/x/': Could not resolve host: github.com", "cannot be reached"),
+            ("fatal: could not read Username for 'https://github.com'", "login"),
+        ]:
+            self.assertIn(word, core.git_why(out), out)
+        self.assertEqual(core.git_why("odd"), "odd")
+        self.assertEqual(core.git_why(""), "git failed")
+
+    def test_update_runs_one_at_a_time(self) -> None:
+        with core.GIT_LOCK, mock.patch.object(core, "run") as run:
+            self.assertEqual(core.update()["toast"]["kind"], "err")
+            self.assertIn("error", core.update_check())
+        run.assert_not_called()
 
     def test_watch_self(self) -> None:
         notes = []
