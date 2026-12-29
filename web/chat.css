@@ -125,6 +125,16 @@
 .chat .cst .cw-e{animation:cwblink 4s ease-in-out infinite}
 .chat .cst.warn .cw-b{transform-origin:50% 100%;animation:cwbob .6s ease-in-out infinite}
 .chat .cst.warn .cw-l,.chat .cst.warn .cw-r{animation:cwleg .6s ease-in-out infinite}.chat .cst.warn .cw-r{animation-delay:-.3s}
+.chat .cst.warn.v1 .cw-b{animation:none}.chat .cst.warn.v1 svg{transform-origin:50% 100%;animation:cwhop .8s ease-in-out infinite}
+.chat .cst.warn.v2 .cw-b{animation:none}.chat .cst.warn.v2 svg{transform-origin:50% 100%;animation:cwsway 1.2s ease-in-out infinite}
+.chat .cst.warn.v3 .cw-b{animation:none}.chat .cst.warn.v3 svg{animation:cwpace 1.6s ease-in-out infinite}
+.chat .cst.warn.v4 .cw-b{animation:cwbreath 1s ease-in-out infinite}.chat .cst.warn.v4 .cw-l,.chat .cst.warn.v4 .cw-r{animation:none}
+.chat .cst.warn.v5 .cw-b{animation:cwshake .25s linear infinite}.chat .cst.warn.v5 .cw-l,.chat .cst.warn.v5 .cw-r{animation-duration:.25s}
+@keyframes cwhop{0%,100%{transform:scale(1.05,.9)}40%{transform:translateY(-3px) scale(.96,1.06)}70%{transform:translateY(0) scale(1.05,.9)}}
+@keyframes cwsway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes cwpace{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+@keyframes cwbreath{0%,100%{transform:scale(1)}50%{transform:scale(1.1,1.12)}}
+@keyframes cwshake{0%,100%{transform:translateX(-.5px)}50%{transform:translateX(.5px)}}
 @keyframes cwbob{0%,100%{transform:translateY(0) scale(1.03,.94)}50%{transform:translateY(-1.2px) scale(.98,1.04)}}
 @keyframes cwleg{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.2px)}}
 @keyframes cwblink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}

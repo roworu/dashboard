@@ -207,7 +207,7 @@ function chatPick(t) {  // the model and how hard it thinks: what the agent list
   return `<select data-chat-model title="${esc(`the model${m.model ? ' (running ' + m.model + ')' : ''}${at?.note ? ': ' + at.note : ''}`)}">${list.map(x => opt(x.id, x.label, cur)).join('')}</select>`
     + (efforts.length ? `<select data-chat-effort title="how hard it thinks">${(at.effort ? [] : [['', 'default effort']]).concat(efforts.map(x => [x, x])).map(([v, l]) => opt(v, l, eff)).join('')}</select>` : '');
 }
-const CLAWD = '<svg viewBox="0 0 16 12" width=20 height=15 aria-hidden=true><g class=cw-b><rect x=2 y=1 width=12 height=7 fill=#d97757 /><rect x=0 y=4 width=2 height=2 fill=#d97757 /><rect x=14 y=4 width=2 height=2 fill=#d97757 /><rect class=cw-e x=4 y=3 width=1.5 height=2 fill=#2b1d17 /><rect class=cw-e x=10.5 y=3 width=1.5 height=2 fill=#2b1d17 /></g><g fill=#d97757><rect class=cw-l x=3 y=8 width=1.5 height=3 /><rect class=cw-r x=5.5 y=8 width=1.5 height=3 /><rect class=cw-l x=9 y=8 width=1.5 height=3 /><rect class=cw-r x=11.5 y=8 width=1.5 height=3 /></g></svg>';  // the Claude mascot, shown by the status while a Claude chat is open
+const CLAWD = '<svg viewBox="0 0 16 12" width=26 height=20 aria-hidden=true><g class=cw-b><rect x=2 y=1 width=12 height=7 fill=#d97757 /><rect x=0 y=4 width=2 height=2 fill=#d97757 /><rect x=14 y=4 width=2 height=2 fill=#d97757 /><rect class=cw-e x=4 y=3 width=1.5 height=2 fill=#2b1d17 /><rect class=cw-e x=10.5 y=3 width=1.5 height=2 fill=#2b1d17 /></g><g fill=#d97757><rect class=cw-l x=3 y=8 width=1.5 height=3 /><rect class=cw-r x=5.5 y=8 width=1.5 height=3 /><rect class=cw-l x=9 y=8 width=1.5 height=3 /><rect class=cw-r x=11.5 y=8 width=1.5 height=3 /></g></svg>';  // the Claude mascot, shown by the status while a Claude chat is open
 function chatBg(t) {  // a chip while the agent has tasks running in the background: click it for the list
   const bg = t.m.bg || [];
   if (!bg.length) { t.bgOpen = false; return ''; }
@@ -216,7 +216,8 @@ function chatBg(t) {  // a chip while the agent has tasks running in the backgro
 }
 function chatFoot(t) {  // under the box, as Void has them: how it stands, then the model, the effort and what it asks first, as quiet words
   const m = t.m, modes = (m.modes || []).length ? m.modes.concat(m.mode && !m.modes.includes(m.mode) ? [m.mode] : []) : [];  // an agent without modes has no menu
-  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}${t.agent === 'claude' ? ' mas' : ''}">${t.agent === 'claude' ? CLAWD : ''}${esc(t.state())}</span>${chatBg(t)}<span class=cpills>` + chatPick(t)
+  if (m.st === 'busy') t.mv ??= Math.floor(Math.random() * 6); else t.mv = null;  // one random mascot move for each busy spell
+  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}${t.agent === 'claude' ? ' mas' : ''}${t.mv != null ? ' v' + t.mv : ''}">${t.agent === 'claude' ? CLAWD : ''}${esc(t.state())}</span>${chatBg(t)}<span class=cpills>` + chatPick(t)
     + (modes.length ? `<select data-chat-mode title="what the agent asks you before it runs a tool">${modes.map(x => opt(x, CHAT_MODES[x] || x.charAt(0).toUpperCase() + x.slice(1), m.mode)).join('')}</select>` : '') + '</span>';
   const foot = t.el.querySelector('.cfoot');
   if (t.html !== html) foot.innerHTML = t.html = html;  // only when it changed: a menu the user has open stays
