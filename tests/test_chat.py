@@ -620,7 +620,8 @@ class ContextTest(Base):
         c = self.idle()
         r = chat.POST["/chat/context"]({"id": c.id, "fresh": True})
         self.assertEqual(r["context"]["used"], 21000)
-        self.assertEqual(len(r["context"]["files"]), 2)
+        self.assertEqual([f["type"] for f in r["context"]["files"]], ["Dashboard", "User", "Project"])  # what the dashboard adds comes first
+        self.assertIn("text", r["context"]["files"][1])  # each file carries its text, to unfold
         self.assertEqual(chat.POST["/chat/context"]({"id": c.id})["context"]["used"], 21000)  # as kept, no ask
 
     def test_it_is_kept_with_the_chat(self) -> None:
@@ -631,7 +632,7 @@ class ContextTest(Base):
         chat.project_open("")
         c2 = chat.CHATS[c.id]
         self.assertEqual(c2.tr.context["used"], 21000)
-        self.assertEqual(chat.chat_context(c2, True)["context"]["files"][0]["type"], "User")  # no process: as kept
+        self.assertEqual(chat.chat_context(c2, True)["context"]["files"][1]["type"], "User")  # no process: as kept
 
     def test_a_process_that_cannot_say(self) -> None:
         c = self.idle()

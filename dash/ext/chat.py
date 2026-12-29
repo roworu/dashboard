@@ -342,13 +342,31 @@ def pick(c: Chat, model: str, effort: str) -> dict:
     return {}
 
 
+FILE_SHOWN = 20000  # characters of a context file the panel can unfold
+
+
+def read_file(path: str) -> str:
+    """The start of a file, for the context panel; "" if it cannot be read."""
+    try:
+        return Path(path).read_text(errors="replace")[:FILE_SHOWN]
+    except OSError:
+        return ""
+
+
 def chat_context(c: Chat, fresh: bool) -> dict:
     """How full the chat's context window is and what fills it (Transcript.set_context), None if the agent has not said; fresh: ask the agent
     now (it can only while its process runs)."""
     adapter = c.adapter
     if fresh and adapter and adapter.alive:
         adapter.refresh_context()
-    return {"context": c.tr.context}
+    x = c.tr.context
+    if not x:
+        return {"context": None}
+    ctx = context(c)
+    files = [{**f, "text": read_file(f["path"])} for f in x.get("files") or []]
+    if ctx.system:  # what the dashboard adds to the agent is not a file to it, so it is not in its list
+        files.insert(0, {"path": str(ctx.system_file or "system prompt"), "type": "Dashboard", "text": ctx.system[:FILE_SHOWN]})
+    return {"context": {**x, "files": files}}
 
 
 def chat_models(c: Chat, fresh: bool) -> dict:

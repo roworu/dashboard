@@ -296,8 +296,12 @@ function chatCtxPanel(t) {
   let u = -1;
   return `<div class=cxhead><b style="${chatCtxColor(x.percent) ? 'color:' + chatCtxColor(x.percent) : ''}">${x.percent}%</b><span class=dim>${chatTok(x.used)} of ${chatTok(x.size)} tokens</span></div><div class=cxbar>${bar}</div>`
     + (x.categories?.length ? `<div class=cxl>${x.categories.map(k => row(k, k.kind === 'used' || !k.kind ? ++u : 0)).join('')}</div>` : `<p class=dim>${esc(label)} says only how much of its window is used.</p>`)
-    + (x.files?.length ? `<h4>Files read in at the start</h4><div class=cxf>${x.files.map(f => { const n = f.path.split('/'), name = n.pop(); return `<div class=cxr title="${esc(f.path)}"><span class=cxn><b>${esc(name)}</b> <span class=dim>${esc(n.slice(-2).join('/'))}</span></span><span class=chip>${esc(f.type || '')}</span><span class=cxt>${chatTok(f.tokens)}</span></div>`; }).join('')}</div>` : '');
+    + (x.files?.length ? `<h4>What the agent starts with</h4><div class=cxf>${x.files.map(f => { const n = f.path.split('/'), name = n.pop(); return `<details class=cxo data-ctxf="${esc(f.path)}"${t.open.has('ctx:' + f.path) ? ' open' : ''}><summary class=cxr title="${esc(f.path)}"><span class=cxn><b>${esc(name)}</b> <span class=dim>${esc(n.slice(-2).join('/'))}</span></span><span class=chip>${esc(f.type || '')}</span><span class=cxt>${f.tokens != null ? chatTok(f.tokens) : ''}</span></summary><pre>${esc(f.text || 'Empty, or it cannot be read.')}</pre></details>`; }).join('')}</div>` : '');
 }
+document.addEventListener('toggle', e => {  // a context file unfolds or folds: kept, as the panel is drawn again when the window changes
+  const d = e.target, t = chats[view.startsWith('chat:') ? view.slice(5) : ''];
+  if (t && d.dataset?.ctxf !== undefined) d.open ? t.open.add('ctx:' + d.dataset.ctxf) : t.open.delete('ctx:' + d.dataset.ctxf);
+}, true);
 function chatCtxLoad(t) {  // the whole picture, asked of the agent (once its window changed): the panel draws it when it comes
   const sig = t.m.ctx ? t.m.ctx.used + '/' + t.m.ctx.size : '';
   if (t.ctxFor === sig && t.ctx !== undefined || t.ctxBusy) return;
