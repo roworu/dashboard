@@ -214,11 +214,11 @@ class Spawn(Base):
         self.add(tid=2, session="tab-2")
         tm._state["seq"] = 0
         out = (
-            "tab-2\tknown\t/x\t\t\t\t\n"  # already attached
-            "tab-9\tshell\t/w\tnm\t100\t200\twhat it does\n"
-            "tab-4\tshell\t\t\t\t\t\n"  # no path
+            "tab-2\tknown\t/x\t\t\n"  # already attached
+            "tab-9\tshell\t/w\tnm\t100\n"
+            "tab-4\tshell\t\t\t\n"  # no path
             "tab-5\told\t/y\n"  # short line
-            "other\tx\t/q\t\t\t\t"  # not ours
+            "other\tx\t/q\t\t"  # not ours
         )
         with (
             mock.patch.object(tm, "tmux", return_value=(0, out)),
@@ -228,7 +228,7 @@ class Spawn(Base):
         calls = {c[0][0]: c[0] for c in op.call_args_list}
         self.assertEqual(sorted(calls), [4, 5, 9])
         self.assertEqual(calls[9][1:], ("shell", Path("/w"), [*tm.tmux_cmd(""), "attach", "-t", "tab-9"], "tab-9", "nm", ""))
-        self.assertEqual(next(c[1] for c in op.call_args_list if c[0][0] == 9), {"born": 100.0, "active": 200.0, "desc": "what it does"})
+        self.assertEqual(next(c[1] for c in op.call_args_list if c[0][0] == 9), {"born": 100.0})
         self.assertEqual(calls[4][2], WS)  # no path: the project folder
         self.assertEqual(calls[4][5], "")
         self.assertEqual(calls[5][5], "")
@@ -373,24 +373,6 @@ class Input(Base):
         self.assertEqual(t.name, "n" * 80)
         tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@name", "n" * 80)
 
-    def test_enter_marks_active(self) -> None:
-        """Enter is a message (kept in tmux @active); typing, Shift+Enter and terminal replies are not."""
-        t = self.add(session="tab-1")
-        with mock.patch.object(tm, "tmux") as tx, mock.patch.object(tm.os, "write"), mock.patch.object(tm.time, "time", return_value=50.0):
-            for d in ("a", "\x1b\r", "\x1b[12;40R"):
-                tm.term_input(t.id, d)
-            self.assertEqual(t.active, 0.0)
-            tm.term_input(t.id, "go\r")
-        self.assertEqual(t.active, 50.0)
-        tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@active", "50")
-
-    def test_describe(self) -> None:
-        t = self.add(session="tab-1")
-        with mock.patch.object(tm, "tmux") as tx:
-            tm.term_describe(t.id, "  fix\n the  " + "x" * 200)
-        self.assertEqual(t.desc, ("fix the " + "x" * 200)[:120])
-        tx.assert_called_once_with("", "set-option", "-t", "tab-1", "@desc", t.desc)
-
     def test_rename_unknown(self) -> None:
         with mock.patch.object(tm, "tmux") as tx:
             tm.term_rename(99, "y")
@@ -430,9 +412,9 @@ class Events(Base):
         self.assertEqual(base64.b64decode(msgs["out"]["b64"]), b"new")
         self.assertEqual(msgs["size"], {"id": 1, "cols": 80, "rows": 24})
         self.assertEqual(msgs["status"]["path"], "~/x")
-        t.desc, t.born, t.active = "mine", 1.0, 2.0
+        t.born = 1.0
         st = dict(tm.term_events(sent, exited, status, sizes))["status"]
-        self.assertEqual((st["desc"], st["born"], st["active"]), ("mine", 1.0, 2.0))
+        self.assertEqual(st["born"], 1.0)
         self.assertNotIn("st", st)  # shells have no state of their own
         t.code = 2
         self.assertEqual(
@@ -455,7 +437,7 @@ class Events(Base):
             tm.term_events(
                 sent,
                 set(),
-                {1: (t.path, t.name, t.desc, t.born, t.active)},
+                {1: (t.path, t.name, t.born)},
                 {},
             )
         )

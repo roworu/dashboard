@@ -53,8 +53,6 @@ class Term:
     last_out: float = 0.0  # time of the last output; the status check follows output
     checked: float = 0.0
     born: float = 0.0  # start time (tmux session_created)
-    active: float = 0.0  # last message: the user pressed Enter; tmux @active
-    desc: str = ""  # short note on what the tab is about, set by the user; tmux @desc
 
 
 TERMS: dict[int, Term] = {}
@@ -131,23 +129,23 @@ def spawn(title: str, cwd: Path, cmd: list[str], project: str | None = None) -> 
 def adopt(project: str) -> None:
     """Attach to a project's tmux sessions of earlier runs (after a restart, crash or Ctrl+C). A tab keeps its session
     number as id unless a tab of another project has it."""
-    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@name}\t#{session_created}\t#{@active}\t#{@desc}")
+    code, out = tmux(project, "list-sessions", "-F", "#{session_name}\t#{@title}\t#{pane_current_path}\t#{@name}\t#{session_created}")
     if code:
         return  # no tmux server yet
     known = {(t.project, t.session) for t in TERMS.values()}
     for line in out.splitlines():
-        name, title, cwd, label, born, active, desc = (line.split("\t") + [""] * 6)[:7]
+        name, title, cwd, label, born = (line.split("\t") + [""] * 4)[:5]
         m = re.fullmatch(rf"{re.escape(PREFIX)}(\d+)", name)
         if m and (project, name) not in known:
             with COND:
                 tid = int(m[1]) if int(m[1]) not in TERMS else _state["seq"] + 1
                 _state["seq"] = max(_state["seq"], tid)
             open_pty(tid, title or name, Path(cwd or PROJECTS[project]), [*tmux_cmd(project), "attach", "-t", name], name, label, project,
-                     born=float(born or 0), active=float(active or 0), desc=desc)
+                     born=float(born or 0))
 
 
 def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "", name: str = "", project: str = "",
-             born: float = 0.0, active: float = 0.0, desc: str = "") -> int:
+             born: float = 0.0) -> int:
     """Run cmd (a tmux attach client) in a new PTY under id tid and stream its output."""
     master, slave = os.openpty()
     tty = os.ttyname(slave)
@@ -169,7 +167,7 @@ def open_pty(tid: int, title: str, cwd: Path, cmd: list[str], session: str = "",
     os.close(slave)
     with COND:
         t = Term(tid, title, cwd, proc.pid, master, proc=proc, session=session, tty=tty, name=name, project=project,
-                 born=born, active=active, desc=desc)
+                 born=born)
         TERMS[t.id] = t
         bump()
     threading.Thread(target=pump, args=(t,), daemon=True).start()
@@ -206,17 +204,7 @@ def term_input(tid: int, data: str, cid: str = "") -> dict:
             os.write(t.master, data.encode())
         except OSError:
             pass
-        if "\r" in data.replace("\x1b\r", "") and not REPLY_RE.fullmatch(data) and not MOUSE_RE.fullmatch(data):  # Enter, not Shift+Enter
-            mark_active(t)
     return {}
-
-
-def mark_active(t: Term) -> None:
-    """Note the time of a message in or out of the tab; kept in tmux, so it survives restarts."""
-    t.active = int(time.time())  # whole seconds, as tmux keeps them (session_created, @active)
-    tmux(t.project, "set-option", "-t", t.session, "@active", str(t.active))
-    with COND:
-        bump()
 
 
 def term_resize(tid: int, cols: int, rows: int, cid: str = "") -> dict:
@@ -247,17 +235,6 @@ def term_rename(tid: int, name: str) -> dict:
     if t:
         t.name = name.strip()[:80]
         tmux(t.project, "set-option", "-t", t.session, "@name", t.name)
-        with COND:
-            bump()
-    return {}
-
-
-def term_describe(tid: int, desc: str) -> dict:
-    """Set a tab's short note ("" = none); kept in tmux, so it survives restarts."""
-    t = TERMS.get(tid)
-    if t:
-        t.desc = " ".join(desc.split())[:120]
-        tmux(t.project, "set-option", "-t", t.session, "@desc", t.desc)
         with COND:
             bump()
     return {}
@@ -303,10 +280,9 @@ def term_events(
         if t.id not in sent:
             msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "project": t.project, "session": t.session}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
-        now = (t.path, t.name, t.desc, t.born, t.active)
+        now = (t.path, t.name, t.born)
         if status.get(t.id) != now:
-            msgs.append(("status", {"id": t.id, "path": t.path, "name": t.name,
-                                    "desc": t.desc, "born": t.born, "active": t.active}))
+            msgs.append(("status", {"id": t.id, "path": t.path, "name": t.name, "born": t.born}))
             status[t.id] = now
         if t.size[0] and sizes.get(t.id) != t.size:
             msgs.append(("size", {"id": t.id, "cols": t.size[0], "rows": t.size[1]}))
@@ -387,7 +363,6 @@ POST = {
     "/term/resize": lambda q: term_resize(int(q["id"]), int(q["cols"]), int(q["rows"]), str(q.get("cid", ""))),
     "/term/close": lambda q: term_close(int(q["id"])),
     "/term/rename": lambda q: term_rename(int(q["id"]), str(q.get("name", ""))),
-    "/term/describe": lambda q: term_describe(int(q["id"]), str(q.get("desc", ""))),
     "/term/redraw": lambda q: term_redraw(int(q["id"])),
 }
 ADDONS = ["addon-fit.js", "addon-webgl.js", "addon-clipboard.js", "addon-unicode11.js"]

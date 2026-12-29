@@ -85,7 +85,7 @@ answer may be `{error}`.
 | `POST /chat/models` `{id, fresh?}` | the models the chat's agent offers this account, for the picker: `{models: [{id, label, efforts, effort, default, note}], error?}`. `efforts`: what it can think at, least first (none: no choice); `effort`: the one it has when none is picked ("" = not said); `default`: the agent's own model. The server keeps a list for 10 minutes per agent (`fresh` asks the agent again); `error` is in the user's words (not signed in, not installed) |
 | `POST /chat/model` `{id, model, effort}` | the user's pick (`""` = the agent's own): `model` must be an `id` of the list, an `effort` the model does not take is dropped. Claude takes it at once, the others with the next turn. Kept with the chat |
 | `POST /chat/mode` `{id, mode}`, `/chat/rename` `{id, name}`, `/chat/describe` `{id, desc}`, `/chat/close` `{id}` | the permission mode (`default`, `acceptEdits`, `plan`), a chat tab's name and note, end it |
-| `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/describe` `{id, desc}`, `/term/redraw` `{id}` | terminal tabs |
+| `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/redraw` `{id}` | terminal tabs |
 | `GET /api/items` | every task (work.items_json) |
 | `GET /api/docs` | every page and file (work.docs_json) |
 | `GET /api/scopes` | `[scope]`: the projects and their repos (`<slug>`, `<slug>/<repo>`) |
@@ -111,7 +111,7 @@ answer may be `{error}`.
 | `notice` | `{kind, title, body}` | a toast for every page |
 | `projects` | `[project]` (as `GET /projects`) | on connect, and when a project is opened, closed or removed |
 | `term` | `{id, title, cwd, project, session}` | a shell tab appeared |
-| `status` | `{id, path, name, desc, born, active}` | a shell tab changed (its folder, name) |
+| `status` | `{id, path, name, born}` | a shell tab changed (its folder, name) |
 | `size` | `{id, cols, rows}` | another page resized a terminal |
 | `out` | `{id, b64}` | terminal output (base64) |
 | `exit` | `{id, code}` | a terminal's process ended |

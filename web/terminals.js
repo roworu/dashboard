@@ -96,15 +96,14 @@ function addTerm(m) {
     state() { return this.done ? 'exited' : 'running'; },  // what the tab does now, in words
     tip() {
       const when = s => s ? new Date(s * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
-      return [['', this.desc], ['Status', `shell · ${this.state()}`], ['Folder', this.path || this.cwd],
-        ['Started', when(this.born)], ['Last message', when(this.active)]].filter(([, v]) => v);
+      return [['Status', `shell · ${this.state()}`], ['Folder', this.path || this.cwd],
+        ['Started', when(this.born)]].filter(([, v]) => v);
     },
     bar() {
       return `<span class="tdot${this.done ? ' done' : ''}">${ic('shell')}</span>`
         + `<span class=tname><span>${esc(this.name)}</span></span>`;
     },
     rename: n => post('/term/rename', {id: +m.id, name: n}).then(handle),
-    describe: d => post('/term/describe', {id: +m.id, desc: d}).then(handle),
     close: () => { if (t.done || confirm('Stop and close this tab?')) post('/term/close', {id: +m.id}).then(handle); },
     show() { fit.fit(); claim(t, m.id); term.focus(); if (!t.done) post('/term/redraw', {id: +m.id}); }};
   let pend = '', sending = false;  // one input POST at a time, the rest goes out together next
@@ -131,7 +130,7 @@ on('term', addTerm);
 on('out', m => terms[m.id]?.term.write(Uint8Array.from(atob(m.b64), c => c.charCodeAt(0))));
 on('status', m => {
   const t = terms[m.id]; if (!t) return;
-  Object.assign(t, {path: m.path, name: m.name || t.title, desc: m.desc || '', born: m.born || 0, active: m.active || 0}); bar();
+  Object.assign(t, {path: m.path, name: m.name || t.title, born: m.born || 0}); bar();
 });
 on('size', m => { const t = terms[m.id]; if (t && (t.term.cols !== m.cols || t.term.rows !== m.rows)) { t.remote = true; t.term.resize(m.cols, m.rows); t.remote = false; } });
 on('exit', m => { const t = terms[m.id]; if (t) { t.done = true; t.term.write(`\r\n\x1b[90m[exited with code ${m.code}]\x1b[0m\r\n`); bar(); } });

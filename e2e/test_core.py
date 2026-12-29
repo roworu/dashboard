@@ -360,11 +360,11 @@ class ProcessTest(OwnDashTest):
 
     def test_tabs_come_back_after_stop(self) -> None:
         """Ctrl+C or kill -9 stops the server, not the shell tabs: the next start attaches every tab again, the same
-        process with its id, name, description, times and screen."""
+        process with its id, name, start time and screen."""
         d = self.dash()
         page = self.open(d)
-        info = """() => Object.fromEntries(Object.entries(terms).map(([i, t]) => [i, {name: t.name, desc: t.desc, born: t.born,
-          active: t.active, session: t.session, cwd: t.cwd}]))"""
+        info = """() => Object.fromEntries(Object.entries(terms).map(([i, t]) => [i, {name: t.name, born: t.born,
+          session: t.session, cwd: t.cwd}]))"""
         screen = """id => { const b = terms[id].term.buffer.active; let s = '';
           for (let i = 0; i < b.length; i++) s += b.getLine(i).translateToString(true) + '\\n'; return s; }"""
 
@@ -389,15 +389,14 @@ class ProcessTest(OwnDashTest):
 
         first, second = new_tab(), new_tab()
         page.evaluate("id => post('/term/rename', {id: +id, name: 'my shell'})", first)
-        page.evaluate("id => post('/term/describe', {id: +id, desc: 'checks the restart'})", second)
         type_line(first, "echo pre-$((50+5))")
         wait_screen(first, "pre-55")
         type_line(second, "echo second-$((40+2))")
         wait_screen(second, "second-42")
-        page.wait_for_function("ids => ids.every(i => terms[i]?.born) && terms[ids[0]].active && terms[ids[1]].active"
-                               " && terms[ids[0]].name === 'my shell' && terms[ids[1]].desc", arg=[first, second], timeout=15_000)
+        page.wait_for_function("ids => ids.every(i => terms[i]?.born)"
+                               " && terms[ids[0]].name === 'my shell'", arg=[first, second], timeout=15_000)
         want, pids = page.evaluate(info), {t: pane_pid(t) for t in (first, second)}
-        self.assertEqual((want[first]["name"], want[second]["desc"]), ("my shell", "checks the restart"))
+        self.assertEqual(want[first]["name"], "my shell")
         self.assertTrue(all(pids.values()))
 
         for sig in (signal.SIGINT, signal.SIGKILL):
