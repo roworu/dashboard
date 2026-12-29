@@ -17,8 +17,6 @@
 .chat .cn:empty{display:none}
 .chat .ci.user{display:flex;justify-content:flex-end}
 .chat .bub{max-width:85%;padding:10px 14px;border-radius:12px;background:var(--bub);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.chat .cact{display:flex;align-items:center;gap:8px;max-width:var(--col);margin:12px auto 0;color:var(--muted);font-size:13.5px}
-.chat .cact .spin{margin:0 2px}
 
 /* a reply: its words are the page's own, 14 on 22 */
 .chat .ci.text{font-size:14px;line-height:22px;overflow-wrap:anywhere;user-select:text}
@@ -121,6 +119,12 @@
 .chat .cfoot{display:flex;align-items:center;gap:2px;min-height:28px;padding:4px 8px 0}
 .chat .cst{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
 .chat .cst::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.5}
+.chat .cst.mas::before{display:none}
+.chat .cst svg{flex:none;overflow:visible}
+.chat .cst.warn .cw-b{animation:cwbob .5s ease-in-out infinite}
+.chat .cst.warn .cw-l{animation:cwleg .5s steps(1) infinite}.chat .cst.warn .cw-r{animation:cwleg .5s steps(1) infinite reverse}
+@keyframes cwbob{50%{transform:translateY(-1px)}}@keyframes cwleg{50%{transform:translateY(-1px)}}
+@media (prefers-reduced-motion:reduce){.chat .cst.warn svg *{animation:none}}
 .chat .cst.ok::before{background:var(--ok);opacity:1}.chat .cst.warn::before{background:var(--busy,var(--warn));opacity:1}.chat .cst.ask::before{background:var(--busy,#fd7e14);opacity:1}
 .chat .cpills{display:flex;align-items:center;gap:2px;margin-left:auto}
 .chat .cfoot select{height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:12px;cursor:pointer;-webkit-appearance:none;appearance:none;field-sizing:content;text-align:right}

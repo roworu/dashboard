@@ -185,9 +185,6 @@ function chatRender(t) {
   });
   const ask = order.filter(it => it.k === 'tool' && it.perm?.state === 'pending').map(chatAsk).join(''), slot = t.el.querySelector('.cask');  // what waits on you: centered over the box, not in the reply
   if (slot._html !== ask) { slot.innerHTML = slot._html = ask; slot.hidden = !ask; }
-  const last = order[order.length - 1], act = t.el.querySelector('.cact');  // the line at the end while it works and nothing else shows it
-  const tail = segs[segs.length - 1]?.run;  // the last run's own line already spins while any of its calls goes
-  act.hidden = t.m.st !== 'busy' || !!last?.live || !!tail?.some(it => !it.status);
 }
 
 // ---- the tab ----
@@ -210,9 +207,10 @@ function chatPick(t) {  // the model and how hard it thinks: what the agent list
   return `<select data-chat-model title="${esc(`the model${m.model ? ' (running ' + m.model + ')' : ''}${at?.note ? ': ' + at.note : ''}`)}">${list.map(x => opt(x.id, x.label, cur)).join('')}</select>`
     + (efforts.length ? `<select data-chat-effort title="how hard it thinks">${(at.effort ? [] : [['', 'default effort']]).concat(efforts.map(x => [x, x])).map(([v, l]) => opt(v, l, eff)).join('')}</select>` : '');
 }
+const CLAWD = '<svg viewBox="0 0 16 12" width=16 height=12 aria-hidden=true><g class=cw-b><rect x=2 y=1 width=12 height=7 fill=#d97757 /><rect x=0 y=4 width=2 height=2 fill=#d97757 /><rect x=14 y=4 width=2 height=2 fill=#d97757 /><rect x=4 y=3 width=1.5 height=2 fill=#2b1d17 /><rect x=10.5 y=3 width=1.5 height=2 fill=#2b1d17 /></g><g fill=#d97757><rect class=cw-l x=3 y=8 width=1.5 height=3 /><rect class=cw-r x=5.5 y=8 width=1.5 height=3 /><rect class=cw-l x=9 y=8 width=1.5 height=3 /><rect class=cw-r x=11.5 y=8 width=1.5 height=3 /></g></svg>';  // the Claude mascot, shown by the status while a Claude chat is open
 function chatFoot(t) {  // under the box, as Void has them: how it stands, then the model, the effort and what it asks first, as quiet words
   const m = t.m, modes = (m.modes || []).length ? m.modes.concat(m.mode && !m.modes.includes(m.mode) ? [m.mode] : []) : [];  // an agent without modes has no menu
-  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}">${esc(t.state())}</span><span class=cpills>` + chatPick(t)
+  const html = `<span class="cst ${{ask: 'ask', busy: 'warn'}[m.st] || (m.alive ? 'ok' : 'dim')}${t.agent === 'claude' ? ' mas' : ''}">${t.agent === 'claude' ? CLAWD : ''}${esc(t.state())}</span><span class=cpills>` + chatPick(t)
     + (modes.length ? `<select data-chat-mode title="what the agent asks you before it runs a tool">${modes.map(x => opt(x, CHAT_MODES[x] || x.charAt(0).toUpperCase() + x.slice(1), m.mode)).join('')}</select>` : '') + '</span>';
   const foot = t.el.querySelector('.cfoot');
   if (t.html !== html) foot.innerHTML = t.html = html;  // only when it changed: a menu the user has open stays
@@ -226,7 +224,7 @@ function chatButtons(t) {  // one round button: Send; while it works, Stop (and 
 function addChat(m) {
   const key = 'chat:' + m.id, el = document.createElement('div');
   el.className = 'chat'; el.hidden = true; el.dataset.chatId = m.id; $('#terms').append(el);
-  el.innerHTML = `<div class=tcol><div class=cmsgs><p class="dim cempty">Nothing yet. A message goes to ${esc(AGENTS[m.agent]?.label || 'the agent')} in ${esc(m.cwd)}.</p><div class=cin></div><div class=cact hidden><i class=spin></i><span>Working</span></div></div><div class=cq></div><div class=cask></div>`
+  el.innerHTML = `<div class=tcol><div class=cmsgs><p class="dim cempty">Nothing yet. A message goes to ${esc(AGENTS[m.agent]?.label || 'the agent')} in ${esc(m.cwd)}.</p><div class=cin></div></div><div class=cq></div><div class=cask></div>`
     + '<form class=cform><div class=cbox><textarea rows=1 placeholder="Message the agent" spellcheck=true></textarea><span class=cbtns>'
     + `<button type=button class=cstop data-chat-stop title="interrupt the agent; messages that wait go out after it"><i class=sq></i></button><button type=submit class="csend" title="Send (Enter; Shift+Enter: new line)">${cic('send')}</button></span></div><div class=cfoot></div></form></div>`;
   // fit: what the side panel (work.js) asks of a terminal tab
