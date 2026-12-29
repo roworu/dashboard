@@ -39,7 +39,6 @@ const PATHS = {
   chev: 'M6 9l6 6 6-6',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
   sidebar: 'M3 4h18v16H3zM9 4v16',
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5',
   pin: 'M12 17v5M9 3h6l-1 7 3 3v2H7v-2l3-3z',
 };
 const ic = (name, color = '') => `<svg class=ic viewBox="0 0 24 24"${color ? ` style="color:${esc(color)}"` : ''}><path d="${PATHS[name] || name}"/></svg>`;
@@ -55,14 +54,13 @@ const codeBtn = (d, kind, name, text = false) => d.code ? btn('/code', {kind, na
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
 const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), close?()}: tabs under their project ('term:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
-const SEARCH = [];    // {id, label, find: async fn(words) -> [{icon, label, sub, go()}]}: what the search in the bar finds, by source
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
 const PROJ_MENU = []; // fn(slug) -> [label, fn()] or null: items of a project's menu, before Close and Remove
 const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}: sections of the Settings view, listed on its left; inputs carry data-set=<key>
 const SETTERS = {};   // key -> fn(input): a Settings input changed
 const TAB_SHOW = [];  // fn() after a view or tab was shown
 const terms = {};     // terminal id -> its tab (terminals.js)
-const TERM_ADD = [];  // fn(term, msg) when a terminal tab is made (PR bar, AI server output)
+const TERM_ADD = [];  // fn(tab, msg) when a terminal or chat tab is made (the PR bar, the side panel)
 const activeTerm = () => view.startsWith('term:') ? terms[view.slice(5)] : null;
 
 // ---- settings kept in this browser ----
@@ -103,9 +101,8 @@ let view = sessionStorage.getItem('liteView') || '';
 const viewOf = id => VIEWS.find(v => v.id === id);
 function bar() {
   const link = (k, label, icon) => `<a href="#" data-v="${esc(k)}"${k === view ? ' class=on' : ''}>${icon}${esc(label)}</a>`;
-  if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="fold the tabs column to icons, or unfold it">${ic('sidebar')}</button>`  // built once: the search keeps its text and focus
-    + `<span class=mid><span class=views></span><label class=search>${ic('search')}<input type=search data-search placeholder="Search" title="search views, tabs and their chats, repos, PRs, tasks and pages"></label></span>`
-    + '<span class="right upd"></span>';
+  if (!$('#bar .mid')) $('#bar').innerHTML = `<button data-sidebar title="fold the tabs column to icons, or unfold it">${ic('sidebar')}</button>`
+    + '<span class=mid><span class=views></span></span><span class="right upd"></span>';
   $('#bar .views').innerHTML = VIEWS.map(v => link(v.id, v.label, ic(v.icon))).join('');
   $('#bar .upd').innerHTML = updHtml();
   $('#tabs').innerHTML = tabsHtml() + `<div class=tacts>${BAR.map(f => f()).join('')}</div>`;
@@ -141,34 +138,6 @@ $('#bar').addEventListener('click', e => {
   });
   else if (e.target.closest('[data-sidebar]')) sidebar(!document.body.classList.contains('notabs'));
 });
-// ---- search: every SEARCH source, the hits in a menu under the box; Enter opens the first, ↓ goes into the list ----
-const hit = (text, words) => words.every(w => text.toLowerCase().includes(w));
-SEARCH.push({id: 'tabs', label: 'Tabs', find: w => [...VIEWS.map(v => ({icon: v.icon, label: v.label, sub: 'view', go: () => show(v.id)})),
-  ...tabOrder().map(k => ({icon: 'code', label: TABS[k].name, sub: 'tab · ' + tabProject(k), go: () => show(k)}))].filter(x => hit(x.label + ' ' + x.sub, w))});
-const SOFF = new Set(JSON.parse(localStorage.getItem('liteSearchOff') || '[]'));  // search sources turned off in the menu
-let searchN = 0, searchTimer;
-async function search(box) {
-  const n = ++searchN, words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) { menu.hidden = true; return; }
-  const on = SEARCH.filter(s => !SOFF.has(s.id));
-  const found = await Promise.all(on.map(s => Promise.resolve(s.find(words)).catch(() => [])  // per source: title hits first, at most 8
-    .then(r => r.sort((a, b) => !!a.last - !!b.last || hit(b.label, words) - hit(a.label, words)).slice(0, 8))));  // last: stays at the end
-  if (n !== searchN) return;  // a newer search runs
-  const all = found.flat(), acts = all.map(x => () => { box.value = ''; x.go(); });
-  let i = 0;
-  const body = on.map((s, k) => found[k].length ? `<h4>${esc(s.label)}</h4>` + found[k].map(x => `<button data-pa=${i++}>${ic(x.icon)}${esc(x.label)}<span class=dim>${esc(x.sub || '')}</span></button>`).join('') : '').join('');
-  menuAt(box, '<div class=ssrc>' + SEARCH.map(s => `<button data-ssrc="${esc(s.id)}"${SOFF.has(s.id) ? ' class=off' : ''} title="search ${esc(s.label.toLowerCase())}: on or off">${esc(s.label)}</button>`).join('')
-    + '</div>' + (body || '<p class="dim sempty">nothing found</p>'), acts);
-  menu.classList.add('found');
-}
-$('#bar').addEventListener('input', e => { if (e.target.matches('[data-search]')) { clearTimeout(searchTimer); searchTimer = setTimeout(() => search(e.target), 150); } });
-$('#bar').addEventListener('keydown', e => {
-  if (!e.target.matches('[data-search]')) return;
-  if (e.key === 'Escape') { e.target.value = ''; menu.hidden = true; e.target.blur(); }
-  else if (e.key === 'Enter') menu.querySelector('[data-pa]')?.click();
-  else if (e.key === 'ArrowDown') { e.preventDefault(); menu.querySelector('[data-pa]')?.focus(); }
-});
-$('#bar').addEventListener('focusin', e => { if (e.target.matches('[data-search]') && e.target.value.trim()) search(e.target); });
 for (const el of [$('#bar'), $('#tabs')]) el.addEventListener('click', e => {
   const a = e.target.closest('[data-v]'); if (!a) return;
   e.preventDefault();
@@ -236,7 +205,7 @@ $('#tabs').addEventListener('contextmenu', e => {
 });
 let menuActs = [];  // what the buttons of a project menu do (data-pa = index)
 function menuAt(el, html, acts = []) {  // a menu under el
-  const r = el.getBoundingClientRect(); menuActs = acts; menu.classList.remove('found');
+  const r = el.getBoundingClientRect(); menuActs = acts;
   menu.innerHTML = html; Object.assign(menu.style, {left: r.left + 'px', top: r.bottom + 4 + 'px'}); menu.hidden = false;
 }
 const projMenu = slug => { const p = PROJECTS.find(x => x.slug === slug);
@@ -271,17 +240,11 @@ menu.addEventListener('click', e => {
   else if (a === 'describe') { const d = prompt('What this tab is about, in a few words (shown under its name)', t.desc || ''); if (d !== null) t.describe(d); }
   else if (a === 'pin') { TS.pin = TS.pin.includes(k) ? TS.pin.filter(x => x !== k) : [...TS.pin, k]; saveTabs(); }
 });
-addEventListener('click', e => { if (!e.target.closest('#menu input, [data-search], [data-ssrc]')) menu.hidden = true; });
-menu.addEventListener('click', e => {  // a source chip in the search menu: turn it on or off, search again
-  const b = e.target.closest('[data-ssrc]'); if (!b) return;
-  const k = b.dataset.ssrc; SOFF.has(k) ? SOFF.delete(k) : SOFF.add(k);
-  localStorage.setItem('liteSearchOff', JSON.stringify([...SOFF]));
-  const box = $('[data-search]'); search(box); box.focus();
-});
+addEventListener('click', e => { if (!e.target.closest('#menu input')) menu.hidden = true; });
 menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();
-  (bs[i + (e.key === 'ArrowDown' ? 1 : -1)] || (e.key === 'ArrowUp' ? $('#bar [data-search]') : null))?.focus();
+  bs[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
 });
 // ---- the favicon's color: blue while a tab asks you ----
 const HEALTH = [];  // fn() -> [{text, key}]

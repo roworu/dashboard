@@ -8,8 +8,9 @@ Python (server):
                             Source.fn(options) returns it (shapes in web/API.md); options["fresh"] asks to skip caches
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
   TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
-  AGENT                     core.Agent: a coding agent for terminal tabs (claude, pi); buttons use core.agent()
-  agent_cmd(agent, cmd) -> cmd  change the command of a new agent tab (ai: its command line from Settings)
+  AGENT / AGENT_LIST        core.Agent (or a list of them): a coding agent for chat tabs (claude, codex, ACP agents); buttons use core.agent()
+  agent_system(project) -> str  the system prompt of a project's agent chats (work); agent_rules(project) -> Path: the same, as a file
+  agent_cmd(agent, cmd) -> cmd  change the command line of an agent's program (ai: its command line from Settings)
   agent_mcp(agent) -> servers  MCP servers {name: mcp.json entry} to add to a new agent tab (ai: the MCP view)
   sse(client) -> [(ev, d)]  events for one open page, called with core.COND held; client = that page's dict
   stop()                    before a self-reload, with core.COND held: end what it runs for this process

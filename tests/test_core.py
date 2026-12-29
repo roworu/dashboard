@@ -248,7 +248,7 @@ class TargetTest(unittest.TestCase):
 
     def test_root(self) -> None:
         t = core.target("root", "")
-        self.assertEqual((t.cwd, t.title, t.args), (WS, WS.name, ()))
+        self.assertEqual((t.cwd, t.title), (WS, WS.name))
 
     def test_unknown(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown kind: nope"):
@@ -331,17 +331,15 @@ class SettingsTest(unittest.TestCase):
 
     def test_agent(self) -> None:
         self.assertEqual(core.agent().name, "claude")
-        core.set_setting("agent", "pi")
-        self.assertEqual(core.agent().name, "pi")
+        core.set_setting("agent", "second")
+        self.assertEqual(core.agent().name, "second")
         core.set_setting("agent", "gone")
-        with mock.patch.dict(core.CFG, {"agent": "pi"}):
-            self.assertEqual(core.agent().name, "pi")
+        with mock.patch.dict(core.CFG, {"agent": "second"}):
+            self.assertEqual(core.agent().name, "second")
         with mock.patch.dict(core.CFG, {"agent": "nope"}):
             self.assertEqual(core.agent().name, "claude")
 
-    def test_agent_needs_terminals(self) -> None:
-        with mock.patch.dict(core.CFG, {"extensions": ["work"]}):
-            self.assertIsNone(core.agent())
+    def test_no_agents(self) -> None:
         with mock.patch.object(core, "AGENTS", {}):
             self.assertIsNone(core.agent())
 
@@ -403,13 +401,13 @@ class ExtensionsTest(unittest.TestCase):
             mock.patch.object(core, "STATIC", {}),
             mock.patch.object(core, "AGENTS", {}),
             mock.patch.object(core, "SOURCES", {}),
-            mock.patch.dict(core.CFG, {"extensions": ["pi", "links"]}),
+            mock.patch.dict(core.CFG, {"extensions": ["claude", "links"]}),
         ):
             core.load()
             self.assertEqual(
-                [core.short(m) for m in core.EXTS], ["pi", "links"]
+                [core.short(m) for m in core.EXTS], ["claude", "links"]
             )
-            self.assertEqual(list(core.AGENTS), ["pi"])
+            self.assertEqual(list(core.AGENTS), ["claude"])
             self.assertIn("/data", core.GET)
             self.assertIn("links.links", core.SOURCES)
 

@@ -1,7 +1,7 @@
 import json
-import subprocess
+import time
 
-from e2e import PageTest, expect, fake
+from e2e import TMP, PageTest, expect, fake
 from e2e.test_core import OwnDashTest
 
 
@@ -17,16 +17,16 @@ class SettingsTest(PageTest):
 
     def setUp(self) -> None:
         super().setUp()
-        self.addCleanup(lambda: self.post("/agent/use", {"agent": "claude"}))
+        self.addCleanup(lambda: self.post("/agent/use", {"agent": "claude"}))  # the default
         self.addCleanup(lambda: self.post("/ai/mcp", {"agent": "claude", "on": True}))
         self.page.click("#bar a[data-v=settings]")
 
     def test_cards_and_switch(self) -> None:
         p = self.page
-        expect(p.locator(".aiag")).to_have_count(2)
-        expect(p.locator(".aiag.on")).to_have_attribute("data-aiag", "claude")
+        expect(p.locator(".aiag[data-aiag=claude], .aiag[data-aiag=codex]")).to_have_count(2)  # Claude, and the fake Codex that is installed (other agents of this machine may show too)
+        expect(p.locator(".aiag.on")).to_have_attribute("data-aiag", "claude")  # the default
         expect(p.locator(".aiag[data-aiag=claude]")).to_contain_text("not logged in")  # each card says its state
-        expect(p.locator(".aiag[data-aiag=pi]")).to_contain_text("ready")
+        expect(p.locator(".aiag[data-aiag=codex]")).to_contain_text("ready")
         panel = p.locator(".aipanel")
         expect(panel.locator("h4").first).to_have_text("Claude settings")  # only the selected agent's settings
         expect(panel).to_contain_text("Not logged in")
@@ -35,38 +35,44 @@ class SettingsTest(PageTest):
         ck.click()
         expect(p.locator("#msg")).to_contain_text("Dashboard tools off for Claude")
         expect(ck).not_to_be_checked()
-        pick(p, "pi")
-        expect(panel.locator("h4").first).to_have_text("pi settings")
+        pick(p, "codex")
+        expect(panel.locator("h4").first).to_have_text("Codex settings")
         expect(ck).to_be_checked()  # per agent
-        expect(panel.locator("input[name=cmd]")).to_have_attribute("placeholder", "PI_OFFLINE=1 pi --thinking high")
+        expect(panel.locator("input[name=cmd]")).to_have_attribute("placeholder", "CODEX_HOME=~/.codex-work codex")
+        expect(panel).to_contain_text("codex login")  # how to sign in
         pick(p, "claude")
         expect(ck).not_to_be_checked()  # kept
 
 
 class CommandTest(OwnDashTest):
-    """Settings → AI agent → Command: env vars, program and flags reach new tabs of that agent."""
+    """Settings → AI agent → Command: env vars, program and flags reach the agent's program."""
 
     def test_command(self) -> None:
-        d = self.dash()
+        log = TMP / "codex-log"
+        log.unlink(missing_ok=True)
+        d = self.dash(env={"FAKE_LOG": str(log)})
         page = self.open(d)
-        pick(page, "pi")
+        pick(page, "codex")
         cmd = page.locator(".aipanel input[name=cmd]")
-        cmd.fill("PI_OFFLINE=1 pi 'unclosed")
+        cmd.fill("FAKE_FLAG=1 codex 'unclosed")
         cmd.press("Enter")
         expect(page.locator("#msg.err")).to_contain_text("Bad command")
-        cmd.fill("PI_OFFLINE=1 pi --thinking high")
+        cmd.fill("FAKE_FLAG=1 codex --thinking high")
         page.locator(".aipanel button.primary").click()
-        expect(page.locator("#msg")).to_contain_text("pi command saved")
-        expect(page.locator(".aiag[data-aiag=pi]")).to_contain_text("PI_OFFLINE=1 pi --thinking high")
-        res = page.evaluate("post('/agent', {kind: 'root', project: 'ws'}).then(r => (handle(r), r))")
-        self.assertIn("Started pi", res["toast"]["title"])
-        out = subprocess.run(["tmux", "-L", d.tmux_sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
-                             capture_output=True, text=True, check=False).stdout
-        self.assertRegex(out, r"/usr/bin/env PI_OFFLINE=1 pi --thinking high .*-n pi")
+        expect(page.locator("#msg")).to_contain_text("Codex command saved")
+        expect(page.locator(".aiag[data-aiag=codex]")).to_contain_text("FAKE_FLAG=1 codex --thinking high")
+        res = page.evaluate("post('/agent', {kind: 'root', project: 'ws', agent: 'codex', extra: 'hi'}).then(r => (handle(r), r))")
+        self.assertIn("Started Codex", res["toast"]["title"])
+        for _ in range(100):  # the app-server starts with the first message
+            if log.exists():
+                break
+            time.sleep(0.1)
+        first = json.loads(log.read_text().splitlines()[0])
+        self.assertEqual((first["start"], first["flags"]), (["--thinking", "high", "app-server"], {"FAKE_FLAG": "1"}))
         page.click("#bar a[data-v=settings]")  # the new tab took the view
         cmd.fill("")
         cmd.press("Enter")
-        expect(page.locator(".aiag[data-aiag=pi] small")).to_have_text("ready")
+        expect(page.locator(".aiag[data-aiag=codex] small")).to_contain_text("ready")
 
 
 class AccountTest(OwnDashTest):
@@ -75,7 +81,7 @@ class AccountTest(OwnDashTest):
     def account(self, script: str):
         self.addCleanup(fake("claude", script))
         page = self.open(self.dash())
-        page.click("#bar a[data-v=settings]")
+        pick(page, "claude")
         return page.locator(".aipanel")
 
     def test_logged_in(self) -> None:

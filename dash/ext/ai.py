@@ -1,6 +1,6 @@
 """AI agent: a Settings section that picks the agent for all AI actions and shows each agent's state (Claude: the
 logged-in account). Each agent has a command line for its new tabs, with env vars before it, e.g.
-`PI_OFFLINE=1 pi --thinking high`; models and providers are set in each agent's own settings.
+`DISABLE_TELEMETRY=1 claude --model opus`; models and providers are set in each agent's own settings.
 The MCP view lists the agents' own MCP servers, and adds servers to dashboard tabs by flag per tab (on or off per
 agent): the agents' own config is not changed."""
 
@@ -13,6 +13,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from dash.agents import find
 from dash.core import (
     AGENTS,
     STATE_DIR,
@@ -32,12 +33,17 @@ MCP_FILE = STATE_DIR / "mcp.json"  # the agents' last MCP lists (mcp_last)
 MCP_TTL = 300  # seconds before the MCP view checks the lists again
 _mcp = {"busy": False}  # a check runs
 _mcp_lock = threading.Lock()
-MCP_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # pi takes only these
+MCP_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # a server's name as agents take it
 
 
 def installed(cmd: str) -> bool:
     """True if the program is on PATH (or its path is executable)."""
     return bool(cmd.strip() and shutil.which(os.path.expanduser(cmd.strip())))
+
+
+def here(a) -> bool:
+    """True if the agent's program is on this machine."""
+    return bool(a.program and find(a.program))
 
 
 def saved() -> dict:
@@ -86,8 +92,9 @@ def status(q: dict) -> dict:
     """The agent, every agent's state and command line (the Claude account), for the AI section."""
     ag, cs = agent(), commands()
     d = {"agent": ag and ag.name,
-         "agents": [{"name": a.name, "label": a.label, "installed": bool(shutil.which(a.name)), "icon": a.icon, "color": a.color,
-                     "account": a.name == "claude", "tools": bool(a.tools), "cmd": str(cs.get(a.name, ""))} for a in AGENTS.values()],
+         "agents": [{"name": a.name, "label": a.label, "installed": here(a), "icon": a.icon, "color": a.color, "how": a.how, "login": a.login,
+                     "account": a.name == "claude", "tools": True, "cmd": str(cs.get(a.name, "")), "modes": list(a.modes)}
+                    for a in AGENTS.values() if a.recommended or here(a) or a is ag],
          "mcp_off": setting("mcp_off", [])}
     if "claude" in AGENTS:
         d["account"] = claude_account("fresh" in q)
@@ -113,7 +120,7 @@ def save_cmd(q: dict) -> dict:
 
 def mcp_set(name: str, on: bool) -> dict:
     """Give new tabs of an agent the dashboard's MCP server (the default), or not."""
-    if name not in AGENTS or not AGENTS[name].tools:
+    if name not in AGENTS:
         return toast("err", f"{name} cannot get the dashboard tools")
     off = [n for n in setting("mcp_off", []) if n != name] + ([] if on else [name])
     set_setting("mcp_off", off)
@@ -170,7 +177,7 @@ def mcp_del(name: str) -> dict:
 def mcp_use(name: str, server: str, on: bool) -> dict:
     """Turn an added server on or off in an agent's new dashboard tabs."""
     ag = AGENTS.get(name)
-    if not ag or not ag.tools or server not in mcp_own():
+    if not ag or server not in mcp_own():
         return toast("err", f"{name} cannot turn {server} off")
     h = mcp_hidden()
     ns = [n for n in h.get(name, []) if n != server] + ([] if on else [server])
@@ -223,7 +230,7 @@ def mcp_servers(fresh: bool = False) -> dict:
     Answers at once with the last list; a fresh one, or one older than MCP_TTL, starts a new check in the background
     (checking: the page asks again). The dashboard server and the own ones (mcp_own) are passed per tab, so the CLIs
     do not list them; hidden: added servers off in the agent's dashboard tabs."""
-    ags = [a for a in AGENTS.values() if a.mcp and installed(a.name)]
+    ags = [a for a in AGENTS.values() if a.mcp and here(a)]
     if not ags:
         return {"empty": "No installed agent lists MCP servers."}
     last = mcp_last()
@@ -234,8 +241,8 @@ def mcp_servers(fresh: bool = False) -> dict:
     off, res, hid = setting("mcp_off", []), last.get("agents", {}), mcp_hidden()
     return {"at": last.get("at", 0), "checking": _mcp["busy"], "own": [{"name": k, "line": mcp_line(e), "text": mcp_line(e, True)}
                                                                    for k, e in mcp_own().items()],
-            "agents": [{"name": a.name, "label": a.label, "hidden": hid.get(a.name, []), "tools": bool(a.tools)}
-                       | ({"dashboard": a.name not in off} if a.tools else {})
+            "agents": [{"name": a.name, "label": a.label, "hidden": hid.get(a.name, []), "tools": True}
+                       | {"dashboard": a.name not in off}
                        | ({"error": r} if isinstance(r, str) else {"servers": r} if a.name in res else {})
                        for a in ags for r in [res.get(a.name)]]}
 

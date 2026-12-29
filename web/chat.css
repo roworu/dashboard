@@ -1,0 +1,153 @@
+/* chat tabs, drawn as Void draws a chat (github.com/voideditor/void, tokens.css and styles.css): no frame round the reply, the user's words
+   in a soft bubble, a reply's calls as quiet lines of muted words, what waits on you in a hairline box under an orange dot, and one rounded
+   input box with its round Send, the model and what it asks under it as plain words. The dashboard's colors (page.css) are the ones used. */
+.chat{--bub:var(--dimbg);--cin:var(--surface);--edge:var(--border);--col:720px;--bar:760px;
+  display:flex;gap:6px;height:calc(100vh - 44px);padding:0 6px 0 0;background:var(--surface);box-sizing:border-box}  /* like .term: the side panel (work.js) sits beside .tcol */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .chat{--cin:#26262a}}
+:root[data-theme=dark] .chat{--cin:#26262a}
+.chat[hidden]{display:none}
+.chat [hidden]{display:none!important}
+.chat .tcol{flex:1;min-width:0;display:flex;flex-direction:column}
+.chat button{font-size:inherit}
+
+/* the messages: one column, 12 between */
+.chat .cmsgs{flex:1;min-height:0;overflow-y:auto;padding:12px 32px 24px}
+.chat .cin{display:flex;flex-direction:column;gap:12px;max-width:var(--col);margin:0 auto}
+.chat .cempty{text-align:center;margin:20vh 0 0;color:var(--muted)}
+.chat .cn:empty{display:none}
+.chat .ci.user{display:flex;justify-content:flex-end}
+.chat .bub{max-width:85%;padding:10px 14px;border-radius:12px;background:var(--bub);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.chat .cact{display:flex;align-items:center;gap:8px;max-width:var(--col);margin:12px auto 0;color:var(--muted);font-size:13.5px}
+.chat .cact .spin{margin:0 2px}
+
+/* a reply: its words are the page's own, 14 on 22 */
+.chat .ci.text{font-size:14px;line-height:22px;overflow-wrap:anywhere;user-select:text}
+.chat .doc>:first-child{margin-top:0}.chat .doc>:last-child{margin-bottom:0}
+.chat .doc p,.chat .doc ul,.chat .doc ol,.chat .doc blockquote,.chat .doc table,.chat .doc .code-block{margin:0 0 12px}
+.chat .doc h1,.chat .doc h2,.chat .doc h3,.chat .doc h4{margin:20px 0 8px;font-size:14px;font-weight:600;line-height:1.4;text-transform:none;letter-spacing:0;color:var(--text)}
+.chat .doc h1{font-size:18px}.chat .doc h2{font-size:15px}
+.chat .doc ul,.chat .doc ol{padding-left:22px}.chat .doc li+li{margin-top:4px}
+.chat .doc code{padding:1px 5px;border-radius:4px;background:var(--bub);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.chat .code-block{position:relative;width:fit-content;max-width:100%}
+.chat .doc pre.code{margin:0;padding:8px 40px 8px 12px;border:1px solid var(--edge);border-radius:8px;background:none;font-size:12px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .doc pre.code code{padding:0;background:none;font-size:inherit}
+.chat .code-block>button{position:absolute;top:4px;right:4px;width:24px;height:24px;padding:0;justify-content:center;border:0;background:none;color:var(--muted);opacity:0;transition:opacity .12s}
+.chat .code-block:hover>button,.chat .code-block>button:focus-visible{opacity:1}
+.chat .code-block>button:hover{background:var(--hover);color:var(--text)}
+.chat .code-block>button .ic{margin:0;width:13px;height:13px}
+.chat .doc blockquote{padding-left:12px;border-left:3px solid var(--edge);color:var(--muted)}
+.chat .doc table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+.chat .doc th,.chat .doc td{padding:6px 10px;border:1px solid var(--edge);text-align:left}
+.chat .doc th{background:var(--bg);font-weight:600}
+.chat .doc hr{margin:16px 0;border:0;border-top:1px solid var(--edge)}
+.chat .cur{display:inline-block;width:7px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--muted);animation:tpulse 1s ease-in-out infinite}
+
+/* a reply's calls: a run of them is one line of muted words and a caret; opened, the calls are rows in a thin box, and a row opens to what it did */
+.chat .rhead,.chat .th{display:flex;align-items:center;gap:7px;max-width:100%;height:auto;min-height:20px;padding:1px 0;border:0;border-radius:0;background:none;color:var(--muted);
+  font-size:13.5px;line-height:20px;text-align:left;white-space:normal;cursor:pointer}
+.chat .rhead:hover,.chat .th:hover{background:none;color:color-mix(in srgb,var(--muted),var(--text) 35%)}
+.chat .rhead:focus-visible .rwords,.chat .th:focus-visible .twords{text-decoration:underline;text-underline-offset:2px}
+.chat .rhead .ic{margin:0}
+.chat .rwords,.chat .twords{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat .tsum{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.chat .caret{display:inline-flex;flex:none;margin-left:-2px}
+.chat .caret .ic{width:12px;height:12px;margin:0;transition:transform .12s}
+.chat .caret.open .ic{transform:rotate(90deg)}
+.chat .spin{display:inline-block;flex:none;width:11px;height:11px;border:2px solid var(--edge);border-top-color:var(--busy,var(--warn));border-radius:50%;animation:tspin .8s linear infinite}
+.chat .rbody{display:flex;flex-direction:column;max-height:min(360px,50vh);margin:4px 0 2px;padding:4px;overflow-y:auto;border:1px solid var(--edge);border-radius:12px}
+.chat .rbody .th{width:100%;min-height:28px;padding:4px 8px;border-radius:6px}
+.chat .rbody .th:hover{background:var(--hover)}
+.chat .ts{flex:none;width:14px;text-align:center;font-size:12px}.chat .ts.err,.chat .ts.denied{color:var(--bad)}
+.chat .tbox{margin:2px 8px 6px;border:1px solid var(--edge);border-radius:8px;font-size:12px;overflow:hidden}
+.chat .tbox pre{margin:0;max-height:min(240px,35vh);padding:8px 10px;overflow:auto;border-radius:0;background:none;font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .tbox pre+pre{border-top:1px solid var(--edge)}
+.chat .tbox pre.cmd{color:var(--text)}
+.chat pre.diff .del{color:var(--bad)}.chat pre.diff .add{color:var(--ok)}
+.chat .tthink{padding:8px 10px;color:var(--muted);font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .think .tbox{margin:4px 0 0}
+
+/* what waits on you: an orange dot and what for, over a box with the call and the answers: Allow filled, the others words */
+.chat .cask{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none;max-height:50vh;margin:0 auto;padding:0 32px 12px;overflow-y:auto;box-sizing:border-box;width:100%}  /* what waits on you: centered, anchored over the input box */
+.chat .perm{width:min(520px,100%);flex:none;margin:0}
+.chat .phead{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--text);font-size:13.5px}
+.chat .adot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--busy,#fd7e14)}
+.chat .pbox{border:1px solid var(--edge);border-radius:12px;padding:10px 14px}
+.chat .pbox pre{max-height:240px;margin:0 0 4px;overflow:auto;background:none;font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .psum{margin:0 0 4px;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.chat .pact{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
+.chat .pact button{height:34px;padding:0 16px;font-size:14px;border-radius:8px}
+.chat .pact button{border-color:transparent;background:none;color:var(--muted)}
+.chat .pact button:hover{background:var(--hover);color:var(--text)}
+.chat .pact button.primary{border-color:var(--text);background:var(--text);color:var(--surface)}
+.chat .pact button.primary:hover{background:var(--text);filter:none;opacity:.88}
+.chat .perm .q+.q{margin-top:10px}
+.chat .perm .qt{margin-bottom:6px;font-size:14px;line-height:22px}
+.chat .perm .opts{display:flex;flex-direction:column;gap:2px;margin:0 -8px;counter-reset:opt}
+.chat .perm .opts button{height:auto;min-height:30px;justify-content:flex-start;gap:10px;padding:4px 8px;border:0;background:none;color:var(--text);white-space:normal;text-align:left;counter-increment:opt}
+.chat .perm .opts button::before{content:counter(opt);display:grid;flex:none;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--bub);color:var(--muted);font-size:11px}
+.chat .perm .opts button:hover{background:var(--hover)}.chat .perm .opts button.on{background:var(--active)}
+.chat .perm .opts .dim{margin-left:4px;color:var(--muted)}
+
+/* the plan an agent keeps */
+.chat .plan{display:flex;flex-direction:column;gap:4px;width:fit-content;max-width:min(520px,100%);padding:8px 12px;border:1px solid var(--edge);border-radius:8px;font-size:13px;line-height:19px}
+.chat .plan .step{display:flex;align-items:flex-start;gap:8px}
+.chat .plan .step svg{flex:none;width:15px;height:15px;margin-top:2px;color:var(--muted);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chat .plan .step.completed,.chat .plan .step.cancelled{color:var(--muted)}.chat .plan .step.in_progress{font-weight:500}.chat .plan .step.cancelled span{text-decoration:line-through}
+
+/* what happened to the chat (an error, a stopped turn): a muted line */
+.chat .note{display:flex;align-items:flex-start;gap:8px;color:var(--muted);font-size:13px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .note .ic{margin:3px 0 0}
+.chat .note.err{color:var(--bad)}.chat .note.warn{color:var(--warn)}
+
+/* messages that wait for the turn to end: dimmed bubbles under the chat */
+.chat .cq{width:100%;max-width:var(--col);margin:0 auto;padding:0 32px;box-sizing:border-box}
+.chat .cq .qm{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-bottom:8px}
+.chat .cq .qb{max-width:85%;padding:10px 14px;border-radius:12px;background:var(--bub);opacity:.65;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .cq .qm button{height:20px;padding:0 4px;border:0;background:none;color:var(--muted)}.chat .cq .qm .ic{margin:0}
+
+/* the input box: rounded, its round Send (Stop while it works), the model and what it asks under it as plain words */
+.chat .cform{flex:none;width:100%;max-width:calc(var(--bar) + 64px);margin:0 auto;padding:0 32px 8px;box-sizing:border-box}
+.chat .cbox{display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 15px;border:1px solid var(--edge);border-radius:12px;background:var(--cin);cursor:text;
+  box-shadow:0 1px 2px rgb(0 0 0/.04),0 4px 16px rgb(0 0 0/.05)}
+.chat .cbox:focus-within{border-color:color-mix(in srgb,var(--edge),var(--text) 28%)}
+.chat .cbox textarea{flex:1;min-width:0;height:auto;min-height:32px;max-height:240px;padding:5px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--text);
+  font:inherit;font-size:14px;line-height:22px;resize:none;box-sizing:border-box}
+.chat .cbox textarea:focus{border:0;box-shadow:none}
+.chat .cbtns{display:flex;gap:4px}
+.chat .csend,.chat .cstop{width:32px;height:32px;padding:0;justify-content:center;border:0;border-radius:50%;background:var(--text);color:var(--surface)}
+.chat .csend:hover,.chat .cstop:hover{background:var(--text);opacity:.85}
+.chat .csend .ic{margin:0;width:16px;height:16px;stroke-width:2.2}
+.chat .cstop .sq{width:11px;height:11px;border-radius:2px;background:currentColor}
+.chat .cfoot{display:flex;align-items:center;gap:2px;min-height:28px;padding:4px 8px 0}
+.chat .cst{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.chat .cst::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.5}
+.chat .cst.ok::before{background:var(--ok);opacity:1}.chat .cst.warn::before{background:var(--busy,var(--warn));opacity:1}.chat .cst.ask::before{background:var(--busy,#fd7e14);opacity:1}
+.chat .cpills{display:flex;align-items:center;gap:2px;margin-left:auto}
+.chat .cfoot select{height:24px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:12px;cursor:pointer;-webkit-appearance:none;appearance:none;field-sizing:content;text-align:right}
+.chat .cfoot select:hover{background:var(--hover);color:var(--text)}
+.chat .cfoot select:focus{border:0;box-shadow:none}.chat .cfoot select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.chat .cfoot .chip{color:var(--muted);font-size:12px}
+.chat .rhead .dim,.chat .th .dim{flex:none;white-space:nowrap}
+
+/* the side panel's context view: how full the window is, what fills it, the files read in at the start */
+.side .cxhead{display:flex;align-items:baseline;gap:8px;margin:0 0 8px}.side .cxhead b{font-size:22px;font-weight:600;line-height:1}
+.side .cxbar{display:flex;height:8px;overflow:hidden;border-radius:4px;background:var(--active)}
+.side .cxbar i{display:block;height:100%}.side .cxbar i+i{border-left:1px solid var(--bg)}
+.side .cxbar i.buf{background:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 4px);opacity:.5}
+.side .cxl,.side .cxf{display:flex;flex-direction:column;gap:2px;margin:10px 0 0}
+.side .cxr{display:flex;align-items:center;gap:8px;min-height:24px;padding:0 2px;font-size:12.5px}
+.side .cxd{flex:none;width:8px;height:8px;border-radius:2px;background:var(--muted);opacity:.45}
+.side .cxr.used .cxd{opacity:1}
+.side .cxr.free .cxd{background:var(--active);opacity:1}
+.side .cxr.deferred,.side .cxr.buffer,.side .cxr.free{color:var(--muted)}
+.side .cxn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .cxt{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.side .cxr .chip{flex:none}
+.side h4{margin:16px 0 0;font-size:12px;font-weight:500;color:var(--muted)}
+
+/* the New line: what came while you were away begins under it */
+.chat .newline{display:flex;align-items:center;gap:10px;margin:4px 0;color:var(--new,#d97757);font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.chat .newline::before,.chat .newline::after{content:"";flex:1;height:1px;background:currentColor;opacity:.45}
+:root{--new:#d97757}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--new:#e08a6d}}
+:root[data-theme=dark]{--new:#e08a6d}

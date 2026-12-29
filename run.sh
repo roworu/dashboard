@@ -37,12 +37,12 @@ if command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version
 else
   bad "python 3.11+ is needed (tomllib)"
 fi
-command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || bad "tmux is needed: every tab runs in it"
+command -v tmux >/dev/null && ok "tmux $(tmux -V | cut -d' ' -f2)" || bad "tmux is needed: shell tabs run in it"
 agents=0
-for a in claude pi; do
-  if command -v "$a" >/dev/null; then ok "agent $a"; agents=$((agents + 1)); else warn "agent $a not installed"; fi
+for a in claude codex opencode gemini cursor-agent copilot goose; do  # the ones most used; Settings → AI agent lists every ACP agent it finds
+  if command -v "$a" >/dev/null; then ok "agent $a"; agents=$((agents + 1)); fi
 done
-[ "$agents" -gt 0 ] || warn "no coding agent installed: only shell tabs"
+[ "$agents" -gt 0 ] || warn "no coding agent installed (claude, codex or an ACP agent like opencode): only shell tabs"
 if command -v gh >/dev/null; then
   gh auth status >/dev/null 2>&1 && ok "gh logged in" || warn "gh not logged in: run gh auth login (PR block)"
 else

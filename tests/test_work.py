@@ -869,6 +869,9 @@ class Side(Base):
         p = mock.patch.dict(work.TERMS, {1: object(), 2: object()}, clear=True)
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.dict(work.CHATS, {3: object()}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_info(self) -> None:
         app = self.repo("app")
@@ -885,6 +888,21 @@ class Side(Base):
         self.assertEqual(core.setting("side"), {"1": "notes", "2": "notes"})
         P({"id": 1})  # hidden
         self.assertEqual(core.setting("side"), {"2": "notes"})
+
+    def test_context_is_a_chats_view(self) -> None:
+        P = work.POST["/side"]
+        P({"id": "c3", "view": "context"})
+        P({"id": 1, "view": "context"})  # a terminal has none
+        self.assertEqual(core.setting("side"), {"c3": "context"})
+
+    def test_a_chat_has_a_panel_too(self) -> None:
+        P = work.POST["/side"]
+        P({"id": 1, "view": "tasks"})
+        P({"id": "c3", "view": "notes"})
+        self.assertEqual(core.setting("side"), {"1": "tasks", "c3": "notes"})
+        P({"id": "c9", "view": "notes"})  # not a chat
+        P({"id": "c3"})
+        self.assertEqual(core.setting("side"), {"1": "tasks"})
 
     def test_set_drops_bad_and_closed(self) -> None:
         core.set_setting("side", {"1": "tasks", "9": "tasks"})  # tab 9 was closed

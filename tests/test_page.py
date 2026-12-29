@@ -94,7 +94,7 @@ class ShellTest(unittest.TestCase):
         html = page.shell_html()
         agents = json.loads(re.search(r"let AGENTS = (\{.*?\});let ", html)[1])
         self.assertEqual(set(agents), set(core.AGENTS))
-        self.assertEqual(agents["claude"]["commands"], ["claude"])
+        self.assertEqual(agents["claude"]["label"], "Claude")
         self.assertIn('let AGENT = {"name": "claude", "label": "Claude"};', html)
         with mock.patch.object(core, "agent", return_value=None):
             self.assertIn("let AGENT = null;", page.shell_html())

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PwTimeout
 
-from e2e import DATA, WS, PageTest, expect, tmux, write
+from e2e import DATA, WS, PageTest, expect, said, write
 
 OPEN = DATA / "tasks" / "open"
 DONE = DATA / "tasks" / "done"
@@ -22,18 +22,6 @@ def until(cond, timeout: float = 5.0):
             return v
         time.sleep(0.05)
     raise AssertionError("condition not met in time")
-
-
-def agent_screen(tid: int) -> str:
-    """The tmux screen of an agent tab once the fake agent printed its command line."""
-    return until(
-        lambda: (
-            (s := tmux("capture-pane", "-p", "-t", f"tab-{tid}").stdout)
-            and "fake-agent" in s
-            and s
-        ),
-        15,
-    )
 
 
 class TaskTest(PageTest):
@@ -290,13 +278,11 @@ class ScopeTest(TaskTest):
         expect(c.locator(".chip")).to_have_text("ws/" + self.repo)
         with self.page.expect_response("**/agent") as r:
             self.open_card(title).locator("[data-work-agent]").click()
-        tid = r.value.json()["term"]
-        self.addCleanup(self.post, "/term/close", {"id": tid})
-        self.page.wait_for_function("k => view === k", arg=f"term:{tid}")
-        self.assertIn("Continue the task", agent_screen(tid).replace("\n", ""))
-        path = tmux(
-            "display", "-p", "-t", f"tab-{tid}", "#{pane_current_path}"
-        ).stdout.strip()
+        tid = r.value.json()["chat"]
+        self.addCleanup(self.post, "/chat/close", {"id": tid})
+        self.page.wait_for_function("k => view === k", arg=f"chat:{tid}")
+        self.assertIn("Continue the task", said(self.page, tid).replace("\n", ""))
+        path = self.page.evaluate("id => chats[id].cwd", tid)  # the agent works in the repo's folder
         self.assertTrue(re.search(f"/{self.repo}$", path), path)
 
     def test_gone_repo(self) -> None:

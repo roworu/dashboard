@@ -58,11 +58,11 @@ $('#view').addEventListener('submit', e => {
 
 function aiCard(a, d) {  // [level, state, second line]
   if (!a.installed) return ['dim', 'not installed', ''];
-  if (!a.account) return ['ok', 'ready', a.cmd];
+  if (!a.account) return ['ok', 'ready', a.cmd || a.how];
   const ac = d.account || {}; return ac.loggedIn ? ['ok', 'ready', ['cloud', ac.subscriptionType && ac.subscriptionType + ' plan'].filter(Boolean).join(' · ')] : ['bad', 'not logged in', 'cloud account'];
 }
 const kv = (k, v) => v ? infoRow(k, '', esc(v), 'kv') : '';
-const AI_EG = {pi: 'PI_OFFLINE=1 pi --thinking high', claude: 'DISABLE_TELEMETRY=1 claude --model opus'};  // placeholders
+const AI_EG = {claude: 'DISABLE_TELEMETRY=1 claude --model opus', codex: 'CODEX_HOME=~/.codex-work codex'};  // placeholders
 SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async () => {
   const d = await getJSON('/ai/status'), sel = d.agents.find(a => a.name === d.agent), ac = d.account;
   return '<h3>AI agent</h3><p class=dim>Used by the task and page buttons and new agent tabs.</p><div class=aiags>' + d.agents.map(a => {
@@ -75,9 +75,10 @@ SETTINGS.push({id: 'ai', label: 'AI agent', icon: 'spark', order: 0, html: async
     + setRow('Command', `env vars, the program and its flags for new tabs; models and providers are set in ${esc(sel.label)}'s own settings`,
       `<input name=cmd value="${esc(sel.cmd)}" placeholder="${esc(AI_EG[sel.name] || sel.name)}">`)
     + '<div class="srow end"><span class=cact><button class=primary>Save</button></span></div></form>'
+    + (!sel.account && sel.login ? '<h4>Account</h4>' + group(infoRow('Signed in with', 'sign in once, in a shell tab: it keeps the login', esc(sel.how || 'its own login') + ` · <code>${esc(sel.login)}</code>`)) : '')
     + (ac && sel.account ? '<h4>Account</h4>' + group(ac.loggedIn ? kv('Logged in', ac.email) + kv('Organization', ac.orgName) + kv('Plan', ac.subscriptionType)
         + kv('Valid until', ac.loginExpiresAt && new Date(ac.loginExpiresAt).toLocaleDateString()) + kv('Login method', ac.authMethod) + kv('Provider', ac.apiProvider)
-      : `<div class=srow>${badge('bad', 'Not logged in')}<span class="dim grow">${esc(ac.error || '')} Run claude in a tab, then /login.</span></div>`) : '') + '</div>');
+      : `<div class=srow>${badge('bad', 'Not logged in')}<span class="dim grow">${esc(ac.error || '')} Run <code>claude auth login</code> in a shell tab.</span></div>`) : '') + '</div>');
 }});
 setInterval(() => { if (view === 'settings') draw(); }, 3000);
 const aiAct = (path, body) => post(path, body).then(r => { handle(r); for (const f of document.querySelectorAll('#view form[data-dirty]')) delete f.dataset.dirty; draw(true); });
