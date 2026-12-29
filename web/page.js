@@ -48,11 +48,10 @@ const head = (title, extra = '') => `<div class=vh><h2>${title}</h2><span class=
 const GH = '<svg class=ic viewBox="0 0 16 16"><path fill=currentColor stroke=none d="M8 0a8 8 0 0 0-2.5 15.6c.4 0 .5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.4.7 0-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.5 7.5 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.8-3.6 4 .3.3.6.8.6 1.5v2.2c0 .2.1.5.6.4A8 8 0 0 0 8 0z"/></svg>';
 const agentIcon = () => AGENT ? ic(AGENTS[AGENT.name]?.icon || 'spark', AGENTS[AGENT.name]?.color) : '';
 const agentBtn = (d, kind, name, text = false) => d.agent && AGENT ? btn('/agent', {kind, name}, agentIcon() + (text ? esc(AGENT.label) : ''), `new ${AGENT.label} tab on ${name}`) : '';
-const codeBtn = (d, kind, name, text = false) => d.code ? btn('/code', {kind, name}, ic('code') + (text ? 'VS Code' : ''), `VS Code on ${name}`) : '';
 
 // ---- registries the extensions fill ----
 const VIEWS = [];     // {id, label, icon, order, src?, draw(data) -> html (may be async), after?(el)}: a view in the bar
-const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), close?()}: tabs under their project ('term:<id>')
+const TABS = {};      // key -> {el, name, project, bar() -> html, show(), tip?(), needs?() -> text, rename?(name), describe?(desc), close?()}: tabs under their project ('term:<id>', 'chat:<id>')
 const BAR = [];       // fn() -> html: buttons under the projects in the left column
 const PROJ_BTNS = []; // fn(slug) -> html: buttons in a project's header (new agent, shell)
 const PROJ_MENU = []; // fn(slug) -> [label, fn()] or null: items of a project's menu, before Close and Remove
@@ -60,7 +59,7 @@ const SETTINGS = [];  // {id, label, icon, order, html() -> html (may be async)}
 const SETTERS = {};   // key -> fn(input): a Settings input changed
 const TAB_SHOW = [];  // fn() after a view or tab was shown
 const terms = {};     // terminal id -> its tab (terminals.js)
-const TERM_ADD = [];  // fn(tab, msg) when a terminal or chat tab is made (the PR bar, the side panel)
+const CHAT_ADD = [];  // fn(tab, msg) when a chat tab is made (the PR bar, the side panel)
 const activeTerm = () => view.startsWith('term:') ? terms[view.slice(5)] : null;
 
 // ---- settings kept in this browser ----
@@ -158,8 +157,8 @@ for (const el of [$('#bar'), $('#tabs'), $('#strip')]) el.addEventListener('clic
 // ---- tabs: pinned ones first (localStorage 'liteTabs'); right-click a tab to pin or rename it ----
 const TS = Object.assign({pin: []}, JSON.parse(localStorage.getItem('liteTabs') || '{}'));
 const saveTabs = () => { localStorage.setItem('liteTabs', JSON.stringify(TS)); bar(); };
-let want = null;  // a tab a POST asked for ({term} or {editor}), shown once it exists
-HANDLERS.push(r => { const k = r.term != null ? 'term:' + r.term : r.editor != null ? 'code:' + r.editor : null; if (k) { want = k; if (TABS[k]) show(k); } });
+let want = null;  // a tab a POST asked for ({term}), shown once it exists
+HANDLERS.push(r => { const k = r.term != null ? 'term:' + r.term : null; if (k) { want = k; if (TABS[k]) show(k); } });
 function tabAdded(k) { bar(); if (want === k || view === k) { want = null; show(k); } }
 function tabGone(k) { delete TABS[k]; forgetTab(k); if (view === k) show(VIEWS[0].id); }
 function forgetTab(k) { TS.pin = TS.pin.filter(x => x !== k); saveTabs(); }
@@ -229,8 +228,8 @@ function menuAt(el, html, acts = []) {  // a menu under el
 }
 const projMenu = slug => { const p = PROJECTS.find(x => x.slug === slug);
   return [...PROJ_MENU.map(f => f(slug)).filter(Boolean),
-    ['Close', () => confirm(`Close ${p.name}? Its tabs and editors stop.`) && post('/projects/close', {slug}).then(handle)],
-    ['Remove', () => confirm(`Remove ${p.name} from the list? Its tabs and editors stop; its files stay.`) && post('/projects/remove', {slug}).then(handle)]]; };
+    ['Close', () => confirm(`Close ${p.name}? Its tabs stop.`) && post('/projects/close', {slug}).then(handle)],
+    ['Remove', () => confirm(`Remove ${p.name} from the list? Its tabs stop; its files stay.`) && post('/projects/remove', {slug}).then(handle)]]; };
 async function pickProject() {  // the system's folder picker (it reopens a closed project too); without one, a typed path
   say({kind: 'info', title: 'Choose a folder in the window that opened…'});
   const r = await post('/projects/pick'); say(null);
@@ -265,8 +264,7 @@ menu.addEventListener('keydown', e => {  // arrows move through a menu's buttons
   const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement); e.preventDefault();
   bs[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
 });
-// ---- the favicon's color: blue while a tab asks you ----
-const HEALTH = [];  // fn() -> [{text, key}]
+// ---- the favicon: a status dot ----
 const favLink = Object.assign(document.createElement('link'), {rel: 'icon'}); document.head.append(favLink);
 function favicon() {  // only a status dot: blue = a tab asks you, amber = working, gray = idle
   const fill = Object.values(TABS).some(t => !t.done && t.st === 'ask') ? '#3b82f6' : Object.values(TABS).some(t => t.busy?.()) ? '#f59e0b' : '#a1a1aa';

@@ -1,7 +1,7 @@
-// Terminal tabs (shells): xterm on /events output; keys as in web/terminals.js. Tab key: 'term:<id>'. Agents are chats (web/chat.js).
+// Terminal tabs (shells): xterm on /events output. Tab key: 'term:<id>'. Agents are chats (web/chat.js).
 PATHS.shell = 'M4 17l6-6-6-6M12 19h8';
 const CID = Math.random().toString(36).slice(2);  // this page's id: the page in use sets a terminal's size
-const TMUX_MODES = '\x1b[?1049h\x1b[?1h\x1b=\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h';  // see web/terminals.js
+const TMUX_MODES = '\x1b[?1049h\x1b[?1h\x1b=\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h';  // the modes tmux has on: a redrawn tab starts in them
 const TERM_THEMES = {  // dark and light: the page's background and text; auto follows the page
   dark: {background: '#1f1f22', foreground: '#e3e3e3', cursor: '#e3e3e3', cursorAccent: '#1f1f22', selectionBackground: '#3c3c42'},
   light: {background: '#ffffff', foreground: '#1f1f1f', cursor: '#1f1f1f', cursorAccent: '#ffffff', selectionBackground: '#d3e3fd',
@@ -77,8 +77,7 @@ function addTerm(m) {
   const term = new Terminal({scrollback: 10000, cursorBlink: true, macOptionClickForcesSelection: true, allowProposedApi: true, ...termOpts(),
     linkHandler: {activate: (e, uri) => { if (IS_MAC ? e.metaKey : e.ctrlKey) open(uri, '_blank', 'noopener'); }}});  // OSC 8 links: no confirm box
   const fit = new FitAddon.FitAddon();
-  const col = Object.assign(document.createElement('div'), {className: 'tcol'}), tx = Object.assign(document.createElement('div'), {className: 'tx'});
-  col.append(tx); el.append(col);
+  const tx = Object.assign(document.createElement('div'), {className: 'tx'}); el.append(tx);
   term.loadAddon(fit); term.open(tx); term.write(TMUX_MODES);
   // Cmd/Ctrl + click on a URL opens it; caught before xterm and tmux, so it never turns into a click or a selection there.
   let eat = false;
@@ -126,8 +125,7 @@ function addTerm(m) {
   });
   term.onResize(s => { if (!t.remote) post('/term/resize', {id: m.id, cols: s.cols, rows: s.rows, cid: CID}); });
   term.textarea.addEventListener('focus', () => claim(t, m.id));
-  for (const f of TERM_ADD) f(t, m);
-  if (!t.hide) tabAdded(key); else delete TABS[key];  // a hidden tab (the AI server's output) is not in the bar
+  tabAdded(key);
 }
 on('term', addTerm);
 on('out', m => terms[m.id]?.term.write(Uint8Array.from(atob(m.b64), c => c.charCodeAt(0))));

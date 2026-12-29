@@ -1,5 +1,5 @@
 // Tasks (kanban from /api/items) and Pages (/api/docs, /kb/doc): new, edit (raw markdown), agent, remove; 'work' events
-// redraw them. Agent tabs get a side panel with the tasks or notes of their repo or project (/api/side).
+// redraw them. Chat tabs get a side panel with the tasks or notes of their repo or project (/api/side).
 PATHS.tasks = 'M20 6L9 17l-5-5';
 PATHS.pages = 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5';
 PATHS.edit = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
@@ -111,7 +111,7 @@ $('#view').addEventListener('change', async e => {
 });
 addEventListener('beforeunload', e => { if (ed && ed.text !== ed.orig) e.preventDefault(); });
 
-// ---- side panel of an agent tab: the tasks (open, or of one status) or the pages of its repo or project, right of the terminal ----
+// ---- side panel of a chat tab: the tasks (open, or of one status) or the pages of its repo or project, right of the chat ----
 let side = {projects: {}, repos: {}, open: {}};
 // An agent tab's scope: its repo, its project in the project folder, else undefined (no panel).
 const sideScope = t => {
@@ -123,10 +123,10 @@ function sideBtns(t, id) {  // the tasks and notes switches at the right edge of
   const sc = sideScope(t); let b = t.el.querySelector('.sbtns');
   if (sc === undefined) { b?.remove(); return; }
   if (!b) { b = Object.assign(document.createElement('div'), {className: 'sbtns'}); t.el.append(b); }
-  b.innerHTML = ['tasks', 'notes', ...(t.m ? ['context'] : [])].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'context' ? chatCtxTitle(t) : (v === 'tasks' ? 'tasks' : 'pages') + ' of ' + esc(sc || 'the project')}">${v === 'context' ? chatCtxIcon(t) : ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');  // a chat's third: how full its context is (chat.js)
+  b.innerHTML = ['tasks', 'notes', 'context'].map(v => `<button data-side=${v} class="${side.open[id] === v ? 'on' : ''}" title="${v === 'context' ? chatCtxTitle(t) : (v === 'tasks' ? 'tasks' : 'pages') + ' of ' + esc(sc || 'the project')}">${v === 'context' ? chatCtxIcon(t) : ic(v === 'tasks' ? 'tasks' : 'pages')}</button>`).join('');  // a chat's third: how full its context is (chat.js)
 }
-const sideKey = k => k.startsWith('chat:') ? 'c' + k.slice(5) : k.slice(5);  // a tab's key in the panel state: a terminal's id, "c<id>" for a chat
-const sideTab = () => { const t = TABS[view]; return t?.agent && t.el && t.fit ? t : null; };  // the agent tab shown (terminal or chat)
+const sideKey = k => 'c' + k.slice(5);  // a chat's key in the panel state, "c<id>"
+const sideTab = () => { const t = TABS[view]; return t?.agent ? t : null; };  // the chat tab shown
 $('#terms').addEventListener('click', e => {
   const b = e.target.closest('[data-side]'); if (!b) return;
   const id = sideKey(view), v = side.open[id] === b.dataset.side ? '' : b.dataset.side;
@@ -139,12 +139,12 @@ async function sideRender() {
   if (!t) return;
   sideBtns(t, id);
   let p = t.el.querySelector('.side');
-  if (!v || repo === undefined) { if (p) { p.previousElementSibling.remove(); p.remove(); t.el.classList.remove('hasside'); t.fit.fit(); } return; }
+  if (!v || repo === undefined) { if (p) { p.previousElementSibling.remove(); p.remove(); t.el.classList.remove('hasside'); } return; }
   if (!p) {
     p = Object.assign(document.createElement('div'), {className: 'side'}); t.el.insertBefore(p, t.el.querySelector('.sbtns'));
     p.before(Object.assign(document.createElement('div'), {className: 'sidesize', title: 'drag to resize the panel; double-click: default width'}));
   }
-  t.el.classList.add('hasside'); t.fit.fit();
+  t.el.classList.add('hasside');
   if (v === 'context') { p.innerHTML = `<h3>${esc(repo || 'project')} · context</h3>` + chatCtxPanel(t); chatCtxLoad(t); return; }
   await loadWork();
   const sd = p.dataset.sideDoc && docs.find(d => d.path === p.dataset.sideDoc);
@@ -185,7 +185,7 @@ $('#terms').addEventListener('dblclick', e => { if (e.target.closest('.sidesize'
 TAB_SHOW.push(sideRender);
 const loadSide = () => getJSON('/api/side').then(d => { side = d; bar(); sideRender(); });
 loadSide();
-TERM_ADD.push(t => { if (t.agent && sideScope(t) === undefined) loadSide(); });  // a repo or project made after the page loaded
+CHAT_ADD.push(t => { if (sideScope(t) === undefined) loadSide(); });  // a repo or project made after the page loaded
 on('projects', loadSide);
 // Settings → Storage: the folder every project's tasks and pages live in (/api/store), saved machine-wide over [work] store.
 SETTINGS.push({id: 'store', label: 'Storage', icon: 'pages', order: 35, html: async () => {

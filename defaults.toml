@@ -2,7 +2,7 @@
 # Every project shares these settings.
 
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "links", "claude", "codex", "acp", "chat", "terminals", "vscode", "ai"]
+extensions = ["work", "repos", "github", "links", "claude", "codex", "acp", "chat", "terminals", "ai"]
 agent = "claude"  # default agent until one is picked in the page (Settings; saved in ~/.local/state/dashboard/state.json)
 
 [ui]
@@ -33,27 +33,9 @@ extra_path = ["~/.local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.cargo/bin",
 # permission_mode = ""  # what a new chat asks for: default, acceptEdits, plan (a chat's menu changes it); empty: Claude's own default
 # args = []  # extra arguments for every agent tab (each agent table takes this)
 
-[vscode]
-label = ""  # each project's editors carry the container label <this>-<project>; default "dashboard"
-volume = "dashboard-vscode"  # editor home: settings and extensions
-packages = []  # extra apt packages in the editor image (templates/vscode.Containerfile); a change builds it again
-ssh_agent = true  # forward the host's ssh agent (git push over ssh); macOS: Docker Desktop, or colima start --ssh-agent
-known_hosts = true  # ~/.ssh/known_hosts, read-only
-gitconfig = true  # ~/.gitconfig and ~/.config/git/, read-only
-gh_token = false  # GH_TOKEN from `gh auth token` (gh, git over https); only in the container's env, `docker inspect` shows it
-# Settings → VS Code saves its own copy of these (~/.local/state/dashboard/vscode.json), used over this table
-
-[vscode.editor]  # added to the editor's settings on each start when missing; keys already there stay
-"window.autoDetectColorScheme" = true  # follow the system light/dark mode like the dashboard
-"chat.disableAIFeatures" = true  # turns off Copilot and hides the chat panel
-"window.commandCenter" = false  # with it off the web build shows no title bar: the menu is the ☰ button
-"window.titleBarStyle" = "custom"
-"window.customTitleBarVisibility" = "auto"
-"workbench.layoutControl.enabled" = false
-
 [timing]  # tests set these low
 watch_every = 2  # seconds between looks at the code (restart on a change) and at the task and page folders
-status_every = 2  # seconds between checks of a quiet tab's agent status
+status_every = 2  # seconds between looks at a shell tab's command and folder
 
 [links]
 items = []  # {icon = "github.ico", name = "...", url = "...", note = "..."}; icons from ~/.config/dashboard/icons/ or vendor/icons/; links added in the page go to <store>/links.json

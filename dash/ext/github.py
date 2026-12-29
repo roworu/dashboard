@@ -14,7 +14,6 @@ from dash.core import (
     ago,
     cached,
     conf,
-    enabled,
     forget,
     inline,
     render_md,
@@ -202,8 +201,8 @@ def pr_search(q: str, mine: bool = False) -> dict:
 
 
 def buttons() -> dict:
-    """Which PR buttons to show: the agent and VS Code, if those extensions are on."""
-    return {"agent": bool(agent()), "code": enabled("vscode")}
+    """Which PR buttons to show: the agent, if an agent extension is on."""
+    return {"agent": bool(agent())}
 
 
 def pr_target(name: str) -> Target:

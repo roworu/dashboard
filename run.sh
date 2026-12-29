@@ -49,13 +49,6 @@ else
   warn "gh missing: no PR block"
 fi
 command -v git >/dev/null && ok "git" || warn "git missing: no repos block"
-engine=""
-for e in docker podman; do
-  command -v "$e" >/dev/null && "$e" info >/dev/null 2>&1 && { engine="$e"; break; }
-done
-if [ -n "$engine" ]; then ok "container engine: $engine"
-elif command -v docker >/dev/null || command -v podman >/dev/null; then warn "container engine not running: colima start (or podman machine start) for VS Code tabs"
-else warn "no docker or podman: no VS Code tabs"; fi
 ls "$fonts"/*.ttf >/dev/null 2>&1 && ok "fonts" || warn "terminal fonts missing: check your network and run again"
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/dashboard/config.toml"
 [ -f "$conf" ] && ok "config $conf" || warn "no $conf: defaults only"

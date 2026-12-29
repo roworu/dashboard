@@ -1,7 +1,7 @@
 # dashboard
 
 A local web dashboard for your projects (folders) on one page: coding agents as chats (Claude Code, Codex and any agent that speaks the Agent Client Protocol; no terminal) and shell tabs (tmux + xterm.js), a Tasks board (backlog, todo, doing, done), a
-Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, VS Code tabs in containers, and an AI agent setting (the agent for all AI actions, with each agent's state and command line: env vars, program, flags).
+Knowledge base page (a wiki of markdown pages linked with `[[page-name]]`, plus uploaded files), git repos, GitHub PRs (changed ones stand out), links, and an AI agent setting (the agent for all AI actions, with each agent's state and command line: env vars, program, flags).
 Python 3.11+ standard library only; xterm.js is vendored. Runs on macOS and Linux.
 
 ## Install and run
@@ -15,7 +15,7 @@ Optional: `ln -s "$PWD/run.sh" ~/.local/bin/dashboard` to run it from anywhere. 
 dashboard restarts itself on the new code.
 
 Needs python 3.11+ and tmux (shell tabs run in it, so they survive restarts). Optional: claude / codex / an ACP agent like opencode (agent chats), gh (PRs view), git
-(Repos view), docker or podman (VS Code tabs). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
+(Repos view). On first run `run.sh` downloads the terminal fonts (JetBrainsMono and
 Hack Nerd Font Mono) into `assets/fonts/` with curl.
 
 The server prints its URL, then one `tmux -L <socket> attach -t <tab>` line per shell tab (and one per new one), so they stay
@@ -35,7 +35,7 @@ panel with the tasks or knowledge base pages of its repo or project, or how full
 ring that fills as it does, and turns amber, then red, near the limit). Claude Code says what fills it as `/context` does (system prompt, tools,
 memory files such as CLAUDE.md with the files listed and their tokens, skills, messages), asked after every turn; Codex and ACP agents say the
 total only. It is kept with the chat. Settings has two panes, like macOS and KDE Plasma
-settings: the sections on the left (AI agent, Appearance with the theme: System, Light or Dark, Terminal, VS Code,
+settings: the sections on the left (AI agent, Appearance with the theme: System, Light or Dark, Terminal,
 Storage, Prompts, About with the dashboard version, Update, Restart and the keys), the picked one on the right, its rows in
 rounded groups. Page settings, and the picked section, are kept in the browser.
 
@@ -45,7 +45,7 @@ project's slug is its folder name (`-2`, `-3` when taken); paths of its tasks an
 with it (`myproject/tasks/...`, a path in its store folder). Each project's terminal tabs run on their own tmux socket, `dashboard-<slug>`, so
 closing one ends only its tabs. Ctrl+C or SIGTERM stops the server and keeps every terminal tab.
 
-`run.sh` checks python, tmux, the agents (claude, codex, opencode, ...), gh login, git, a running docker/podman, the fonts,
+`run.sh` checks python, tmux, the agents (claude, codex, opencode, ...), gh login, git, the fonts,
 the config and the port, then starts `dashboard.py`. `--check` only checks. The page restarts itself when
 the code or a config file changes, and terminal tabs survive restarts (tmux); chats continue on their next message.
 
@@ -152,20 +152,3 @@ e.g. `DISABLE_TELEMETRY=1 claude --model opus`. The dashboard adds its own flags
 picked under the chat's box goes after it (and wins); with none picked, the command's own `--model` stands. Providers are set in each
 agent's own settings, not here. Commands are machine-wide, in
 `~/.local/state/dashboard/ai.json`; a tab picks up a new one when it starts.
-
-
-## VS Code
-
-The VS Code button opens a folder in openvscode-server, in a docker or podman container per folder, shown in a tab. The
-image is built on first use from `templates/vscode.Containerfile`: openvscode-server with git, ssh, gh, uv, make and the
-`[vscode] packages`; a change to either builds it again. The editor's home (settings, extensions) is the named volume
-`[vscode] volume`. Commits use the host's `user.name`/`user.email` for that folder. As `[vscode]` allows, the container
-gets the host's ssh agent (`ssh_agent`; on macOS Docker Desktop, or `colima start --ssh-agent`; not podman machine),
-`~/.ssh/known_hosts` (`known_hosts`), `~/.gitconfig` and `~/.config/git/` read-only (`gitconfig`; path-based includes
-do not match inside, and host-only helpers or signing programs fail there) and, off by default, a `GH_TOKEN` from
-`gh auth token` (`gh_token`; gh and git over https to github.com). Each start adds missing keys to the editor's
-settings: follow the system light/dark mode, AI features off, no command center or layout buttons; keys already there
-stay. Each folder gets the same port on each start when it is free, so the browser keeps the editor's layout.
-Settings → VS Code changes the switches, the packages and the editor settings (`[vscode.editor]`) in the page; it
-saves them in `~/.local/state/dashboard/vscode.json` (for every project on this machine, like the image and the volume),
-over the config. Reset goes back to the config. New VS Code tabs use them.

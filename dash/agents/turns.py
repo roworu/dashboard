@@ -43,11 +43,6 @@ class PerTurn(Adapter):
 
     # ---- turns ----
 
-    @property
-    def busy(self) -> bool:
-        """True while a turn runs."""
-        return self._running
-
     def send(self, text: str) -> bool:
         if self._running:
             return False

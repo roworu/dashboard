@@ -56,10 +56,10 @@ class ViewsTest(PageTest):
         expect(tab(keys[0])).to_have_css("font-weight", "400")  # the selected tab is not bold
 
     def test_settings_and_missing_tools(self) -> None:
-        """Settings shows keys and version; views for tools that fail (fake gh, docker, podman) say why."""
+        """Settings shows keys and version; views for tools that fail (fake gh) say why."""
         p = self.page
         p.click("#bar a[data-v=settings]")
-        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "Storage", "Prompts", "Projects", "VS Code", "About"])
+        expect(p.locator(".setnav a")).to_have_text(["AI agent", "Appearance", "Terminal", "Storage", "Prompts", "Projects", "About"])
         expect(p.locator(".setnav a.on")).to_have_text("AI agent")
         p.click("[data-setpane=store]")
         p.fill("[data-store]", "notes")
@@ -79,7 +79,3 @@ class ViewsTest(PageTest):
         expect(p.locator("#view pre.err")).to_have_text(["{}"])  # the agent that lists MCP servers (Claude) answers "{}" in e2e
         p.click("#bar a[data-v=links]")
         expect(p.locator("#view")).to_contain_text("no links")
-        p.click("[data-proj=ws] [data-pmenu]")
-        p.locator("#menu button", has_text="New VS Code").click()
-        expect(p.locator("#msg.err")).to_contain_text("VS Code: no container engine")
-        expect(p.locator("#tabs a.tab[data-v^='code:']")).to_have_count(0)

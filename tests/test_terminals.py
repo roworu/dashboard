@@ -1,17 +1,14 @@
 import base64
-import json
 import os
-import re
 import signal
 import subprocess
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from dash import core
 from dash.ext import terminals as tm
-from tests import HOME, WS
+from tests import WS
 
 
 def term(tid: int = 1, **kw) -> tm.Term:
@@ -428,11 +425,11 @@ class Events(Base):
         self.assertEqual(tm.term_events(sent, exited, status, sizes), [])
         t.buf += b"new"
         t.size = (80, 24)
-        t.cmd = "less"
+        t.path = "~/x"
         msgs = dict(tm.term_events(sent, exited, status, sizes))
         self.assertEqual(base64.b64decode(msgs["out"]["b64"]), b"new")
         self.assertEqual(msgs["size"], {"id": 1, "cols": 80, "rows": 24})
-        self.assertEqual(msgs["status"]["cmd"], "less")
+        self.assertEqual(msgs["status"]["path"], "~/x")
         t.desc, t.born, t.active = "mine", 1.0, 2.0
         st = dict(tm.term_events(sent, exited, status, sizes))["status"]
         self.assertEqual((st["desc"], st["born"], st["active"]), ("mine", 1.0, 2.0))
@@ -458,7 +455,7 @@ class Events(Base):
             tm.term_events(
                 sent,
                 set(),
-                {1: (t.cmd, t.path, t.name, t.desc, t.born, t.active)},
+                {1: (t.path, t.name, t.desc, t.born, t.active)},
                 {},
             )
         )

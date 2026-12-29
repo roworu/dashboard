@@ -95,16 +95,13 @@ class Serve(unittest.TestCase):
 
 
 class TabNew(unittest.TestCase):
-    """tab_new tells which tab it started: a terminal's number or a chat's."""
+    """tab_new tells which chat it started."""
 
     def start(self, res: dict) -> str:
         with mock.patch.object(mcp, "server", return_value={"toast": {"title": "Started Claude: x", "body": "/w"}} | res) as srv:
             out = mcp.tab_new("root", "", "do it", "done", "")
         self.assertEqual(srv.call_args.args[0], "/agent")
         return out
-
-    def test_terminal(self) -> None:
-        self.assertIn("Started Claude: x (tab 4, /w)", self.start({"term": 4}))
 
     def test_chat(self) -> None:
         self.assertIn("Started Claude: x (chat 3, /w)", self.start({"chat": 3}))

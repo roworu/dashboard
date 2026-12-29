@@ -26,7 +26,7 @@ def commit(repo: Path, name: str, text: str = "x") -> None:
 
 
 class RepoTest(PageTest):
-    """Repos view on real git repos in the workspace (it lists the workspace folders): state, pull, VS Code button."""
+    """Repos view on real git repos in the workspace (it lists the workspace folders): state, pull."""
 
     def setUp(self) -> None:
         self.name = "e2e-repo-" + uuid.uuid4().hex[:6]
@@ -105,16 +105,9 @@ class RepoTest(PageTest):
         expect(row.locator(".badge.dim")).to_have_text("no upstream")
         expect(row.locator(".chip")).to_have_text("solo")
 
-    def test_code_button_no_engine(self) -> None:
-        self.show().locator("button[data-post='/code']").click()
-        expect(self.page.locator("#msg.err")).to_contain_text(
-            "VS Code: no container engine"
-        )
-        expect(self.page.locator("#tabs a.tab[data-v^='code:']")).to_have_count(0)
-
 
 class RemoteRepoTest(OwnPageTest):
-    """Repos under repos/ with the background fetch every second: fetch failed, a pull that fails; no agent or VS Code buttons."""
+    """Repos under repos/ with the background fetch every second: fetch failed, a pull that fails; no agent button."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -164,8 +157,8 @@ class RemoteRepoTest(OwnPageTest):
         expect(self.row("gone").locator(".dot")).to_have_class("dot bad")
         expect(self.page.locator("#view .vh")).to_contain_text("remotes checked")
         expect(
-            self.row("fresh").locator("button[data-post='/agent'], button[data-post='/code']")
-        ).to_have_count(0)  # no agent, no VS Code
+            self.row("fresh").locator("button[data-post='/agent']")
+        ).to_have_count(0)  # no agent
         row = self.row("split")
         expect(row.locator(".badge.bad")).to_have_text("↓ 1 behind", timeout=15000)
         expect(row.locator(".badge.warn", has_text="ahead")).to_have_text("↑ 1 ahead")

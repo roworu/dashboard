@@ -1,7 +1,7 @@
 """E2E harness: the real dashboard with one throwaway project (WS, slug "ws"), driven by Chromium (Playwright).
 
 One server and one browser for the whole run. The server gets a temp HOME, its own tmux socket prefix and fake
-claude / codex / gh / docker / podman on PATH, so nothing reaches the network or the user's tmux and agents.
+claude / codex / gh on PATH, so nothing reaches the network or the user's tmux and agents.
 Servers run from a copy of the code made at start, so edits during a run do not restart them (watch_self).
 Run: e2e/run.sh (the files in parallel; it makes .venv here with Playwright and Chromium), or after it:
 PLAYWRIGHT_BROWSERS_PATH=.venv/ms-playwright .venv/bin/python -m unittest discover -s e2e -t .
@@ -114,8 +114,7 @@ def write(path: Path, text: str, exe: bool = False) -> Path:
 
 write(BIN / "claude", FAKE_CLAUDE, exe=True)  # written once: a test's fake() set before the first server() stays
 write(BIN / "codex", (SRC / "tests" / "fake_codex.py").read_text(), exe=True)  # the second agent, installed
-for _n in ("gh", "docker", "podman"):
-    write(BIN / _n, FAKE_FAIL, exe=True)
+write(BIN / "gh", FAKE_FAIL, exe=True)
 for _n in ("zenity", "osascript"):  # never the real picker (macOS: osascript)
     write(BIN / _n, FAKE_PICK, exe=True)
 
@@ -131,7 +130,7 @@ class Server:
 
     def __init__(self) -> None:
         write(HOME / ".config" / "dashboard" / "config.toml", f'[agents]\nextra_path = []\n[terminals]\ntmux_socket = "{SOCKET}"\n' + TIMING)
-        write(WS / "README.md", "e2e project\n")  # not empty: VS Code checks the folder mount on a folder with files
+        write(WS / "README.md", "e2e project\n")
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.logfile = TMP / "server.log"

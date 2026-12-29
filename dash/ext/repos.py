@@ -13,7 +13,6 @@ from dash.core import (
     agent,
     ago,
     conf,
-    enabled,
     forget,
     join,
     run,
@@ -139,7 +138,7 @@ def repos_data() -> dict:
     with ThreadPoolExecutor() as ex:
         rows = list(ex.map(cached_row, rs, rs.values()))
     times = [f[0] for f in _fetched.values()]
-    return {"repos": rows, "agent": bool(agent()), "code": enabled("vscode"),
+    return {"repos": rows, "agent": bool(agent()),
             "fetch": {"on": _fetching["on"], "every": FETCH_EVERY // 60, "ago": ago(min(times)) if times else None}}
 
 

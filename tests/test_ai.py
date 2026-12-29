@@ -35,19 +35,6 @@ class Paths(unittest.TestCase):
         self.assertTrue(str(ai.SETTINGS_FILE).startswith(str(HOME)))
 
 
-class Installed(unittest.TestCase):
-    """installed() finds programs on PATH."""
-
-    def test_found(self) -> None:
-        self.assertTrue(ai.installed("sh"))
-
-    def test_missing(self) -> None:
-        self.assertFalse(ai.installed("no-such-program-xyz"))
-
-    def test_blank(self) -> None:
-        self.assertFalse(ai.installed("  "))
-
-
 class ClaudeAccount(unittest.TestCase):
     """claude_account() reads `claude auth status --json`."""
 
@@ -250,10 +237,9 @@ class McpSet(Base):
         ):
             d = ai.status({})
         self.assertEqual(d["mcp_off"], ["second"])
-        self.assertEqual({a["name"]: a["tools"] for a in d["agents"]}, {"claude": True, "codex": True, "second": True})
 
 
-NO = {"hidden": [], "tools": True, "dashboard": True}  # every agent gets the dashboard's servers, none off
+NO = {"hidden": [], "dashboard": True}  # every agent gets the dashboard's servers, none off
 
 
 class McpOwn(Base):

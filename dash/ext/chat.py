@@ -130,9 +130,9 @@ def save(c: Chat) -> None:
 # ---- the agent of a chat ----
 
 
-def term_env() -> dict[str, str]:
+def agent_env() -> dict[str, str]:
     """The environment of an agent's program: the server's, less the variables of a Claude Code it may run in."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDECODE")} | {"TERM": "xterm-256color", "COLORTERM": "truecolor"}
+    return {k: v for k, v in os.environ.items() if not k.startswith("CLAUDECODE")}
 
 
 def custom_cmd(agent: str, argv: list[str]) -> list[str]:
@@ -156,7 +156,7 @@ def context(c: Chat) -> Ctx:
     def custom(argv: list[str]) -> list[str]:
         return custom_cmd(c.agent, argv)
 
-    env = term_env() | {"DASHBOARD_TAB": c.session, "DASHBOARD_PARENT": c.parent}
+    env = agent_env() | {"DASHBOARD_TAB": c.session, "DASHBOARD_PARENT": c.parent}
     return Ctx(ag.name, c.project, c.cwd, c.session, c.parent, system, file, servers, env, custom, c.tr.mode, c.tr.session_id, c.model, c.effort)
 
 

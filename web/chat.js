@@ -234,8 +234,7 @@ function addChat(m) {
   el.innerHTML = `<div class=tcol><div class=cmsgs><p class="dim cempty">Nothing yet. A message goes to ${esc(AGENTS[m.agent]?.label || 'the agent')} in ${esc(m.cwd)}.</p><div class=cin></div></div><div class=cq></div><div class=cask></div>`
     + '<form class=cform><div class=cbox><textarea rows=1 placeholder="Message the agent" spellcheck=true></textarea><span class=cbtns>'
     + `<button type=button class=cstop data-chat-stop title="interrupt the agent; messages that wait go out after it"><i class=sq></i></button><button type=submit class="csend" title="Send (Enter; Shift+Enter: new line)">${cic('send')}</button></span></div><div class=cfoot></div></form></div>`;
-  // fit: what the side panel (work.js) asks of a terminal tab
-  const t = chats[m.id] = TABS[key] = {el, id: m.id, m, st: '', bell: false, items: {}, nodes: {}, open: new Set(), ov: 0, fit: {fit() {}}, title: m.title, name: m.title, agent: m.agent, cwd: m.cwd, project: m.project, session: m.session, parent: m.parent,
+  const t = chats[m.id] = TABS[key] = {el, id: m.id, m, st: '', bell: false, items: {}, nodes: {}, open: new Set(), ov: 0, title: m.title, name: m.title, agent: m.agent, cwd: m.cwd, project: m.project, session: m.session, parent: m.parent,
     state() { return this.m.st === 'ask' ? 'asks you' : this.bell ? 'finished' : this.m.st === 'busy' ? 'working' : 'idle'; },
     busy() { return this.m.st === 'busy'; },
     needs() { return this.m.st === 'ask' ? 'asks you' : this.bell ? 'finished' : ''; },
@@ -252,7 +251,7 @@ function addChat(m) {
     describe: d => post('/chat/describe', {id: m.id, desc: d}).then(handle),
     close: () => { if (!Object.keys(t.items).length || confirm('Close this chat? Its conversation is not kept.')) post('/chat/close', {id: m.id}).then(handle); },
     show() { t.bell = false; chatArrive(t); chatScroll(t, true); t.el.querySelector('textarea').focus(); chatModels(t); }};
-  for (const f of TERM_ADD) f(t, m);  // what extensions add to an agent's tab: the PR bar (github.js), the side panel's data (work.js)
+  for (const f of CHAT_ADD) f(t, m);  // what extensions add to a chat tab: the PR bar (github.js), the side panel's data (work.js)
   tabAdded(key);
   return t;
 }

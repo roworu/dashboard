@@ -48,7 +48,6 @@ from dash.core import (
 )
 from dash.ext.repos import repo_dir, repos, repos_dir
 from dash.ext.chat import CHATS
-from dash.ext.terminals import TERMS
 
 CONF = conf(__name__)
 TASKS = CONF.get("task_dir", "tasks")  # folders in the project's store folder
@@ -93,7 +92,7 @@ PROMPTS = {  # prompts/<name> files Settings → Prompts edits: what each is for
 _write_lock = threading.Lock()
 WATCH_EVERY = conf("timing").get("watch_every", 2)  # seconds between looks at the task and doc folders
 _files = {"sig": frozenset(), "n": 0}  # what the folders held at the last look; n counts the changes seen
-SIDE_VIEWS = ("tasks", "notes", "context")  # what the side panel of an agent tab shows (context: a chat's only)
+SIDE_VIEWS = ("tasks", "notes", "context")  # what the side panel of a chat tab shows
 
 
 def spaces(project: str | None = None) -> dict[str, tuple[str, str]]:
@@ -730,11 +729,11 @@ def side_info() -> dict:
 
 
 def side_set(tab: int | str, view: str) -> dict:
-    """Show a tab's side panel (tasks or notes), or hide it (""); closed tabs are dropped from state.json. A tab is a
-    terminal's id ("12") or a chat's ("c3")."""
-    key, live = str(tab), {str(i) for i in TERMS} | {f"c{i}" for i in CHATS}
+    """Show a chat tab's side panel (tasks, notes or context), or hide it (""); closed chats are dropped from state.json. A chat
+    is "c<id>"."""
+    key, live = str(tab), {f"c{i}" for i in CHATS}
     d = {k: v for k, v in setting("side", {}).items() if k in live and k != key}
-    if view in SIDE_VIEWS and key in live and (view != "context" or key.startswith("c")):
+    if view in SIDE_VIEWS and key in live:
         d[key] = view
     set_setting("side", d)
     return {}

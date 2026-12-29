@@ -20,10 +20,8 @@ without touching Python. Field lists marked "see" are long: the named function i
 |---|---|
 | `PROJECTS` | the known projects (projects.listing; the `projects` event replaces it) |
 | `VERSION` | the dashboard version |
-| `TIMING` | the `[timing]` config table |
 | `TOKEN` | for POST and `/events` |
 | `BUILD`, `WEB` | code and `web/` versions; `hello` compares them |
-| `EXT` | enabled extension names, in load order |
 | `HELP` | `[[what, mac keys, linux keys]]` |
 | `AGENTS`, `AGENT` | `{name: {label, icon, color}}`; the active agent `{name, label}` or `null` |
 
@@ -41,7 +39,7 @@ without touching Python. Field lists marked "see" are long: the named function i
 | `GET /projects` | `[{slug, name, path, short, open, exists}]` (projects.listing) |
 | `POST /projects/open` `{path}` or `{slug}` | add a folder or reopen a project: `{project}` |
 | `POST /projects/pick` | open the folder chosen in the system's folder picker: as `/projects/open`, `{}` if cancelled, `{nopicker: true}` if there is none |
-| `POST /projects/close`, `/projects/remove` `{slug}` | end its tabs and editors; hide it, or also drop it from the list |
+| `POST /projects/close`, `/projects/remove` `{slug}` | end its tabs; hide it, or also drop it from the list |
 
 ## POST results
 
@@ -49,7 +47,7 @@ Every POST answers a JSON object. `handle()` (web/page.js) acts on these keys; o
 
 - `toast: {kind: info|ok|warn|err, title, body}`: a notice
 - `reload: true`: redraw the view
-- `term: id` / `editor: id`: show that tab (once it exists)
+- `term: id`: show that tab (once it exists)
 - `items`, `docs`: reload tasks and pages; `open: path` opens one, `edit: true` in the editor (work.js)
 
 ## View data
@@ -60,17 +58,17 @@ answer may be `{error}`.
 | source | shape |
 |---|---|
 | `links.links` | `{items: [{icon, name, url, note, own?}], file}`; `own`: the index of a link added in the page, in `file` |
-| `ai.mcp` | `{at, checking, own: [{name, line, text}], agents: [{name, label, tools, hidden, dashboard?, servers?: [{name, st: ok/auth/bad, detail, where}]} or {…, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `own`: servers added for dashboard tabs (`text`: the command with a new line before each option, for Edit); `hidden`: added servers off in the agent's dashboard tabs; `tools`: it can get the dashboard's servers; `dashboard` (on or off) only for agents that can get the built-in server, which the CLIs do not list |
+| `ai.mcp` | `{at, checking, own: [{name, line, text}], agents: [{name, label, hidden, dashboard, servers?: [{name, st: ok/auth/bad, detail, where}]} or {…, error}]}`: the last lists (checked at `at`); `checking`: a new check runs, ask again; no `servers` yet: not checked; `own`: servers added for dashboard tabs (`text`: the command with a new line before each option, for Edit); `hidden`: added servers off in the agent's dashboard tabs; `dashboard`: the built-in server on or off, which the CLIs do not list |
 | `repos.repos` | `{repos: [row], agent, code, fetch: {on, every, ago}}`; row: see repos.repo_row (`name` = `<slug>/<folder>`, `project`, `folder`) |
 | `github.prs` | `{user, want, groups: [{key, label, prs, hidden: [{name, title}]} or {key, error}], agent, code}`, or `{gh_error}`; a PR: see github.pr_item |
 
-`agent` and `code` say whether to show the agent and VS Code buttons.
+`agent` says whether to show the agent button.
 
 ## Extension routes
 
 | route | answer |
 |---|---|
-| `GET /ai/status` | `{agent, agents: [{name, label, installed, how, login, account, tools, cmd, modes, icon, color}], mcp_off, account?}`: the agent in use, Claude, Codex and every installed ACP agent with its command line (and how it signs in), the Claude account (ai.status) |
+| `GET /ai/status` | `{agent, agents: [{name, label, installed, how, login, account, cmd, modes, icon, color}], mcp_off, account?}`: the agent in use, Claude, Codex and every installed ACP agent with its command line (and how it signs in), the Claude account (ai.status) |
 | `POST /ai/cmd` `{agent, cmd}` | an agent's command line for new tabs: env vars, program, flags |
 | `POST /ai/mcp` `{agent, on}` | dashboard tools on or off |
 | `POST /ai/mcp/add` `{name, cmd}`, `/ai/mcp/del` `{name}`, `/ai/mcp/use` `{agent, server, on}` | add (or replace) a server for dashboard tabs, remove it; an added server on or off in an agent's dashboard tabs |
@@ -88,9 +86,6 @@ answer may be `{error}`.
 | `POST /chat/model` `{id, model, effort}` | the user's pick (`""` = the agent's own): `model` must be an `id` of the list, an `effort` the model does not take is dropped. Claude takes it at once, the others with the next turn. Kept with the chat |
 | `POST /chat/mode` `{id, mode}`, `/chat/rename` `{id, name}`, `/chat/describe` `{id, desc}`, `/chat/close` `{id}` | the permission mode (`default`, `acceptEdits`, `plan`), a chat tab's name and note, end it |
 | `POST /term/input` `{id, data, cid}`, `/term/resize` `{id, cols, rows, cid}`, `/term/close`, `/term/rename` `{id, name}`, `/term/describe` `{id, desc}`, `/term/redraw` `{id}` | terminal tabs |
-| `POST /code` `{kind, name}`, `/code/stop` `{id}` | VS Code tabs: `{editor}`; `kind: root`, `name: <slug>` = the project's folder |
-| `GET /vscode/setup` | VS Code container setup: `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor, image}` (vscode.setup) |
-| `POST /vscode/setup` `{ssh_agent, known_hosts, gitconfig, gh_token, packages, editor}`, `/vscode/reset` | save it (machine-wide) or go back to `[vscode]` |
 | `GET /api/items` | every task (work.items_json) |
 | `GET /api/docs` | every page and file (work.docs_json) |
 | `GET /api/scopes` | `[scope]`: the projects and their repos (`<slug>`, `<slug>/<repo>`) |
@@ -116,7 +111,7 @@ answer may be `{error}`.
 | `notice` | `{kind, title, body}` | a toast for every page |
 | `projects` | `[project]` (as `GET /projects`) | on connect, and when a project is opened, closed or removed |
 | `term` | `{id, title, cwd, project, session}` | a shell tab appeared |
-| `status` | `{id, cmd, path, name, desc, born, active}` | a shell tab changed (its program, folder, name) |
+| `status` | `{id, path, name, desc, born, active}` | a shell tab changed (its folder, name) |
 | `size` | `{id, cols, rows}` | another page resized a terminal |
 | `out` | `{id, b64}` | terminal output (base64) |
 | `exit` | `{id, code}` | a terminal's process ended |
@@ -124,7 +119,6 @@ answer may be `{error}`.
 | `chat` | `{id, project, cwd, agent, title, session, parent, name, desc, st (idle, busy, ask), alive, born, active, model, pick: {model, effort}, ctx: {used, size, percent} or null, mode, modes, queue, items, all}` | a chat tab appeared or changed (`model`: what the agent says it runs on; `pick`: the user's choice, see `/chat/model`): `items` are those changed since the page last heard (the whole chat when `all`); see below |
 | `chat_closed` | `{id}` | a chat tab is gone |
 | `agent` | `{name}` | the active agent changed |
-| `editors` | `[editor]` (each with its `project`) | the VS Code tab list changed |
 | `work` | `{}` | task or page files changed on disk |
 
 ## Chat items

@@ -25,7 +25,7 @@ function prRow(p, d, mine = false) {
     + kv('merge', p.conflict ? badge('bad', '⚠ conflict') : badge('ok', 'clean'))
     + kv('size', `<span><b class=add>+${p.add}</b> <b class=del>−${p.del}</b> <span class=dim>· ${p.files} files</span></span>`)
     + kv('comments', `<span>${p.comments}</span>`)
-    + `</div><div class=acts>${agentBtn(d, 'pr', p.name, true)}${codeBtn(d, 'pr', p.name, true)}`
+    + `</div><div class=acts>${agentBtn(d, 'pr', p.name, true)}`
     + (mine ? btn('/prhide', {pr: p.name, hide: 1}, ic('x') + 'Hide', 'hide from this list') : '') + '</div></div>';
 }
 // What differs between the seen state a and the current b, in words; your own commits and comments do not count.
@@ -58,7 +58,6 @@ function prSeen(k) {  // a PR (or all with '*') as seen now
   for (const p of prLast?.groups?.find(g => g.key === 'mine')?.prs || []) if (k === '*' || p.name === k) seen[p.name] = p.seen;
   localStorage.setItem('prSeen', JSON.stringify(seen)); prMark(prLast); draw(); bar();
 }
-HEALTH.push(() => Object.entries(prChanged).map(([k, w]) => ({text: `PR ${k}: ${w.join(', ')}`, key: 'prs'})));
 VIEWS.push({id: 'prs', label: 'PRs', icon: 'prs', order: 20, src: 'github.prs', draw(d) {
   prLast = d; prMark(d); bar();
   const n = Object.keys(prChanged).length;
@@ -100,15 +99,14 @@ $('#view').addEventListener('click', e => {
   if (row && e.target.closest('a, button')) prSeen(row.dataset.pr);
 });
 
-// PR agent tabs (title pr-<owner/repo>-<n>): the PR's title, state, checks and description above the terminal.
-TERM_ADD.push(async (t, m) => {
+// PR chat tabs (title pr-<owner/repo>-<n>): the PR's title, state, checks and description above the chat.
+CHAT_ADD.push(async (t, m) => {
   const pr = /^pr-(.+)-(\d+)$/.exec(m.title); if (!pr) return;
   const name = pr[1] + '#' + pr[2];
   t.title = t.name = pr[1].split('/').pop() + ' #' + pr[2];
   const pb = Object.assign(document.createElement('details'), {className: 'prbar'});
   t.el.querySelector('.tcol').prepend(pb);
   pb.innerHTML = `<summary>${esc(name)} <span class=dim>loading…</span></summary>`;
-  pb.addEventListener('toggle', () => t.fit.fit());
   const d = await getJSON('/prinfo?pr=' + encodeURIComponent(name));
   if (d.error || !d.url) { pb.querySelector('.dim').textContent = d.error || 'no PR info'; return; }
   const c = d.checks, rv = REVIEW[d.review], st = PR_ST[d.state.toLowerCase()] || PR_ST.open;
@@ -118,5 +116,5 @@ TERM_ADD.push(async (t, m) => {
     + `<span class=dim>${GH}${esc(pr[1])} #${pr[2]} · ${esc(d.author)} · <code>${esc(d.head)}</code> → <code>${esc(d.base)}</code></span>`
     + `<a href="${esc(d.url)}" target=_blank>GitHub ${ic('ext')}</a><a href="${esc(d.url)}/files" target=_blank>Files</a><a href="${esc(d.url)}/checks" target=_blank>Checks</a></summary>`
     + `<div class=doc>${d.html || '<p class=dim>No description.</p>'}</div>`;
-  t.fit.fit(); bar();
+  bar();
 });

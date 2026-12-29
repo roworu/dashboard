@@ -36,11 +36,6 @@ _mcp_lock = threading.Lock()
 MCP_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # a server's name as agents take it
 
 
-def installed(cmd: str) -> bool:
-    """True if the program is on PATH (or its path is executable)."""
-    return bool(cmd.strip() and shutil.which(os.path.expanduser(cmd.strip())))
-
-
 def here(a) -> bool:
     """True if the agent's program is on this machine."""
     return bool(a.program and find(a.program))
@@ -137,7 +132,7 @@ def status(q: dict) -> dict:
     ag, cs = agent(), commands()
     d = {"agent": ag and ag.name,
          "agents": [{"name": a.name, "label": a.label, "installed": here(a), "icon": a.icon, "color": a.color, "how": a.how, "login": a.login,
-                     "account": a.name == "claude", "tools": True, "cmd": str(cs.get(a.name, "")), "modes": list(a.modes)}
+                     "account": a.name == "claude", "cmd": str(cs.get(a.name, "")), "modes": list(a.modes)}
                     for a in AGENTS.values() if a.recommended or here(a) or a is ag],
          "mcp_off": setting("mcp_off", [])}
     if "claude" in AGENTS:
@@ -291,7 +286,7 @@ def mcp_servers(fresh: bool = False) -> dict:
     off, res, hid = setting("mcp_off", []), last.get("agents", {}), mcp_hidden()
     return {"at": last.get("at", 0), "checking": _mcp["busy"], "own": [{"name": k, "line": mcp_line(e), "text": mcp_line(e, True)}
                                                                    for k, e in mcp_own().items()],
-            "agents": [{"name": a.name, "label": a.label, "hidden": hid.get(a.name, []), "tools": True}
+            "agents": [{"name": a.name, "label": a.label, "hidden": hid.get(a.name, [])}
                        | {"dashboard": a.name not in off}
                        | ({"error": r} if isinstance(r, str) else {"servers": r} if a.name in res else {})
                        for a in ags for r in [res.get(a.name)]]}

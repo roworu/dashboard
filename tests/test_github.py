@@ -317,12 +317,9 @@ class RowTest(unittest.TestCase):
         )
 
     def test_buttons(self) -> None:
-        self.assertEqual(github.buttons(), {"agent": True, "code": True})
-        with (
-            mock.patch.object(github, "agent", return_value=None),
-            mock.patch.object(github, "enabled", return_value=False),
-        ):
-            self.assertEqual(github.buttons(), {"agent": False, "code": False})
+        self.assertEqual(github.buttons(), {"agent": True})
+        with mock.patch.object(github, "agent", return_value=None):
+            self.assertEqual(github.buttons(), {"agent": False})
 
 
 class ListTest(unittest.TestCase):
@@ -366,7 +363,7 @@ class ListTest(unittest.TestCase):
             mock.patch.object(github, "USER", "ann"),
         ):
             d = github.prs_data()
-        self.assertEqual((d["user"], d["want"], d["agent"], d["code"]), ("ann", "", True, True))
+        self.assertEqual((d["user"], d["want"], d["agent"]), ("ann", "", True))
         author, mine, review = d["groups"]
         self.assertEqual((mine["key"], mine["label"], [p["name"] for p in mine["prs"]], mine["hidden"]),
                          ("mine", "Involving me", ["acme/app#7"], []))
@@ -453,13 +450,13 @@ class SearchTest(unittest.TestCase):
         self.assertIn("r=app", args)
         self.assertIn("n=7", args)
         self.assertEqual([p["name"] for p in out["prs"]], ["acme/app#7"])
-        self.assertEqual((out["agent"], out["code"]), (True, True))
+        self.assertEqual(out["agent"], True)
 
     def test_name(self) -> None:
         with mock.patch.object(github, "run", return_value=(0, self.one(None))):
             self.assertEqual(
                 github.pr_search("acme/app#9"),
-                {"prs": [], "agent": True, "code": True},
+                {"prs": [], "agent": True},
             )
 
     def test_repo_missing(self) -> None:

@@ -101,8 +101,6 @@ class ShellTest(unittest.TestCase):
 
     def test_consts(self) -> None:
         html = page.shell_html()
-        exts = json.loads(re.search(r"let EXT = (\[.*?\]);", html)[1])
-        self.assertEqual(exts, core.CFG["extensions"])
         help_rows = json.loads(re.search(r"let HELP = (\[.*?\]\]);", html)[1])
         self.assertIn(
             ["New line in an agent", "Shift + Enter", "Shift + Enter"], help_rows

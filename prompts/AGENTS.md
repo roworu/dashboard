@@ -1,6 +1,6 @@
 # $name project
 
-This folder is a project with a local dashboard (`dashboard`): a web page with agent and shell tabs (tmux), a Tasks board, a Knowledge base (a wiki of pages and files), repos, PRs and more. You may run in one of its tabs. Any model or harness may read this file, so it assumes no hooks or slash commands: do each step yourself.
+This folder is a project with a local dashboard (`dashboard`): a web page with agent chats and shell tabs (tmux), a Tasks board, a Knowledge base (a wiki of pages and files), repos, PRs and more. You may run in one of its tabs. Any model or harness may read this file, so it assumes no hooks or slash commands: do each step yourself.
 
 ## Scope
 
@@ -55,6 +55,6 @@ A wiki: one page per topic, always current. It holds what stays true and is not 
 - Config: `~/.config/dashboard/config.toml`, shared by every project. Every key, with comments: `$defaults`. The page reloads itself when a config file changes. Edit the config only when asked.
 - Tasks and pages live outside this folder, in the dashboard's store: `$home` (`tasks/`, `docs/`, and each repo's in `repos/<repo>/`). Nothing of the dashboard belongs in this folder.
 - The dashboard's code is in its own repository (`$code`), not here. Don't change it from this project.
-- Tabs run in tmux and survive restarts. Don't kill tmux sessions or the dashboard server.
+- Shell tabs run in tmux and survive restarts. Don't kill tmux sessions or the dashboard server.
 
 The dashboard gives this text to every agent tab it starts (Settings → Prompts edits it). A project's own facts (team, systems, links, where things are) go in its notes (Settings → Projects), added below.

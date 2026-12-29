@@ -75,7 +75,6 @@ def say(sid: str, text: str) -> None:
 
 
 def prompt(rid: int, sid: str, text: str) -> None:
-    n = [0]
     if text.startswith("slow"):
         time.sleep(1)
     if text == "die":

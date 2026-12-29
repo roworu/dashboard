@@ -866,48 +866,36 @@ class Side(Base):
         p = mock.patch.object(core, "STATE_FILE", self.root / "state.json")
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.dict(work.TERMS, {1: object(), 2: object()}, clear=True)
-        p.start()
-        self.addCleanup(p.stop)
-        p = mock.patch.dict(work.CHATS, {3: object()}, clear=True)
+        p = mock.patch.dict(work.CHATS, {1: object(), 2: object(), 3: object()}, clear=True)
         p.start()
         self.addCleanup(p.stop)
 
     def test_info(self) -> None:
         app = self.repo("app")
         self.assertEqual(work.side_info(), {"projects": {"": str(self.root)}, "repos": {"app": str(app)}, "open": {}})
-        core.set_setting("side", {"1": "notes"})
-        self.assertEqual(work.GET["/api/side"]({})["open"], {"1": "notes"})
+        core.set_setting("side", {"c1": "notes"})
+        self.assertEqual(work.GET["/api/side"]({})["open"], {"c1": "notes"})
 
     def test_set(self) -> None:
         P = work.POST["/side"]
-        self.assertEqual(P({"id": 1, "view": "tasks"}), {})
-        self.assertEqual(P({"id": "2", "view": "notes"}), {})
-        self.assertEqual(core.setting("side"), {"1": "tasks", "2": "notes"})
-        P({"id": 1, "view": "notes"})
-        self.assertEqual(core.setting("side"), {"1": "notes", "2": "notes"})
-        P({"id": 1})  # hidden
-        self.assertEqual(core.setting("side"), {"2": "notes"})
+        self.assertEqual(P({"id": "c1", "view": "tasks"}), {})
+        self.assertEqual(P({"id": "c2", "view": "context"}), {})
+        self.assertEqual(core.setting("side"), {"c1": "tasks", "c2": "context"})
+        P({"id": "c1", "view": "notes"})
+        self.assertEqual(core.setting("side"), {"c1": "notes", "c2": "context"})
+        P({"id": "c1"})  # hidden
+        self.assertEqual(core.setting("side"), {"c2": "context"})
 
-    def test_context_is_a_chats_view(self) -> None:
+    def test_only_a_chat_has_a_panel(self) -> None:
         P = work.POST["/side"]
-        P({"id": "c3", "view": "context"})
-        P({"id": 1, "view": "context"})  # a terminal has none
-        self.assertEqual(core.setting("side"), {"c3": "context"})
-
-    def test_a_chat_has_a_panel_too(self) -> None:
-        P = work.POST["/side"]
-        P({"id": 1, "view": "tasks"})
-        P({"id": "c3", "view": "notes"})
-        self.assertEqual(core.setting("side"), {"1": "tasks", "c3": "notes"})
+        P({"id": 1, "view": "tasks"})  # a terminal's id: no panel
         P({"id": "c9", "view": "notes"})  # not a chat
-        P({"id": "c3"})
-        self.assertEqual(core.setting("side"), {"1": "tasks"})
+        self.assertEqual(core.setting("side"), {})
 
     def test_set_drops_bad_and_closed(self) -> None:
-        core.set_setting("side", {"1": "tasks", "9": "tasks"})  # tab 9 was closed
-        work.side_set(1, "files")  # not a view: hides it
-        work.side_set(7, "tasks")  # not a tab
+        core.set_setting("side", {"c1": "tasks", "c9": "tasks"})  # chat 9 was closed
+        work.side_set("c1", "files")  # not a view: hides it
+        work.side_set("c7", "tasks")  # not a chat
         self.assertEqual(core.setting("side"), {})
         with self.assertRaises(KeyError):
             work.POST["/side"]({"view": "tasks"})

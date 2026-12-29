@@ -47,11 +47,6 @@ class MergeConfTest(unittest.TestCase):
             self.assertEqual(core.conf("foo"), {"k": 1})
             self.assertEqual(core.conf("nope"), {})
 
-    def test_enabled(self) -> None:
-        with mock.patch.dict(core.CFG, {"extensions": ["a"]}):
-            self.assertTrue(core.enabled("a"))
-            self.assertFalse(core.enabled("b"))
-
     def test_local_host(self) -> None:
         for h in ("127.0.0.1", "127.0.0.1:8765", "localhost:1", "[::1]", "[::1]:80"):
             self.assertTrue(core.local_host(h), h)

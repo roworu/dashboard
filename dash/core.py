@@ -215,11 +215,6 @@ def conf(module: str) -> dict:
     return CFG.get(module.rsplit(".", 1)[-1], {})
 
 
-def enabled(name: str) -> bool:
-    """True if the extension is listed in the config."""
-    return name in CFG.get("extensions", [])
-
-
 def local_host(h: str | None) -> bool:
     """True if the Host header names this machine; any port, so an ssh -L tunnel works. Blocks DNS rebinding."""
     return re.sub(r":\d+$", "", h or "") in LOCAL_HOSTS
@@ -776,7 +771,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def events(self) -> None:
-        """Server-sent events from the projects, the extensions (terminal output, editors) and notices, until the browser disconnects."""
+        """Server-sent events from the projects, the extensions (terminal output, chats) and notices, until the browser disconnects."""
         from dash import projects
 
         self.send_response(200)

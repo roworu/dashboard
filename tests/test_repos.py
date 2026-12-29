@@ -231,13 +231,9 @@ class RowTest(GitCase):
         self.assertEqual([r["name"] for r in d["repos"]], ["app", "solo"])
         self.assertEqual(d["fetch"], {"on": False, "every": repos.FETCH_EVERY // 60, "ago": None})
         self.assertTrue(d["agent"])
-        self.assertTrue(d["code"])
-        with (
-            mock.patch.object(repos, "agent", return_value=None),
-            mock.patch.object(repos, "enabled", return_value=False),
-        ):
+        with mock.patch.object(repos, "agent", return_value=None):
             d = repos.SOURCES["repos"].fn({})
-        self.assertEqual((d["agent"], d["code"]), (False, False))
+        self.assertFalse(d["agent"])
         repos._fetched[str(self.app)] = (time.time(), True, "")
         self.assertEqual(repos.repos_data()["fetch"]["ago"], "just now")
 

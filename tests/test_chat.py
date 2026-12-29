@@ -282,7 +282,8 @@ class Kept(Base):
         self.assertEqual((chat.CHATS, chat.file_of(c).exists()), ({}, False))
 
     def test_project_close_ends_its_chats(self) -> None:
-        a, b = self.start(), self.start()
+        self.start()
+        b = self.start()
         b.project = "other"
         chat.project_close("")
         self.assertEqual(list(chat.CHATS), [b.id])
@@ -416,7 +417,7 @@ class Context(Base):
 
     def test_env_has_no_claude_code_variables_of_a_parent(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CLAUDECODE_X": "2", "KEEP": "y"}):
-            e = chat.term_env()
+            e = chat.agent_env()
         self.assertEqual((e.get("CLAUDECODE"), e.get("CLAUDECODE_X"), e["KEEP"]), (None, None, "y"))
 
     def test_the_session_and_mode_of_the_chat_go_along(self) -> None:

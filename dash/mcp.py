@@ -89,8 +89,7 @@ def tab_new(kind: str, name: str, task: str, done_when: str, context: str = "") 
     message = core.prompt("handoff.md", task=task.strip(), done_when=done_when.strip(), context=context.strip() or "None.")
     res = server("/agent", {"kind": kind, "name": name, "extra": message, "parent": os.environ.get("DASHBOARD_TAB", "")})
     t = res.get("toast", {})
-    tab = f"chat {res['chat']}" if res.get("chat") is not None else f"tab {res.get('term')}"  # a chat or a terminal tab
-    return f"{t.get('title')} ({tab}, {t.get('body')}). It calls report_back when done: its report arrives here as a message."
+    return f"{t.get('title')} (chat {res['chat']}, {t.get('body')}). It calls report_back when done: its report arrives here as a message."
 
 
 def report_back(message: str) -> str:

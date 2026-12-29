@@ -1,8 +1,8 @@
-"""Projects: the folders the dashboard shows, each with its tabs, tasks, pages, repos and editors.
+"""Projects: the folders the dashboard shows, each with its tabs, tasks, pages, and repos.
 
 The list is ~/.config/dashboard/projects.json: {"projects": [{"path", "slug", "open"}]}. The open ones are
-core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (attach its tabs, find its
-editors); closing one runs project_close(slug), which ends its tabs and editors; removing one also drops it
+core.PROJECTS (slug -> folder). Opening one runs the extensions' project_open(slug) (attach its tabs); closing one
+runs project_close(slug), which ends its tabs; removing one also drops it
 from the list. The slug is fixed when a folder is added, so its tmux socket and store folder stay the same."""
 
 import json
@@ -94,7 +94,7 @@ def open_project(q: dict) -> dict:
 
 
 def close_project(q: dict, keep: bool = True) -> dict:
-    """End a project's tabs and editors and hide it; keep=False also drops it from the list."""
+    """End a project's tabs and hide it; keep=False also drops it from the list."""
     slug = str(q.get("slug", ""))
     ps = load()
     if not any(p["slug"] == slug for p in ps):
@@ -105,7 +105,7 @@ def close_project(q: dict, keep: bool = True) -> dict:
         core.HOMES.pop(slug, None)
     save([p | {"open": False} if p["slug"] == slug else p for p in ps if keep or p["slug"] != slug])
     changed()
-    return core.toast("ok", f"{'Closed' if keep else 'Removed'} {slug}", "Its tabs and editors are stopped.")
+    return core.toast("ok", f"{'Closed' if keep else 'Removed'} {slug}", "Its tabs are stopped.")
 
 
 def start(folder: str = "") -> None:

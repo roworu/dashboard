@@ -2,7 +2,7 @@
    in a soft bubble, a reply's calls as quiet lines of muted words, what waits on you in a hairline box under an orange dot, and one rounded
    input box with its round Send, the model and what it asks under it as plain words. The dashboard's colors (page.css) are the ones used. */
 .chat{--bub:var(--dimbg);--cin:var(--surface);--edge:var(--border);--col:720px;--bar:760px;
-  display:flex;gap:6px;height:calc(100vh - var(--top,44px));padding:0 6px 0 0;background:var(--surface);box-sizing:border-box}  /* like .term: the side panel (work.js) sits beside .tcol */
+  display:flex;gap:6px;height:calc(100vh - var(--top,44px));padding:0 6px 0 0;background:var(--surface);box-sizing:border-box}  /* the side panel (work.js) sits beside .tcol */
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .chat{--cin:#26262a}}
 :root[data-theme=dark] .chat{--cin:#26262a}
 .chat[hidden]{display:none}

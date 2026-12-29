@@ -7,7 +7,7 @@ Python (server):
   SOURCES                   {key: core.Source}: data for page views at /data?src=<extension>.<key>;
                             Source.fn(options) returns it (shapes in web/API.md); options["fresh"] asks to skip caches
   GET / POST                {path: fn(dict) -> JSON value}; POST needs the page token (checked by core)
-  TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent and VS Code tabs open
+  TARGETS                   {kind: fn(name) -> core.Target}: folders/prompts that agent tabs open
   AGENT / AGENT_LIST        core.Agent (or a list of them): a coding agent for chat tabs (claude, codex, ACP agents); buttons use core.agent()
   agent_system(project) -> str  the system prompt of a project's agent chats (work); agent_rules(project) -> Path: the same, as a file
   agent_cmd(agent, cmd) -> cmd  change the command line of an agent's program (ai: its command line from Settings)

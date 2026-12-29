@@ -47,7 +47,6 @@ class Term:
     size: tuple[int, int] = (0, 0)  # cols, rows last set by a page; all pages draw at this size
     owner: str = ""  # page in use (last resize); only its automatic terminal replies reach the PTY
     mouse: bool = False  # the last input was the mouse: a tmux selection may hold the pane in copy mode
-    cmd: str = ""  # tmux pane_current_command (zsh, less, ...)
     name: str = ""  # name the user gave the tab; "" = automatic
     project: str = ""  # the project it belongs to (core.PROJECTS key)
     path: str = ""  # tmux pane_current_path, ~ for home
@@ -59,7 +58,7 @@ class Term:
 
 
 TERMS: dict[int, Term] = {}
-STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between looks at a quiet tab's command and folder
+STATUS_EVERY = conf("timing").get("status_every", 2)  # seconds between looks at a quiet tab's folder
 _state = {"seq": 0}
 
 
@@ -275,22 +274,22 @@ def term_close(tid: int) -> dict:
 
 
 def refresh_loop() -> None:
-    """Keep each tmux tab's command and folder current: look soon after output, else every STATUS_EVERY."""
+    """Keep each tmux tab's folder current: look soon after output, else every STATUS_EVERY."""
     home = str(Path.home())
     while True:
         now = time.time()
         due = [t for t in list(TERMS.values()) if t.code is None and (t.last_out > t.checked or now - t.checked > STATUS_EVERY)]
         panes = {}
         for project in {t.project for t in due}:
-            for line in tmux(project, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_command}\t#{pane_current_path}")[1].splitlines():
-                name, cmd, path = (line.split("\t") + ["", ""])[:3]
-                panes[(project, name)] = (cmd, "~" + path[len(home):] if path.startswith(home) else path)
+            for line in tmux(project, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_path}")[1].splitlines():
+                name, path = (line.split("\t") + [""])[:2]
+                panes[(project, name)] = "~" + path[len(home):] if path.startswith(home) else path
         for t in due:
             t.checked = time.time()
-            cmd, path = panes.get((t.project, t.session), (t.cmd, t.path))
-            if (cmd, path) != (t.cmd, t.path):
+            path = panes.get((t.project, t.session), t.path)
+            if path != t.path:
                 with COND:
-                    t.cmd, t.path = cmd, path
+                    t.path = path
                     bump()
         time.sleep(0.25)
 
@@ -304,9 +303,9 @@ def term_events(
         if t.id not in sent:
             msgs.append(("term", {"id": t.id, "title": t.title, "cwd": str(t.cwd), "project": t.project, "session": t.session}))
             sent[t.id] = t.start + len(t.buf)  # no replay: the page asks for a redraw
-        now = (t.cmd, t.path, t.name, t.desc, t.born, t.active)
+        now = (t.path, t.name, t.desc, t.born, t.active)
         if status.get(t.id) != now:
-            msgs.append(("status", {"id": t.id, "cmd": t.cmd, "path": t.path, "name": t.name,
+            msgs.append(("status", {"id": t.id, "path": t.path, "name": t.name,
                                     "desc": t.desc, "born": t.born, "active": t.active}))
             status[t.id] = now
         if t.size[0] and sizes.get(t.id) != t.size:
