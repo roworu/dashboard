@@ -212,7 +212,7 @@ function chatBg(t) {  // a chip while the agent has tasks running in the backgro
   const bg = t.m.bg || [];
   if (!bg.length) { t.bgOpen = false; return ''; }
   return `<button type=button class="cbgb${t.bgOpen ? ' on' : ''}" data-chat-bg title="tasks the agent runs in the background"><i class=spin></i>${bg.length} running</button>`
-    + (t.bgOpen ? `<div class=cbg>${bg.map(x => `<div class=cbgr><span class=cbgt>${esc(x.text || x.id)}</span><span class=dim>${esc(x.kind.replace(/^local_/, ''))}</span></div>`).join('')}</div>` : '');
+    + (t.bgOpen ? `<div class=cbg>${bg.map(x => `<div class=cbgr><span class=cbgt>${esc(x.text || x.id)}</span><span class=dim>${esc(x.kind.replace(/^local_/, ''))}</span>${x.cmd ? `<code class=cbgc>${esc(x.cmd)}</code>` : ''}</div>`).join('')}</div>` : '');
 }
 function chatFoot(t) {  // under the box, as Void has them: how it stands, then the model, the effort and what it asks first, as quiet words
   const m = t.m, modes = (m.modes || []).length ? m.modes.concat(m.mode && !m.modes.includes(m.mode) ? [m.mode] : []) : [];  // an agent without modes has no menu

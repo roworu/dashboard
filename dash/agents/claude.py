@@ -176,6 +176,8 @@ class Translator:
             self.tr.init(m.get("session_id", ""), m.get("model", ""), m.get("permissionMode", ""))
         elif m.get("subtype") == "background_tasks_changed":
             self.tr.set_bg(m.get("tasks") or [])
+        elif m.get("subtype") == "task_started":
+            self.tr.bg_command(m.get("task_id", ""), m.get("tool_use_id", ""))
         elif m.get("subtype") == "compact_boundary":
             self.tr.note("The conversation was compacted to make room.")
 

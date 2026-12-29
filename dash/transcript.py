@@ -43,7 +43,7 @@ class Transcript:
         self.mode = ""  # permission mode
         self.context: dict | None = None  # how full the agent's context window is, and what fills it (set_context)
         self.stopping = False  # the user stopped this turn
-        self.bg: list[dict] = []  # tasks the agent runs in the background now [{id, text, kind, start}]: not kept, they end with its process
+        self.bg: list[dict] = []  # tasks the agent runs in the background now [{id, text, kind, start, cmd}]: not kept, they end with its process
         self._tools: dict[str, int] = {}  # tool call id -> item index
         self._live: dict[str, int] = {}  # "text" / "thinking" -> index of the item streaming now
 
@@ -191,8 +191,17 @@ class Transcript:
 
     def set_bg(self, tasks: list[dict]) -> None:
         """The agent's background tasks as they are now (each report is the whole list)."""
-        self.bg = [{"id": str(t.get("task_id", "")), "text": str(t.get("description") or ""), "kind": str(t.get("task_type") or ""), "start": t.get("start_time")}
-                   for t in tasks if isinstance(t, dict)]
+        cmd = {x["id"]: x["cmd"] for x in self.bg if x.get("cmd")}
+        self.bg = [{"id": str(t.get("task_id", "")), "text": str(t.get("description") or ""), "kind": str(t.get("task_type") or ""), "start": t.get("start_time"),
+                    "cmd": cmd.get(str(t.get("task_id", "")), "")} for t in tasks if isinstance(t, dict)]
+
+    def bg_command(self, task: str, tid: str) -> None:
+        """A background task started by the tool call tid: show that call's command with the task."""
+        i = self._tools.get(tid)
+        cmd = (self.items[i].get("input") or {}).get("command") if i is not None else None
+        for x in self.bg:
+            if x["id"] == task and isinstance(cmd, str):
+                x["cmd"] = cmd
 
     def end_turn(self, error: str = "") -> None:
         """The agent's turn is over: what still streams, runs or waits ends; error says how a failed turn did."""
