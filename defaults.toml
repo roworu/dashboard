@@ -34,7 +34,7 @@ extra_path = ["~/.local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.cargo/bin",
 # args = []  # extra arguments for every agent tab (each agent table takes this)
 
 [chat]
-worktrees = false  # a repo agent tab started without a choice (MCP tab_new) works in its own git worktree (branch agent/<tab id>), removed with the tab if clean
+worktrees = false  # a repo agent tab started without a choice (MCP tab_new) works in its own git worktree (branch agent/<hex>, renamed from the first message), moved to .archived when the tab closes
 
 [timing]  # tests set these low
 watch_every = 2  # seconds between looks at the code (restart on a change) and at the task and page folders

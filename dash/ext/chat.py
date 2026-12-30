@@ -10,6 +10,8 @@ when it ends; Stop interrupts the turn. Agent tabs are started here too (POST /a
 
 import json
 import os
+import re
+import secrets
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,7 +23,7 @@ from dash.core import AGENTS, COND, PROJECTS, STATE_DIR, agent, bump, conf, hook
 from dash.transcript import Transcript
 
 CONF = conf(__name__)
-TREES = STATE_DIR / "worktrees"  # <project>/<repo>-<id>: the git worktree of a repo chat ([chat] worktrees)
+TREES = STATE_DIR / "worktrees"  # <project>/<repo>-<hex>: the git worktree of a repo chat; a closed chat's moves to <project>/.archived
 DIR = STATE_DIR / "chats"  # <project>/<id>.json: a chat's tab and its items (mode 600: the conversation)
 PREFIX = "chat-"  # a chat's session name: what DASHBOARD_TAB and a child's parent say
 CHATS: dict[int, "Chat"] = {}
@@ -259,6 +261,8 @@ def send(c: Chat, text: str) -> dict:
             return {}
         with COND:
             c.tr.user(text)
+        if c.tree and sum(i["k"] == "user" for i in c.tr.items) == 1:
+            name_branch(c, text)
         if not deliver(c, text) and c.tr.turn:
             fail(c, "The message was not delivered: the agent is not running.")
         changed(c)
@@ -418,20 +422,31 @@ def close(c: Chat) -> dict:
     return {}
 
 
-def make_tree(repo: Path, project: str, i: int) -> Path:
-    """A new worktree of `repo` on the branch agent/<i>, from its HEAD; ValueError if git fails."""
-    path = TREES / project / f"{repo.name}-{i}"
-    code, out = run(["git", "worktree", "add", "-b", f"agent/{i}", str(path)], repo)
+def make_tree(repo: Path, project: str) -> Path:
+    """A new worktree of `repo` on the branch agent/<hex> (renamed from the first message, name_branch), from its HEAD; ValueError if git fails."""
+    h = secrets.token_hex(2)
+    path = TREES / project / f"{repo.name}-{h}"
+    code, out = run(["git", "worktree", "add", "-b", f"agent/{h}", str(path)], repo)
     if code:
         raise ValueError(f"no worktree: {out.strip()[-300:]}")
     return path
 
 
+def name_branch(c: Chat, text: str) -> None:
+    """Rename the worktree's branch agent/<hex> after the first words of the chat's first message: <words>-<hex>. Another name stays."""
+    code, cur = run(["git", "branch", "--show-current"], c.cwd)
+    words = re.findall(r"[a-z0-9]+", text.lower())[:5]
+    if code == 0 and cur.startswith("agent/") and words:
+        run(["git", "branch", "-m", cur, f"{'-'.join(words)[:40].strip('-')}-{cur[6:]}"], c.cwd)  # fails if the name is taken: the old one stays
+
+
 def drop_tree(c: Chat) -> None:
-    """Remove the chat's worktree and its branch; git refuses when there are changes or unmerged commits, and then both stay."""
-    repo = Path(c.tree)
-    if run(["git", "worktree", "remove", str(c.cwd)], repo)[0] == 0:
-        run(["git", "branch", "-d", f"agent/{c.id}"], repo)
+    """Archive the chat's worktree (and keep its branch): move it to <project>/.archived, so nothing is lost."""
+    dest = TREES / c.project / ".archived" / c.cwd.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest = dest.with_name(f"{dest.name}-{int(time.time())}")
+    run(["git", "worktree", "move", str(c.cwd), str(dest)], Path(c.tree))
 
 
 def rename(c: Chat, name: str) -> dict:
@@ -479,13 +494,13 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     title = ag.name if kind == "root" else t.name or t.title
     cwd = t.cwd or PROJECTS[project]
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
-    i, tree = new_id(), ""
+    tree = ""
     if kind == "repo" and (CONF.get("worktrees", False) if worktree is None else worktree):
         try:
-            tree, cwd = str(cwd), make_tree(cwd, project, i)
+            tree, cwd = str(cwd), make_tree(cwd, project)
         except ValueError as e:
             return toast("err", str(e))
-    c = Chat(i, project, cwd, ag.name, title, parent=parent, born=int(time.time()), tree=tree)
+    c = Chat(new_id(), project, cwd, ag.name, title, parent=parent, born=int(time.time()), tree=tree)
     with COND:
         CHATS[c.id] = c
         bump()
