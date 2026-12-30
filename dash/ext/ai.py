@@ -134,7 +134,7 @@ def status(q: dict) -> dict:
          "agents": [{"name": a.name, "label": a.label, "installed": here(a), "icon": a.icon, "color": a.color, "how": a.how, "login": a.login,
                      "account": a.name == "claude", "cmd": str(cs.get(a.name, "")), "modes": list(a.modes)}
                     for a in AGENTS.values() if a.recommended or here(a) or a is ag],
-         "mcp_off": setting("mcp_off", [])}
+         "mcp_off": setting("mcp_off", []), "remote_control": bool(setting("remote_control", False))}
     if "claude" in AGENTS:
         on, ls = saved().get("login", ""), logins()
         with ThreadPoolExecutor(len(ls)) as ex:
@@ -169,6 +169,12 @@ def mcp_set(name: str, on: bool) -> dict:
     set_setting("mcp_off", off)
     forget("ai.mcp")
     return toast("info", f"Dashboard tools {'on' if on else 'off'} for {AGENTS[name].label}", "New tabs get it; open tabs keep what they have.")
+
+
+def remote_set(on: bool) -> dict:
+    """Share new Claude chats with the Claude mobile app and claude.ai/code (Remote Control)."""
+    set_setting("remote_control", on)
+    return toast("info", f"Mobile sharing {'on' if on else 'off'}", "New Claude tabs get it; open tabs keep what they have.")
 
 
 def mcp_own() -> dict:
@@ -297,6 +303,7 @@ SOURCES = {
 }
 GET = {"/ai/status": status}
 POST = {"/ai/cmd": save_cmd, "/ai/login/add": login_add, "/ai/login/use": login_use, "/ai/login/del": login_del,
+        "/ai/remote": lambda q: remote_set(bool(q.get("on"))),
         "/ai/mcp": lambda q: mcp_set(str(q.get("agent", "")), bool(q.get("on"))),
         "/ai/mcp/add": mcp_add, "/ai/mcp/del": lambda q: mcp_del(str(q.get("name", ""))),
         "/ai/mcp/use": lambda q: mcp_use(str(q.get("agent", "")), str(q.get("server", "")), bool(q.get("on")))}

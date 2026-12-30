@@ -85,6 +85,8 @@ const provPane = (a, d) => {
     : a.login ? `<p class=dim>Signed in with ${esc(a.how || 'its own login')}: run <code>${esc(a.login)}</code> once in a shell tab; it keeps the login.</p>` : '')
     + `<form data-form=cmd data-aicmd="${esc(a.name)}" class=group>` + setRow('Dashboard tools', `new ${esc(a.label)} tabs get the dashboard's MCP server: tasks and pages`,
       `<input type=checkbox data-aimcp="${esc(a.name)}"${d.mcp_off.includes(a.name) ? '' : ' checked'}>`)
+    + (a.name === 'claude' ? setRow('Share with mobile', 'new Claude tabs show in the Claude app and at claude.ai/code (Remote Control)',
+      `<input type=checkbox data-airemote${d.remote_control ? ' checked' : ''}>`) : '')
     + setRow('Command', `env vars, the program and its flags for new tabs; models and providers are set in ${esc(a.label)}'s own settings`,
       `<input name=cmd value="${esc(a.cmd)}" placeholder="${esc(AI_EG[a.name] || a.name)}">`)
     + '<div class="srow end"><span class=cact><button class=primary>Save</button></span></div></form>';
@@ -117,3 +119,5 @@ $('#view').addEventListener('submit', e => { const f = e.target.closest('form[da
 $('#view').addEventListener('click', e => { const x = e.target.closest('[data-ailogindel]'); if (x) aiAct('/ai/login/del', {id: x.dataset.ailogindel}); });
 $('#view').addEventListener('submit', e => { const f = e.target.closest('form[data-form=ailoginadd]'); if (f) { e.preventDefault(); P.pane = ''; aiAct('/ai/login/add', {name: f.elements.name.value, dir: f.elements.dir.value}); } });
 $('#view').addEventListener('change', e => { if (e.target.matches('[data-aimcp]')) aiAct('/ai/mcp', {agent: e.target.dataset.aimcp, on: e.target.checked}); });
+
+$('#view').addEventListener('change', e => { if (e.target.matches('[data-airemote]')) aiAct('/ai/remote', {on: e.target.checked}); });

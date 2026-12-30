@@ -348,6 +348,8 @@ class ClaudeAdapter(Adapter):
         sess = Session(self.argv(), self.ctx.cwd, self.ctx.env, on_msg, on_exit)
         sess.start()
         self.sess = sess
+        if core.setting("remote_control", False):  # headless Claude ignores remoteControlAtStartup: ask for it
+            sess.control("remote_control", enabled=True)
 
     def send(self, text: str) -> bool:
         for _ in range(2):  # a process that ended since the last message: start another
