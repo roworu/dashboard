@@ -120,9 +120,11 @@ Each project has a Flow tab (the Flow button in its header): one chart of its ag
 `<store>/<project>/flow.json`. Flows are nodes joined by edges: a trigger (Run, a task moving into a column, or a time of
 day), prompts (text added to the message of the agent they join), agent steps (a role: agent, model, effort, permission mode,
 folder, prompt and MCP servers; each runs as a chat you can open), gates (the run waits for Allow or Deny) and actions (new
-task, move a task, new page, toast). A step may use `{{trigger.task.title}}`, `{{prev.text}}` or `{{<node id>.text}}`. A node runs when
-every node before it ended well. Widgets on the same chart edit the main prompt, the project's notes, the default agent and its
-command, the MCP servers, and the storage; they use the same routes as Settings. The last 30 runs are kept in
+task, move a task, new page, toast). A step may use `{{trigger.task.title}}`, `{{prev.text}}` or `{{<node id>.text}}`. Logic and data work as in n8n: an If takes its true or false output by comparisons, a Switch takes the output of the first case that fits (or else), a Set makes an object of named fields; a branch not taken is dimmed and a node where branches meet runs once. Any text field takes `{{ expression }}` (`trigger.json.n`, `prev.json.title`, `lower(x)`, `re_find(...)`): the `{}` button lists the data the field can read, from the run shown. Select a node after a run to see its Input and Output. A node runs when
+an edge into it carries data. Widgets on the same chart (cards: the Widgets button shows, hides and tidies them, two columns left of the nodes) change what Settings and the
+project's views change, through the same routes: the prompts (a picker over `AGENTS.md`, `task.md` and the others), the project's notes, the default
+agent and its command, the MCP servers, the storage, the agent tab, terminal and appearance options of this browser, the project's tasks, pages,
+agent chats (open, close, new), links, and the project's folders and actions. The last 30 runs are kept in
 `~/.local/state/dashboard/flows/`.
 
 ## Links

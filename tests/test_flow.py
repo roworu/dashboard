@@ -7,6 +7,7 @@ from unittest import mock
 from tests import WS  # noqa: F401 (harness first)
 from tests.test_chat import Base, until
 
+from dash import expr
 from dash.ext import chat, flow, work
 
 
@@ -51,6 +52,33 @@ class Clean(unittest.TestCase):
         self.assertEqual(flow.render("{{trigger.task.title}}: {{ prev.text }} {{nope.x}}|", v), "Fix it: ok |")
 
 
+class Expr(unittest.TestCase):
+    DATA = {"trigger": {"task": {"title": "Fix"}, "json": {"n": 3}}, "prev": {"text": 'ok ```json\n{"a": [1, 2]}\n``` end', "json": {"k": "v"}}, "n-1": {"text": "dash"}}
+
+    def render(self, src: str):
+        return expr.render(src, self.DATA)
+
+    def test_values_and_text(self) -> None:
+        self.assertEqual(self.render("{{trigger.task.title}}!"), "Fix!")
+        self.assertEqual(self.render("{{ prev.json }}"), {"k": "v"})  # one {{ }} keeps the data
+        self.assertEqual(self.render("{{ json(prev.text).a[1] }}"), 2)
+        self.assertEqual(self.render("{{ trigger.json.n > 2 }}"), True)
+        self.assertEqual(self.render("{{n-1.text}}"), "dash")
+        self.assertEqual(self.render("{{ lower(prev.json.k) + '1' }}"), "v1")
+        self.assertEqual(self.render("{{ default(nope, 'z') }}"), "z")
+        self.assertEqual(self.render("{{ re_find('PR-42 x', 'PR-(\\\\d+)', 1) }}"), "42")
+
+    def test_what_is_missing_is_empty(self) -> None:
+        self.assertEqual(self.render("[{{ nope.x.y }}]"), "[]")
+        self.assertEqual(self.render("{{ prev.json.zzz[3] }}"), None)
+
+    def test_nothing_unsafe_runs(self) -> None:
+        for bad in ("().__class__", "open('x')", "'a' * 9", "'x'.format()", "__import__('os')", "[x for x in prev]", "2 ** 9", "lambda: 1"):
+            errs: list[str] = []
+            self.assertIn(expr.render("{{ " + bad + " }}", self.DATA, errs), (None, ""), bad)
+            self.assertEqual(len(errs), 1, bad)
+
+
 class Runs(Base):
     def setUp(self) -> None:
         super().setUp()
@@ -82,6 +110,75 @@ class Runs(Base):
         self.assertTrue(flow.runs_file("").is_file())
         chat.close(c)
         self.assertFalse(chat.role_file(c).exists())
+
+    def steps(self, run: dict) -> dict:
+        return {k: s["state"] for k, s in run["steps"].items()}
+
+    def test_if_takes_one_branch_and_the_branches_meet(self) -> None:
+        for value, took, other in (("5", "yes", "no"), ("1", "no", "yes")):
+            flow.RUNS.clear()
+            self.keep(doc([node("t", "trigger", data=json.dumps({"n": value})), node("i", "if", rules=[{"left": "{{ trigger.json.n }}", "op": "gt", "right": "3"}]),
+                           node("yes", "action", kind="notify", title="big"), node("no", "action", kind="notify", title="small"), node("end", "action", kind="notify", title="{{prev.text}}")],
+                          [["t", "i", ""], ["i", "yes", "", "true"], ["i", "no", "", "false"], ["yes", "end", ""], ["no", "end", ""]]))
+            flow.start_run("", "f1")
+            run = self.finish()
+            self.assertEqual(run["state"], "ok")
+            self.assertEqual((run["steps"][took]["state"], run["steps"][other]["state"], run["steps"]["end"]["state"]), ("ok", "skipped", "ok"))
+            self.assertIn("big" if took == "yes" else "small", json.loads(run["steps"]["end"]["out"])["text"])
+
+    def test_if_any_and_empty(self) -> None:
+        self.keep(doc([node("t", "trigger"), node("i", "if", all=False, rules=[{"left": "a", "op": "eq", "right": "b"}, {"left": "x", "op": "contains", "right": "x"}]),
+                       node("e", "if", rules=[]), node("n", "action", kind="notify")], [["t", "i", ""], ["i", "e", "", "true"], ["e", "n", "", "true"]]))
+        flow.start_run("", "f1")
+        run = self.finish()
+        self.assertEqual((run["state"], run["steps"]["n"]["state"]), ("ok", "ok"))
+
+    def test_switch_takes_the_first_case_that_fits_else_else(self) -> None:
+        cases = [{"op": "eq", "right": "red", "label": "R"}, {"op": "contains", "right": "re", "label": "RE"}]
+        for val, took in (("red", "0"), ("green", "1"), ("blue", "else")):
+            flow.RUNS.clear()
+            self.keep(doc([node("t", "trigger", data=json.dumps({"c": val})), node("s", "switch", value="{{ trigger.json.c }}", cases=cases),
+                           node("a", "action", kind="notify"), node("b", "action", kind="notify"), node("z", "action", kind="notify")],
+                          [["t", "s", ""], ["s", "a", "", "0"], ["s", "b", "", "1"], ["s", "z", "", "else"]]))
+            flow.start_run("", "f1")
+            run = self.finish()
+            self.assertEqual({k: v for k, v in self.steps(run).items() if k in "abz"}, {k: "ok" if k == {"0": "a", "1": "b", "else": "z"}[took] else "skipped" for k in "abz"})
+
+    def test_set_makes_data_and_later_steps_read_it(self) -> None:
+        self.keep(doc([node("t", "trigger", data='{"title": "Fix it", "tags": ["a", "b"]}'), node("s", "set", keep=True, fields=[{"name": "n", "value": "{{ len(trigger.json.tags) }}"}, {"name": "up", "value": "{{ upper(trigger.json.title) }}"}]),
+                       node("a", "action", kind="notify", title="{{ prev.json.title }}/{{ s.n }}/{{ prev.up }}")], [["t", "s", ""], ["s", "a", ""]]))
+        flow.start_run("", "f1")
+        run = self.finish()
+        self.assertEqual(json.loads(run["steps"]["s"]["out"])["json"], {"title": "Fix it", "tags": ["a", "b"], "n": 2, "up": "FIX IT"})
+        self.assertEqual(json.loads(run["steps"]["a"]["in"])["title"], "Fix it/2/FIX IT")
+
+    def test_an_agent_can_hand_on_json(self) -> None:
+        self.keep(doc([node("t", "trigger"), node("a", "agent", role="r1", task='Reply {"a": 1}', output="json"), node("n", "action", kind="notify", title="{{ a.json.a }}")], [["t", "a", ""], ["a", "n", ""]]))
+        flow.start_run("", "f1")
+        run = self.finish()
+        self.assertEqual((run["state"], json.loads(run["steps"]["a"]["out"])["json"]), ("ok", {"a": 1}))
+        self.assertEqual(json.loads(run["steps"]["n"]["in"])["title"], "1")
+
+    def test_an_agent_that_does_not_give_json_fails_the_step(self) -> None:
+        self.keep(doc([node("t", "trigger"), node("a", "agent", role="r1", task="no braces here", output="json"), node("n", "action", kind="notify")], [["t", "a", ""], ["a", "n", ""]]))
+        flow.start_run("", "f1")
+        run = self.finish()
+        self.assertEqual((run["state"], self.steps(run)["a"], self.steps(run)["n"]), ("failed", "failed", "skipped"))
+
+    def test_bad_expressions_warn_and_go_on(self) -> None:
+        self.keep(doc([node("t", "trigger"), node("a", "action", kind="notify", title="x{{ open('f') }}y")], [["t", "a", ""]]))
+        flow.start_run("", "f1")
+        run = self.finish()
+        self.assertEqual((run["state"], json.loads(run["steps"]["a"]["in"])["title"]), ("ok", "xy"))
+        self.assertIn("only the helpers", run["steps"]["a"]["warn"])
+
+    def test_a_manual_trigger_with_bad_data_does_not_start(self) -> None:
+        self.keep(doc([node("t", "trigger", data="{oops")], []))
+        self.assertEqual(flow.start_run("", "f1")["toast"]["kind"], "err")
+
+    def test_ports_are_cleaned(self) -> None:
+        d = flow.clean(doc([node("t", "trigger"), node("i", "if"), node("n", "action")], [["t", "i", ""], ["i", "n", "", "maybe"]]))
+        self.assertEqual(d["flows"][0]["edges"][1][3], "")
 
     def test_a_missing_role_fails_and_skips_the_rest(self) -> None:
         self.keep(doc([node("t", "trigger"), node("a", "agent", role="zzz", task="x"), node("n", "action", kind="notify")], [["t", "a", ""], ["a", "n", ""]]))

@@ -13,17 +13,20 @@ import threading
 import time
 from pathlib import Path
 
-from dash import core, notes
+from dash import core, expr, notes
 from dash.core import AGENTS, COND, PROJECTS, STATE_DIR, bump, toast
 from dash.ext import chat, repos, work
 
 FILE = "flow.json"
 RUNS_DIR = STATE_DIR / "flows"
 RUNS_KEPT = 30
-NODES = ("trigger", "prompt", "agent", "gate", "action")
+NODES = ("trigger", "prompt", "agent", "gate", "action", "if", "switch", "set")
 TRIGGERS = ("manual", "task", "schedule")
 ACTIONS = ("task_new", "task_status", "note_new", "notify")
 DAYS = ("daily", "weekdays")
+OPS = ("eq", "ne", "contains", "ncontains", "starts", "ends", "regex", "empty", "nempty", "true", "false", "gt", "lt", "gte", "lte")  # what an If or a Switch compares with
+OUTPUTS = ("text", "json")  # what an agent step hands on
+LISTED = 20  # rules, cases and fields of one node at most
 LIMIT = 200  # nodes, roles and flows at most
 TEXT = 20000  # characters of a prompt or a message at most
 OUT = 4000  # characters of a step's output kept
@@ -42,6 +45,7 @@ MUTED: dict[
 ] = {}  # (project, task key) -> (column, when) of a move a flow made
 _cache: dict[str, tuple[float, dict]] = {}  # project -> (mtime of flow.json, its chart)
 _lock = threading.RLock()
+_here = threading.local()  # the run's thread: what the fields of the step in hand could not work out
 _next = {"run": 0}
 
 
@@ -157,6 +161,28 @@ def num(v, lo: float = -20000, hi: float = 20000) -> float:
     )
 
 
+def listed(v) -> list[dict]:
+    """The objects of a list a page sent (at most LISTED)."""
+    return [x for x in v[:LISTED] if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def rule_of(x: dict, left: bool = True) -> dict:
+    """One comparison of an If or a Switch: left (an If only), an operator, right."""
+    return ({"left": text(x.get("left"), 300)} if left else {}) | {"op": x.get("op") if x.get("op") in OPS else "eq", "right": text(x.get("right"), 300)}
+
+
+def rules_of(v) -> list[dict]:
+    """The comparisons of an If."""
+    return [rule_of(x) for x in listed(v)]
+
+
+def port_of(node: dict, port) -> str:
+    """The output of a node an edge leaves from: an If has true and false, a Switch its cases and else; the others one ("")."""
+    port = str(port)
+    ok = {"true", "false"} if node["type"] == "if" else {*map(str, range(len(node["cases"]))), "else"} if node["type"] == "switch" else {""}
+    return port if port in ok else ""
+
+
 def clean(d: dict) -> dict:
     """A chart checked and cut to what is known: ids, node types and edges are enforced, text is clipped. ValueError (in plain
     words) for a chart that cannot be kept."""
@@ -203,11 +229,19 @@ def clean(d: dict) -> dict:
                     if re.fullmatch(r"[0-2]\d:[0-5]\d", str(n.get("time")))
                     else "09:00",
                     "days": n.get("days") if n.get("days") in DAYS else "weekdays",
+                    "data": text(n.get("data"), 5000),
                 }
             elif t == "prompt":
                 node["text"] = text(n.get("text"))
             elif t == "agent":
-                node |= {"role": text(n.get("role"), 40), "task": text(n.get("task"))}
+                node |= {"role": text(n.get("role"), 40), "task": text(n.get("task")), "output": n.get("output") if n.get("output") in OUTPUTS else "text"}
+            elif t == "if":
+                node |= {"rules": rules_of(n.get("rules")), "all": n.get("all") is not False}
+            elif t == "switch":
+                node |= {"value": text(n.get("value"), 300), "cases": [c | {"label": text(x.get("label"), 40)} for x in listed(n.get("cases")) for c in [rule_of(x, False)]]}
+            elif t == "set":
+                node |= {"fields": [{"name": text(x.get("name"), 60), "value": text(x.get("value"), 2000)} for x in listed(n.get("fields")) if text(x.get("name"), 60).strip()],
+                         "keep": bool(n.get("keep"))}
             elif t == "gate":
                 node["text"] = text(n.get("text"), 400)
             else:
@@ -228,7 +262,7 @@ def clean(d: dict) -> dict:
                 raise ValueError("an edge joins nodes that are not there")
             if any(n["id"] == b and n["type"] in ("prompt", "trigger") for n in nodes):
                 raise ValueError("nothing can lead into a prompt or a trigger")
-            edges.append([a, b, text(e[2], 40) if len(e) > 2 else ""])
+            edges.append([a, b, text(e[2], 40) if len(e) > 2 else "", port_of(next(n for n in nodes if n["id"] == a), e[3] if len(e) > 3 else "")])
         if order(nodes, edges) is None:
             raise ValueError(
                 f"the flow {text(f.get('name'), 60)!r} goes around in a circle"
@@ -244,7 +278,7 @@ def clean(d: dict) -> dict:
         )
     widgets = (
         {
-            k: {"x": num(v.get("x")), "y": num(v.get("y")), "open": bool(v.get("open"))}
+            k: {"x": num(v.get("x")), "y": num(v.get("y")), "open": bool(v.get("open")), "hidden": bool(v.get("hidden"))}
             for k, v in d.get("widgets", {}).items()
             if isinstance(v, dict) and isinstance(k, str) and len(k) < 40
         }
@@ -333,15 +367,14 @@ def step_set(run: dict, node: str, **kw) -> None:
 
 
 def render(src: str, vars: dict) -> str:
-    """Fill {{trigger.task.title}}, {{prev.text}}, {{<node>.text}}: a dotted name looked up in vars; what is not there is empty."""
+    """Fill the {{ }} of a text with expressions (dash/expr.py: prev.text, trigger.task.title, json(prev.text).a, ...); what cannot be
+    worked out is empty and noted in the step's warnings."""
+    return expr.text_of(value(src, vars))
 
-    def one(m: re.Match) -> str:
-        v = vars
-        for k in m[1].split("."):
-            v = v.get(k) if isinstance(v, dict) else None
-        return "" if v is None else str(v)
 
-    return re.sub(r"\{\{\s*([\w-]+(?:\.[\w-]+)*)\s*\}\}", one, src)
+def value(src: str, vars: dict):
+    """A field as data: a text that is only one {{ }} keeps what it holds (a number, a list, an object), else it is text."""
+    return expr.render(src, vars, getattr(_here, "errs", None))
 
 
 def last_text(c: "chat.Chat") -> str:
@@ -386,6 +419,9 @@ def do_agent(run: dict, node: dict, doc: dict, vars: dict, prompts: list[str]) -
     ) or str(vars.get("prev", {}).get("text", ""))
     if not msg.strip():
         raise StepFailed("nothing to tell the agent: write a task or wire a prompt")
+    if node.get("output") == "json":
+        msg += "\n\nAnswer with one JSON object and nothing else."
+    show_in(run, node, msg)
     try:
         c = chat.start_role(
             run["project"],
@@ -426,7 +462,83 @@ def do_agent(run: dict, node: dict, doc: dict, vars: dict, prompts: list[str]) -
             break
     if err := last_error(c):
         raise StepFailed(err)
-    return {"text": last_text(c)[:OUT], "chat": c.id}
+    said = last_text(c)[:OUT]
+    out = {"text": said, "chat": c.id}
+    if node.get("output") == "json":
+        data = expr.plain(expr.parse_json(said))
+        if not isinstance(data, (dict, list)):
+            raise StepFailed("the agent did not answer with JSON: " + said[:200])
+        out["json"] = data
+    return out
+
+
+def show_in(run: dict, node: dict, data) -> None:
+    """What a step was given, for the page's input pane."""
+    step_set(run, node["id"], **{"in": (data if isinstance(data, str) else json.dumps(data, default=str, indent=1))[:OUT]})
+
+
+def num_of(x) -> float | None:
+    """A value as a number, None if it is not one."""
+    try:
+        return float(expr.text_of(x))
+    except ValueError:
+        return None
+
+
+def compare(op: str, a, b) -> bool:
+    """One comparison of an If or a Switch. Numbers compare as numbers, the rest as text."""
+    sa, sb = expr.text_of(a), expr.text_of(b)
+    fa, fb = num_of(a), num_of(b)
+    if op in ("empty", "nempty"):
+        return (not sa.strip()) == (op == "empty")
+    if op in ("true", "false"):
+        return (sa.strip().lower() not in ("", "false", "0", "none", "null")) == (op == "true")
+    if op in ("eq", "ne"):
+        return (fa == fb if fa is not None and fb is not None else sa == sb) == (op == "eq")
+    if op in ("contains", "ncontains"):
+        return (sb in sa) == (op == "contains")
+    if op in ("starts", "ends"):
+        return sa.startswith(sb) if op == "starts" else sa.endswith(sb)
+    if op == "regex":
+        try:
+            return bool(re.search(sb[:200], sa[:20000]))
+        except re.error as e:
+            raise StepFailed(f"bad pattern: {e}") from e
+    if fa is None or fb is None:
+        return False
+    return {"gt": fa > fb, "lt": fa < fb, "gte": fa >= fb, "lte": fa <= fb}[op]
+
+
+def do_if(run: dict, node: dict, vars: dict) -> dict:
+    """An If: take the true or the false output, by its comparisons (all of them, or any of them)."""
+    seen = [{"left": (left := value(r["left"], vars)), "op": r["op"], "right": (right := value(r["right"], vars)), "result": compare(r["op"], left, right)} for r in node["rules"]]
+    show_in(run, node, seen)
+    res = all(x["result"] for x in seen) if node["all"] else any(x["result"] for x in seen)
+    res = res if seen else True
+    return {"text": str(res).lower(), "port": "true" if res else "false", "json": {"result": res}}
+
+
+def do_switch(run: dict, node: dict, vars: dict) -> dict:
+    """A Switch: take the output of the first case the value fits, else the "else" one."""
+    val = value(node["value"], vars)
+    port, seen = "else", []
+    for i, c in enumerate(node["cases"]):
+        hit = compare(c["op"], val, value(c["right"], vars))
+        seen.append({"case": c["label"] or str(i), "op": c["op"], "right": c["right"], "result": hit})
+        if hit and port == "else":
+            port = str(i)
+    show_in(run, node, {"value": val, "cases": seen})
+    label = node["cases"][int(port)]["label"] or port if port != "else" else "else"
+    return {"text": label, "port": port, "json": {"value": val, "case": label}}
+
+
+def do_set(run: dict, node: dict, vars: dict) -> dict:
+    """A Set: make an object of named fields (each a {{ }} or text); it adds them to what came in when `keep`."""
+    prev = vars.get("prev", {}).get("json")
+    js = dict(prev) if node["keep"] and isinstance(prev, dict) else {}
+    js |= {f["name"]: value(f["value"], vars) for f in node["fields"]}
+    show_in(run, node, js)
+    return {"text": json.dumps(js, default=str)[:OUT], "json": js} | {k: v for k, v in js.items() if k not in ("text", "json", "port")}
 
 
 def default_agent() -> str:
@@ -461,6 +573,7 @@ def do_action(run: dict, node: dict, vars: dict) -> dict:
     """An action: make a task, move one, write a page, or show a toast."""
     project, k = run["project"], node["kind"]
     title, body = render(node["title"], vars), render(node["body"], vars)
+    show_in(run, node, {"title": title, "body": body})
     try:
         if k == "notify":
             core.notify("info", title or run["flow_name"], body)
@@ -488,18 +601,22 @@ def do_action(run: dict, node: dict, vars: dict) -> dict:
 
 
 def execute(run: dict, doc: dict, flow: dict, start: str, trig: dict) -> None:
-    """Run a flow from one trigger node: the nodes after it, each when every node before it ended well (a failed or skipped one
-    skips what follows). Prompt nodes only give their text to the agents they join."""
+    """Run a flow from one trigger node. A node runs when an edge into it carries data: its source ended well and, if the source is
+    an If or a Switch, took that output (so the other branch is skipped, and a node where branches meet runs once). A source that
+    failed skips what follows it. Prompt nodes only give their text to the agents they join."""
     nodes = {n["id"]: n for n in flow["nodes"]}
-    after = {i: [b for a, b, *_ in flow["edges"] if a == i] for i in nodes}
+    edges = [e + [""] * (4 - len(e)) for e in flow["edges"]]
+    after = {i: [e[1] for e in edges if e[0] == i] for i in nodes}
     live, todo = set(), [start]
     while todo:
         i = todo.pop()
         if i not in live:
             live.add(i)
             todo += after[i]
-    ins = {i: [a for a, b, *_ in flow["edges"] if b == i] for i in nodes}
     vars: dict = {"trigger": trig}
+    ports: dict[str, str] = {}  # node -> the output it took ("" = all)
+    bad: set[str] = set()  # nodes that failed, and those skipped because of one
+    _here.errs = []
     for n in flow["nodes"]:  # a prompt that joins a node of this run counts as done
         if n["type"] == "prompt" and any(b in live for b in after[n["id"]]):
             step_set(run, n["id"], state="ok", out=json.dumps({"text": render(n["text"], vars)})[:OUT])
@@ -508,53 +625,34 @@ def execute(run: dict, doc: dict, flow: dict, start: str, trig: dict) -> None:
             n = nodes[i]
             if i not in live:
                 continue
-            srcs = [a for a in ins[i] if a in live]
-            if any(run["steps"][a]["state"] != "ok" for a in srcs):
+            ins = [(a, port) for a, b, _, port in edges if b == i and a in live]
+            fed = [a for a, port in ins if run["steps"][a]["state"] == "ok" and ports.get(a, "") in ("", port)]
+            if any(a in bad for a, _ in ins):
+                bad.add(i)
                 step_set(run, i, state="skipped")
                 continue
-            prompts = [
-                render(nodes[a]["text"], vars)
-                for a in ins[i]
-                if nodes[a]["type"] == "prompt"
-            ]
-            vars["prev"] = vars[srcs[-1]] if srcs else {}
+            if i != start and not fed:  # every branch into it was not taken
+                step_set(run, i, state="skipped")
+                continue
+            prompts = [render(nodes[a]["text"], vars) for a, b, *_ in edges if b == i and nodes[a]["type"] == "prompt"]
+            vars["prev"] = vars[fed[-1]] if fed else {}
             t0 = time.time()
+            _here.errs = []
             step_set(run, i, state="running", t0=t0)
             try:
-                out = (
-                    trig
-                    if n["type"] == "trigger"
-                    else do_agent(run, n, doc, vars, prompts)
-                    if n["type"] == "agent"
-                    else do_gate(run, n, vars)
-                    if n["type"] == "gate"
-                    else do_action(run, n, vars)
-                )
-                vars[i] = out
-                step_set(
-                    run,
-                    i,
-                    state="ok",
-                    ms=int((time.time() - t0) * 1000),
-                    out=json.dumps(out, default=str)[:OUT],
-                )
+                t = n["type"]
+                out = (trig if t == "trigger" else do_agent(run, n, doc, vars, prompts) if t == "agent" else do_gate(run, n, vars) if t == "gate"
+                       else do_if(run, n, vars) if t == "if" else do_switch(run, n, vars) if t == "switch" else do_set(run, n, vars) if t == "set"
+                       else do_action(run, n, vars))
+                vars[i], ports[i] = out, out.get("port", "")
+                step_set(run, i, state="ok", ms=int((time.time() - t0) * 1000), out=json.dumps(out, default=str)[:OUT], warn="; ".join(_here.errs)[:OUT])
             except StepStopped as e:
-                step_set(
-                    run,
-                    i,
-                    state="denied" if str(e) == "denied" else "stopped",
-                    ms=int((time.time() - t0) * 1000),
-                )
+                step_set(run, i, state="denied" if str(e) == "denied" else "stopped", ms=int((time.time() - t0) * 1000))
                 raise
             except StepFailed as e:
                 vars[i] = {"text": ""}
-                step_set(
-                    run,
-                    i,
-                    state="failed",
-                    ms=int((time.time() - t0) * 1000),
-                    out=str(e)[:OUT],
-                )
+                bad.add(i)
+                step_set(run, i, state="failed", ms=int((time.time() - t0) * 1000), out=str(e)[:OUT], warn="; ".join(_here.errs)[:OUT])
     except StepStopped:
         pass
     except Exception as e:  # noqa: BLE001 (the engine must not leave a run going)
@@ -566,13 +664,7 @@ def execute(run: dict, doc: dict, flow: dict, start: str, trig: dict) -> None:
                 if s["state"] in ("pending", "running", "waiting"):
                     s["state"] = "stopped" if run["id"] in STOPS else "skipped"
             st = [s["state"] for s in run["steps"].values()]
-            run["state"] = (
-                "failed"
-                if "failed" in st or run.get("error")
-                else "stopped"
-                if "stopped" in st or "denied" in st
-                else "ok"
-            )
+            run["state"] = "failed" if "failed" in st or run.get("error") else "stopped" if "stopped" in st or "denied" in st else "ok"
             run["ms"] = int((time.time() - run["at"]) * 1000)
             run["rev"] += 1
             bump()
@@ -602,11 +694,15 @@ def start_run(
     )
     if not n:
         return toast("err", "This flow has no trigger to run from")
+    try:  # what the trigger hands on as data: the test data of a manual trigger, the task of a task trigger
+        trig = trig | {"json": json.loads(n["data"]) if n["kind"] == "manual" and n["data"].strip() else trig.get("task") or {}}
+    except ValueError:
+        return toast("err", "The data of the manual trigger is not valid JSON")
     with _lock:
         _next["run"] += 1
         rid = f"{int(time.time())}-{_next['run']}"
         steps = {
-            x["id"]: {"state": "pending", "t0": 0, "ms": 0, "out": "", "chat": 0}
+            x["id"]: {"state": "pending", "t0": 0, "ms": 0, "in": "", "out": "", "warn": "", "chat": 0}
             for x in flow["nodes"]
         }
         run = {
