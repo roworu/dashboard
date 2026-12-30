@@ -18,6 +18,7 @@ class FlowTest(PageTest):
         self.page.hover("#tabs .proj[data-proj=ws] .ph")
         self.page.click("#tabs [data-flow-open]")
         expect(self.flow(".fnode")).to_have_count(2)
+        self.flow("[data-fa=zoom][data-fv=fit]").click()  # the first view of a narrow window leaves the farther widget column out
         self.addCleanup((DATA / "flow.json").unlink, missing_ok=True)
 
     def flow(self, sel: str = "", **kw):
@@ -514,3 +515,43 @@ class FlowTest(PageTest):
         self.flow("[data-fa=radd][data-fv=cases]").click()  # a new case is a new port; else stays
         expect(self.node("s1").locator(".fpl")).to_have_text(["b", "c", "case 3", "else"])
         self.assertEqual(self.node("s1").evaluate("e => e.offsetHeight"), 100)
+
+    def test_reset_puts_the_default_chart_back(self) -> None:
+        self.flow(".fpi", has_text="Approval gate").click()
+        expect(self.flow(".fnode")).to_have_count(3)
+        self.flow(".ftab.on .nm").dblclick()
+        self.page.keyboard.type("Nightly")
+        self.page.keyboard.press("Enter")
+        self.open_widget("notes")
+        expect(self.flow(".fwg.open")).to_have_count(1)
+        self.saved()
+        self.page.once("dialog", lambda d: d.dismiss())  # no is no
+        self.flow("[data-fa=reset]").click()
+        expect(self.flow(".fnode")).to_have_count(3)
+        expect(self.flow(".ftab .nm")).to_have_text("Nightly")
+        messages = []
+        self.page.once("dialog", lambda d: (messages.append(d.message), d.accept()))
+        self.flow("[data-fa=reset]").click()
+        expect(self.flow(".fnode")).to_have_count(2)
+        self.assertIn("Runs and the project's other settings are kept", messages[0])
+        expect(self.flow(".ftab .nm")).to_have_text("Flow 1")
+        expect(self.flow(".fwg.open")).to_have_count(0)  # the widgets are folded and placed as on a first open
+        expect(self.flow(".finsp")).to_be_hidden()
+        doc = self.saved()
+        self.assertEqual([(f["name"], len(f["nodes"]), len(f["edges"])) for f in doc["flows"]], [("Flow 1", 2, 1)])
+        self.assertEqual({v["x"] for v in doc["widgets"].values()}, {-860, -420})
+        self.assertFalse(any(v["open"] for v in doc["widgets"].values()))
+
+    def test_first_view_shows_the_nodes_and_no_card_half_cut(self) -> None:
+        self.page.reload()
+        expect(self.flow(".fnode")).to_have_count(2)
+        vp = self.flow(".fvp").bounding_box()
+        inside = lambda b: b["x"] >= vp["x"] and b["x"] + b["width"] <= vp["x"] + vp["width"] and b["y"] >= vp["y"] and b["y"] + b["height"] <= vp["y"] + vp["height"]  # noqa: E731
+        for n in self.flow(".fnode").all():
+            self.assertTrue(inside(n.bounding_box()))
+        nodes = [n.bounding_box() for n in self.flow(".fnode").all()]
+        for w in self.flow(".fwg").all():  # a widget card is whole in the view or out of it, and never on a node
+            b = w.bounding_box()
+            self.assertTrue(inside(b) or b["x"] + b["width"] <= vp["x"] or b["x"] >= vp["x"] + vp["width"], b)
+            for n in nodes:
+                self.assertTrue(b["x"] + b["width"] <= n["x"] or n["x"] + n["width"] <= b["x"] or b["y"] + b["height"] <= n["y"] or n["y"] + n["height"] <= b["y"])

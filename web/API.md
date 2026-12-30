@@ -94,7 +94,7 @@ answer may be `{error}`.
 | `GET /api/store` | `{store, conf, homes: {slug: folder}}`: the store saved in Settings, the config's, each open project's folder in it |
 | `GET /prompts` | `{prompts: [{name, about, text, custom, file, default}], projects: [{slug, name, path, home, file, text}]}`: the dashboard's prompts and each open project's notes for agents (work.prompts_info) |
 | `POST /prompts` `{name, text}`, `/project/notes` `{slug, text}` | save a prompt ("" = the default), a project's notes for agents ("" = none) |
-| `GET /flow?project=` | `{name, doc, runs, agents, repos, columns, default, file}`: a project's chart (flow.json in its store folder: roles, flows of nodes and edges `[from, to, label, port]`, widget places), its runs, and what the nodes pick from (ext/flow.py) |
+| `GET /flow?project=` | `{name, doc, runs, agents, repos, columns, default, file, fresh}`: a project's chart (flow.json in its store folder: roles, flows of nodes and edges `[from, to, label, port]`, widget places), its runs, what the nodes pick from, and `fresh`, the chart a new project starts with (ext/flow.py) |
 | `POST /flow/save` `{project, doc}` | keep the chart whole; answers `{doc}` as kept, or an error toast |
 | `GET /flow/models?project=&agent=` | `{models, error?}` for a role's model and effort |
 | `POST /flow/run` `{project, flow, node?}`, `/flow/stop` `{project, run}`, `/flow/gate` `{project, run, node, allow}` | run a flow from a trigger node, stop a run, answer a gate that waits |

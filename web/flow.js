@@ -4,7 +4,7 @@
 PATHS.flow = 'M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 11v4a2 2 0 0 0 2 2h4M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z';
 const FLI = {trigger: 'M13 2L3 14h9l-1 8 10-12h-9z', prompt: 'M4 6h16M4 12h16M4 18h10', agent: 'M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M9 13v2M15 13v2',
   gate: 'M12 3L4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4', action: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8l4 4-4 4',
-  play: 'M6 4v16l14-8z', stop: 'M6 6h12v12H6z', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', check: 'M5 13l4 4L19 7',
+  play: 'M6 4v16l14-8z', reset: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', stop: 'M6 6h12v12H6z', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', check: 'M5 13l4 4L19 7',
   if: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9', switch: 'M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3M15 9l6-6',
   set: 'M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', db: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'};
@@ -99,7 +99,7 @@ async function flOpen(slug, focus = true) {
   if (focus) show(key);
   try {
     const d = await getJSON('/flow?project=' + encodeURIComponent(slug));
-    Object.assign(t, {doc: d.doc, runs: d.runs, agents: d.agents, repos: d.repos, columns: d.columns, def: d.default, file: d.file, ready: true});
+    Object.assign(t, {doc: d.doc, runs: d.runs, agents: d.agents, repos: d.repos, columns: d.columns, def: d.default, file: d.file, fresh: d.fresh, ready: true});
     if (!t.doc.flows.length) t.doc.flows.push(flNewFlow(t));
     for (const f of t.doc.flows) for (const e of f.edges) { e[2] ??= ''; e[3] ??= ''; }  // charts saved before ports have 3 elements
     t.flowId = t.doc.flows[0].id;
@@ -135,7 +135,7 @@ setTimeout(() => { for (const s of JSON.parse(localStorage.getItem('liteFlow') |
 const flNewFlow = t => ({id: flId('f', t.doc.flows), name: 'Flow ' + (t.doc.flows.length + 1), on: false, nodes: [{id: flId('n', []), type: 'trigger', x: 120, y: 200, label: '', kind: 'manual', column: 'doing', time: '09:00', days: 'weekdays', data: ''}], edges: []});
 function flBuild(t) {
   const wg = id => { const w = FLW[id]; return `<div class=fwg data-w="${id}"><div class=fwh>${ic('chev')}${ic(w.icon)}<b>${w.title}</b>${badge(w.scope === 'machine' ? 'warn' : '', w.scope)}</div><div class=fwb><p class=dim>loading…</p></div></div>`; };
-  t.el.innerHTML = `<div class=fhead><div class=ftabs></div><button class=ghost data-fa=new title="a new flow">${ic('plus')}Flow</button><span class=fsp></span><span class=fwm><button class=ghost data-fa=wmenu title="show, hide and tidy the widgets">${ic(FLI.grid)}Widgets</button><div class=fwmenu hidden></div></span><span class=fsave>Saved</span><button class=primary data-fa=run></button></div>`
+  t.el.innerHTML = `<div class=fhead><div class=ftabs></div><button class=ghost data-fa=new title="a new flow">${ic('plus')}Flow</button><span class=fsp></span><span class=fwm><button class=ghost data-fa=wmenu title="show, hide and tidy the widgets">${ic(FLI.grid)}Widgets</button><div class=fwmenu hidden></div></span><button class=ghost data-fa=reset title="put the chart back to its default">${ic(FLI.reset)}Reset</button><span class=fsave>Saved</span><button class=primary data-fa=run></button></div>`
     + '<div class=fmid><div class=fpal></div><div class=fvp><div class=fworld><svg class=fedges><g class=feg></g><g class=ftg></g></svg><div class=fnodes></div>'
     + `<div class=fwid>${Object.keys(FLW).map(wg).join('')}</div></div>`
     + `<div class="fui fzoom"><button class="ghost ico" data-fa=zoom data-fv=out title="zoom out">${ic(FLI.minus)}</button><span class=fz></span><button class="ghost ico" data-fa=zoom data-fv=in title="zoom in">${ic('plus')}</button>`
@@ -253,12 +253,15 @@ function flZoom(t, px, py, f) {
   const v = flView(t), k = flClamp(v.k * f, .3, 2);
   v.tx = px - (px - v.tx) * k / v.k; v.ty = py - (py - v.ty) * k / v.k; v.k = k; flApply(t);
 }
-function flFit(t) {  // the nodes of the flow and the widgets in the view
+function flFit(t, all = false) {  // the nodes of the flow and the widgets in the view; on a narrow view (all: no) the farther widget column is left out so the nodes stay readable
   const v = flView(t), r = fq(t, '.fvp').getBoundingClientRect(); if (!r.width) return;
-  const boxes = [...flF(t).nodes.map(n => [n.x, n.y, NODE_W, flH(n) + 24]), ...Object.entries(t.doc.widgets).filter(([k, w]) => t.wel[k] && !w.hidden).map(([k, w]) => [w.x, w.y, FL_WW, t.wel[k].offsetHeight])];
-  const x0 = Math.min(...boxes.map(b => b[0])), x1 = Math.max(...boxes.map(b => b[0] + b[2])), y0 = Math.min(...boxes.map(b => b[1])), y1 = Math.max(...boxes.map(b => b[1] + b[3]));
-  v.k = flClamp(Math.min((r.width - 80) / (x1 - x0), (r.height - 80) / (y1 - y0)), .3, 1);
-  v.tx = (r.width - (x1 - x0) * v.k) / 2 - x0 * v.k; v.ty = (r.height - (y1 - y0) * v.k) / 2 - y0 * v.k; v.fresh = false; flApply(t);
+  const nodes = flF(t).nodes.map(n => [n.x, n.y, NODE_W, flH(n) + 24]), wid = Object.entries(t.doc.widgets).filter(([k, w]) => t.wel[k] && !w.hidden).map(([k, w]) => [w.x, w.y, FL_WW, t.wel[k].offsetHeight]);
+  const k = boxes => { const x0 = Math.min(...boxes.map(b => b[0])), x1 = Math.max(...boxes.map(b => b[0] + b[2])), y0 = Math.min(...boxes.map(b => b[1])), y1 = Math.max(...boxes.map(b => b[1] + b[3]));
+    return {x0, y0, k: flClamp(Math.min((r.width - 80) / (x1 - x0), (r.height - 120) / (y1 - y0)), .3, 1), w: x1 - x0, h: y1 - y0}; };  // room kept above for the summary and below for the zoom and the legend
+  let f = k([...nodes, ...wid]);
+  if (!all && f.k < .65 && nodes.length) { const nl = Math.min(...nodes.map(b => b[0])); f = k([...nodes, ...wid.filter(b => b[0] + b[2] > nl - 420)]); f.left = true; }
+  v.k = f.k; v.tx = (f.left ? 40 : (r.width - f.w * v.k) / 2) - f.x0 * v.k;  // left-aligned when a column was left out: none of it peeks in
+  v.ty = 56 + (r.height - 120 - f.h * v.k) / 2 - f.y0 * v.k; v.fresh = false; flApply(t);
 }
 function flSelect(t, s) {  // classes only: a node being dragged stays in the page
   t.sel = s;
@@ -428,7 +431,7 @@ const FLA = {
     flAddNode(t, s, flSnap((r.width / 2 - v.tx) / v.k - NODE_W / 2 + c), flSnap((r.height / 2 - v.ty) / v.k - NODE_H / 2 + c));
   },
   role(t, id) { flSelect(t, {t: 'role', id}); },
-  zoom(t, how) { const r = fq(t, '.fvp').getBoundingClientRect(); how === 'fit' ? flFit(t) : flZoom(t, r.width / 2, r.height / 2, how === 'in' ? 1.25 : 1 / 1.25); },
+  zoom(t, how) { const r = fq(t, '.fvp').getBoundingClientRect(); how === 'fit' ? flFit(t, true) : flZoom(t, r.width / 2, r.height / 2, how === 'in' ? 1.25 : 1 / 1.25); },
   close(t) { flSelect(t, null); },
   del(t) { flDelSel(t); },
   chat(t, id) { TABS['chat:' + id] ? show('chat:' + id) : say({kind: 'warn', title: 'That chat is closed'}); },
@@ -459,10 +462,15 @@ const FLA = {
     i.dispatchEvent(new Event('input', {bubbles: true})); fx.querySelector('.fxd')?.remove();
   },
   xhelp(t, v, b) { const h = b.parentNode.querySelector('.fxh'); h.hidden = !h.hidden; },
+  reset(t) {  // the default chart again; the widgets are placed and folded as on a first open
+    if (!t.fresh || !confirm("Reset this project's chart? Flows, roles and the places of the widgets go back to the default. Runs and the project's other settings are kept.")) return;
+    t.doc = JSON.parse(JSON.stringify(t.fresh)); t.flowId = t.doc.flows[0].id; Object.assign(t, {sel: null, runSel: '', views: {}, wel: {}, placed: false, cache: {}, pp: 'AGENTS.md'});
+    flBuild(t); flDirty(t);
+  },
   wmenu(t) { const m = fq(t, '.fwmenu'); if (m.hidden) flWMenu(t); m.hidden = !m.hidden; },
   wshow(t, id, b) { flWHide(t, id, !b.checked); },
   wall(t, how) { for (const id of Object.keys(FLW)) flWHide(t, id, how === 'hide'); flWMenu(t); },
-  tidy(t) { const ids = Object.keys(FLW).filter(id => !t.doc.widgets[id].hidden); flGrid(t, ids, []); flDirty(t); flEdges(t); flFit(t); },
+  tidy(t) { const ids = Object.keys(FLW).filter(id => !t.doc.widgets[id].hidden); flGrid(t, ids, []); flDirty(t); flEdges(t); flFit(t, true); },
 };
 
 // ---- the inspector: the node, edge or role picked ----

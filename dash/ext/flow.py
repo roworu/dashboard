@@ -120,7 +120,7 @@ def load(project: str) -> dict:
             return _cache[project][1]
         doc = clean(json.loads(f.read_text()))
     except (OSError, ValueError, TypeError, KeyError):
-        return default()
+        return clean(default())
     _cache[project] = (m, doc)
     return doc
 
@@ -903,6 +903,7 @@ def chart(q: dict) -> dict:
         "columns": cols,
         "default": default_agent(),
         "file": str(path_of(project)),
+        "fresh": clean(default()),
     }
 
 
