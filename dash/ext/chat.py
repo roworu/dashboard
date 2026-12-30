@@ -17,9 +17,11 @@ from pathlib import Path
 
 from dash.agents import Adapter, Ctx, Link
 from dash.agents.rpc import RpcError
-from dash.core import AGENTS, COND, PROJECTS, STATE_DIR, agent, bump, hook, mcp_server, project_of, set_setting, setting, target, toast
+from dash.core import AGENTS, COND, PROJECTS, STATE_DIR, agent, bump, conf, hook, mcp_server, project_of, rules, run, set_setting, setting, target, toast
 from dash.transcript import Transcript
 
+CONF = conf(__name__)
+TREES = STATE_DIR / "worktrees"  # <project>/<repo>-<id>: the git worktree of a repo chat ([chat] worktrees)
 DIR = STATE_DIR / "chats"  # <project>/<id>.json: a chat's tab and its items (mode 600: the conversation)
 PREFIX = "chat-"  # a chat's session name: what DASHBOARD_TAB and a child's parent say
 CHATS: dict[int, "Chat"] = {}
@@ -50,6 +52,9 @@ class Chat:
     model: str = ""  # picked by the user, the id of a catalog entry; "" = the agent's own choice
     effort: str = ""  # picked by the user, one of the model's efforts; "" = the agent's own choice
     rev: int = 0  # changes of what the tab shows besides its items
+    role: str = ""  # a flow's agent role: text added to the system prompt ("" = none)
+    tools: list[str] | None = None  # the MCP servers it gets, by name (None = all)
+    tree: str = ""  # the repo folder whose worktree is this chat's cwd ("" = none)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     @property
@@ -114,7 +119,7 @@ def save(c: Chat) -> None:
     """Keep the chat (written whole, then moved into place: a reader never sees half of it)."""
     with COND:
         d = {"project": c.project, "cwd": str(c.cwd), "agent": c.agent, "title": c.title, "name": c.name, "desc": c.desc, "parent": c.parent,
-             "born": c.born, "active": c.active, "pick_model": c.model, "pick_effort": c.effort} | c.tr.dump()
+             "born": c.born, "active": c.active, "pick_model": c.model, "pick_effort": c.effort, "role": c.role, "tools": c.tools, "tree": c.tree} | c.tr.dump()
     f = file_of(c)
     try:
         with _writing:
@@ -142,16 +147,28 @@ def custom_cmd(agent: str, argv: list[str]) -> list[str]:
     return argv
 
 
+def role_file(c: Chat) -> Path:
+    """The system prompt file of a chat that has a role, next to the project's (core.rules)."""
+    return rules(c.project).with_name(f"{rules(c.project).stem}-chat{c.id}.md")
+
+
 def context(c: Chat) -> Ctx:
     """What the chat's agent runs with: the project's system prompt, the dashboard's MCP tools and those added in the MCP
     view, the command line saved in Settings, and where it was (its session, its permission mode)."""
     ag = AGENTS[c.agent]
     system = next((f(c.project) for f in hook("agent_system")), "")
     file = next((f(c.project) for f in hook("agent_rules")), None)
+    if c.role:  # the role goes below the project's prompt, in a file of its own (Claude takes its system prompt by file)
+        system += f"\n## Your role\n\n{c.role}\n"
+        file = role_file(c)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(system)
     # Settings → AI agent: "Dashboard tools". The server learns its tab from its own environment (tab_new, report_back).
     servers = {} if c.agent in setting("mcp_off", []) else {"dashboard": mcp_server(c.project) | {"env": {"DASHBOARD_TAB": c.session, "DASHBOARD_PARENT": c.parent}}}
     for f in hook("agent_mcp"):  # ai: servers added in the MCP view
         servers |= f(c.agent)
+    if c.tools is not None:
+        servers = {k: v for k, v in servers.items() if k in c.tools}
 
     def custom(argv: list[str]) -> list[str]:
         return custom_cmd(c.agent, argv)
@@ -394,7 +411,27 @@ def close(c: Chat) -> dict:
     if adapter:
         adapter.close(1.0)
     file_of(c).unlink(missing_ok=True)
+    if c.role:
+        role_file(c).unlink(missing_ok=True)
+    if c.tree:
+        drop_tree(c)
     return {}
+
+
+def make_tree(repo: Path, project: str, i: int) -> Path:
+    """A new worktree of `repo` on the branch agent/<i>, from its HEAD; ValueError if git fails."""
+    path = TREES / project / f"{repo.name}-{i}"
+    code, out = run(["git", "worktree", "add", "-b", f"agent/{i}", str(path)], repo)
+    if code:
+        raise ValueError(f"no worktree: {out.strip()[-300:]}")
+    return path
+
+
+def drop_tree(c: Chat) -> None:
+    """Remove the chat's worktree and its branch; git refuses when there are changes or unmerged commits, and then both stay."""
+    repo = Path(c.tree)
+    if run(["git", "worktree", "remove", str(c.cwd)], repo)[0] == 0:
+        run(["git", "branch", "-d", f"agent/{c.id}"], repo)
 
 
 def rename(c: Chat, name: str) -> dict:
@@ -423,10 +460,10 @@ def get(i: int) -> Chat:
 # ---- starting a tab ----
 
 
-def start_agent(kind: str, name: str, extra: str, which: str = "", project: str = "", parent: str = "") -> dict:
+def start_agent(kind: str, name: str, extra: str, which: str = "", project: str = "", parent: str = "", worktree: bool | None = None) -> dict:
     """Start an agent tab (the default agent, or `which`) for a target; every call starts a new chat. The tab belongs to the
     project its folder is in, else to `project` or the first one (a PR whose repo is not cloned). parent: the session of the
-    agent tab that asked for it (MCP tab_new)."""
+    agent tab that asked for it (MCP tab_new). worktree: a repo tab works in its own git worktree (None: [chat] worktrees)."""
     ag = AGENTS.get(which) or agent()
     if not ag:
         return toast("err", "No coding agent extension is enabled")
@@ -442,7 +479,13 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     title = ag.name if kind == "root" else t.name or t.title
     cwd = t.cwd or PROJECTS[project]
     prompt = " ".join(x for x in (t.prompt, extra.strip()) if x)
-    c = Chat(new_id(), project, cwd, ag.name, title, parent=parent, born=int(time.time()))
+    i, tree = new_id(), ""
+    if kind == "repo" and (CONF.get("worktrees", False) if worktree is None else worktree):
+        try:
+            tree, cwd = str(cwd), make_tree(cwd, project, i)
+        except ValueError as e:
+            return toast("err", str(e))
+    c = Chat(i, project, cwd, ag.name, title, parent=parent, born=int(time.time()), tree=tree)
     with COND:
         CHATS[c.id] = c
         bump()
@@ -450,6 +493,23 @@ def start_agent(kind: str, name: str, extra: str, which: str = "", project: str 
     if prompt:
         send(c, prompt)
     return toast("info", f"Started {ag.label}: {title}", str(cwd), chat=c.id)
+
+
+def start_role(project: str, which: str, cwd: Path, title: str, text: str, role: str = "", mode: str = "", model: str = "", effort: str = "",
+               tools: list[str] | None = None, parent: str = "") -> Chat:
+    """Start a chat for a flow's agent step: the agent `which` in `cwd` with a role, a permission mode, a model, an effort and the
+    MCP servers it may use, and send it `text`. ValueError if the agent is not here."""
+    ag = AGENTS.get(which)
+    if not ag or not ag.make:
+        raise ValueError(f"{which or 'no agent'} is not available")
+    c = Chat(new_id(), project, cwd, ag.name, title, parent=parent, born=int(time.time()), model=model, effort=effort, role=role, tools=tools)
+    c.tr.mode = mode if mode in ag.modes else ""
+    with COND:
+        CHATS[c.id] = c
+        bump()
+    save(c)
+    send(c, text)
+    return c
 
 
 def use_agent(name: str) -> dict:
@@ -488,7 +548,8 @@ def project_open(project: str) -> None:
             if int(f.stem) in CHATS or d["agent"] not in AGENTS or not AGENTS[d["agent"]].make:
                 continue
             c = Chat(int(f.stem), project, Path(d["cwd"]), d["agent"], str(d["title"]), Transcript.load(d), str(d.get("name", "")), str(d.get("desc", "")),
-                     str(d.get("parent", "")), float(d.get("born") or 0), float(d.get("active") or 0), model=str(d.get("pick_model", "")), effort=str(d.get("pick_effort", "")))
+                     str(d.get("parent", "")), float(d.get("born") or 0), float(d.get("active") or 0), model=str(d.get("pick_model", "")), effort=str(d.get("pick_effort", "")), role=str(d.get("role", "")),
+                     tools=[str(t) for t in d["tools"]] if isinstance(d.get("tools"), list) else None, tree=str(d.get("tree", "")))
         except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"chat {f}: not read: {e!r}", flush=True)
             continue
@@ -548,7 +609,7 @@ def sse(client: dict) -> list[tuple[str, dict]]:
 
 HELP = [["New line in an agent", "Shift + Enter", "Shift + Enter"]]  # keys of the composer, for the table in Settings
 POST = {
-    "/agent": lambda q: start_agent(q.get("kind", ""), q.get("name", ""), q.get("extra", ""), q.get("agent", ""), str(q.get("project", "")), str(q.get("parent", ""))),
+    "/agent": lambda q: start_agent(q.get("kind", ""), q.get("name", ""), q.get("extra", ""), q.get("agent", ""), str(q.get("project", "")), str(q.get("parent", "")), q.get("worktree")),
     "/agent/report": lambda q: report(str(q["project"]), str(q["from"]), str(q["to"]), str(q["message"])),
     "/agent/use": lambda q: use_agent(str(q.get("agent", ""))),
     "/chat/send": lambda q: send(get(int(q["id"])), str(q.get("text", ""))),

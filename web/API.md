@@ -76,7 +76,7 @@ answer may be `{error}`.
 | `GET /prsearch?q=[&mine=1]` | `{prs: [PR], agent, code}` or `{error}` |
 | `POST /prhide` `{pr, hide}` | hide or show a PR in "Involving me" |
 | `POST /pull` `{repo}` | `git fetch`, then `git merge --ff-only @{u}` |
-| `POST /agent` `{kind, name, extra, agent, project, parent}`, `/shell` `{project}` | new agent chat (`{chat}`) or shell tab (`{term}`); `agent`: which one, else the one in use (Claude, Codex or an ACP agent's id like `opencode-cli`); `kind: root` = in the project's folder; `parent`: the session of the tab that starts it |
+| `POST /agent` `{kind, name, extra, agent, project, parent, worktree}`, `/shell` `{project}` | new agent chat (`{chat}`) or shell tab (`{term}`); `agent`: which one, else the one in use (Claude, Codex or an ACP agent's id like `opencode-cli`); `kind: root` = in the project's folder; `worktree` (repo tabs): in its own git worktree, else the `[chat] worktrees` default; `parent`: the session of the tab that starts it |
 | `POST /agent/report` `{project, from, to, message}` | a child tab's report to its parent (MCP `report_back`): a message to the parent's chat |
 | `POST /agent/use` `{agent}` | the active agent |
 | `POST /chat/send` `{id, text}`, `/chat/stop` `{id}`, `/chat/unqueue` `{id, index}` | a chat's message (it waits while a turn runs), interrupt the turn, take back a waiting message |
@@ -94,6 +94,10 @@ answer may be `{error}`.
 | `GET /api/store` | `{store, conf, homes: {slug: folder}}`: the store saved in Settings, the config's, each open project's folder in it |
 | `GET /prompts` | `{prompts: [{name, about, text, custom, file, default}], projects: [{slug, name, path, home, file, text}]}`: the dashboard's prompts and each open project's notes for agents (work.prompts_info) |
 | `POST /prompts` `{name, text}`, `/project/notes` `{slug, text}` | save a prompt ("" = the default), a project's notes for agents ("" = none) |
+| `GET /flow?project=` | `{name, doc, runs, agents, repos, columns, default, file}`: a project's chart (flow.json in its store folder: roles, flows of nodes and edges, widget places), its runs, and what the nodes pick from (ext/flow.py) |
+| `POST /flow/save` `{project, doc}` | keep the chart whole; answers `{doc}` as kept, or an error toast |
+| `GET /flow/models?project=&agent=` | `{models, error?}` for a role's model and effort |
+| `POST /flow/run` `{project, flow, node?}`, `/flow/stop` `{project, run}`, `/flow/gate` `{project, run, node, allow}` | run a flow from a trigger node, stop a run, answer a gate that waits |
 | `POST /links/add` `{name, url, note}`, `/links/remove` `{own}` | links added in the page |
 | `GET /api/side` | `{projects: {slug: path}, repos: {name: path}, open: {tab: view}}`; a tab is a terminal's id (`12`) or a chat's (`c3`) |
 | `POST /item/check`, `/item/raw`, `/item/save`, `/item/new`, `/item/status` | tasks |
@@ -120,6 +124,7 @@ answer may be `{error}`.
 | `chat_closed` | `{id}` | a chat tab is gone |
 | `agent` | `{name}` | the active agent changed |
 | `work` | `{}` | task or page files changed on disk |
+| `flow` | a run: `{id, project, flow, flow_name, at, ms, state (running, waiting, ok, failed, stopped), trigger, steps: {node: {state, t0, ms, out, chat}}, rev}` | a run started or changed |
 
 ## Chat items
 

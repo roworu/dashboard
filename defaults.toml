@@ -2,7 +2,7 @@
 # Every project shares these settings.
 
 # Extensions to load, in this order (block and button order). Agents are extensions too.
-extensions = ["work", "repos", "github", "links", "claude", "codex", "acp", "chat", "terminals", "ai"]
+extensions = ["work", "repos", "github", "links", "claude", "codex", "acp", "chat", "terminals", "ai", "flow"]
 agent = "claude"  # default agent until one is picked in the page (Settings; saved in ~/.local/state/dashboard/state.json)
 
 [ui]
@@ -32,6 +32,9 @@ extra_path = ["~/.local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.cargo/bin",
 [claude]
 # permission_mode = ""  # what a new chat asks for: default, acceptEdits, plan (a chat's menu changes it); empty: Claude's own default
 # args = []  # extra arguments for every agent tab (each agent table takes this)
+
+[chat]
+worktrees = false  # a repo agent tab started without a choice (MCP tab_new) works in its own git worktree (branch agent/<tab id>), removed with the tab if clean
 
 [timing]  # tests set these low
 watch_every = 2  # seconds between looks at the code (restart on a change) and at the task and page folders

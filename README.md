@@ -114,6 +114,17 @@ task's, a page's and a PR's agent tab). The defaults are in `prompts/` of this r
 when missing, and again when a default changes and the copy was not edited. Settings → Prompts edits them (Default puts
 back the repository's text). Settings → Projects holds each project's own notes for its agents (above).
 
+## Flow
+
+Each project has a Flow tab (the Flow button in its header): one chart of its agents, prompts and automations, saved in
+`<store>/<project>/flow.json`. Flows are nodes joined by edges: a trigger (Run, a task moving into a column, or a time of
+day), prompts (text added to the message of the agent they join), agent steps (a role: agent, model, effort, permission mode,
+folder, prompt and MCP servers; each runs as a chat you can open), gates (the run waits for Allow or Deny) and actions (new
+task, move a task, new page, toast). A step may use `{{trigger.task.title}}`, `{{prev.text}}` or `{{<node id>.text}}`. A node runs when
+every node before it ended well. Widgets on the same chart edit the main prompt, the project's notes, the default agent and its
+command, the MCP servers, and the storage; they use the same routes as Settings. The last 30 runs are kept in
+`~/.local/state/dashboard/flows/`.
+
 ## Links
 
 The Links view shows `[links] items` from the config, then the links added in the page (Add link; × removes one), kept in

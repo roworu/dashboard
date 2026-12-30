@@ -19,7 +19,7 @@ function repoRow(r, d) {
   return `<div class="row ${r.lvl}"><span class="dot ${r.lvl}"></span><div class=main>`
     + `<div class=top><b class=name>${name}</b><span class=chip title="${esc(r.head)}">${ic('repos')}${esc(r.branch || '(detached)')}</span>${b.join('')}</div>`
     + `<div class="sub dim" title="${esc(c.full)}">${c.when ? `<code>${esc(c.h)}</code> ${esc(c.subj)} · ${esc(c.who)} · ${esc(c.when)}` : 'no commits'}</div></div>`
-    + `<div class=acts>${r.behind ? btn('/pull', {repo: r.name}, ic('down') + 'pull', 'git pull --ff-only') : ''}${agentBtn(d, 'repo', r.name)}</div></div>`;
+    + `<div class=acts>${r.behind ? btn('/pull', {repo: r.name}, ic('down') + 'pull', 'git pull --ff-only') : ''}${agentBtn(d, 'repo', r.name, false, {worktree: !!SET.worktree})}${d.agent && AGENT ? btn('/agent', {kind: 'repo', name: r.name, worktree: !SET.worktree}, ic('repos'), SET.worktree ? `new ${AGENT.label} tab in the repo folder itself` : `new ${AGENT.label} tab in its own git worktree`) : ''}</div></div>`;
 }
 VIEWS.push({id: 'repos', label: 'Repos', icon: 'repos', order: 10, src: 'repos.repos', draw: d =>
   head(ic('repos') + 'Repos', d.fetch.on ? 'checking remotes…' : d.fetch.ago ? `remotes checked ${esc(d.fetch.ago)}` : '')

@@ -15,6 +15,9 @@ const CHAT_IC = {run: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a
   think: PATHS.spark, caret: 'M9 6l6 6-6 6', copy: 'M8 8h12v12H8zM4 16V4h12', send: 'M12 19V5M5 12l7-7 7 7'};
 const cic = k => ic(CHAT_IC[k] || k);
 const CHAT_MODES = {default: 'Ask first', acceptEdits: 'Accept edits', plan: 'Plan only'};
+SETTINGS.push({id: 'chat', label: 'Agent tabs', icon: 'spark', order: 20, html: () => '<h3>Agent tabs</h3>' + group(setRow('Own git worktree', 'a new repo tab works in its own worktree and branch (agent/&lt;tab&gt;); the repo row has a button for the other choice',
+  `<input type=checkbox data-set=worktree${SET.worktree ? ' checked' : ''}>`))});
+SETTERS.worktree = el => { SET.worktree = el.checked; saveSet(); draw(); };
 const newAgent = project => post('/agent', {kind: 'root', project}).then(handle);
 PROJ_BTNS.push(slug => AGENT ? `<button data-chat-new title="new ${esc(AGENT.label)} chat in this project">${agentIcon()}</button>` : '');
 PROJ_MENU.push(slug => AGENT && ['New ' + AGENT.label, () => newAgent(slug)]);
